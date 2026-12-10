@@ -1,0 +1,40 @@
+/* termpane.h — a shell running on a pseudo-terminal, shown in a tab.
+ *
+ * termpane.c owns the process side: forkpty(), non-blocking reads that feed
+ * the VTerm emulator, key encoding, resize (TIOCSWINSZ), and SIGHUP + reaping
+ * on close. It knows nothing about the editor or how the grid is drawn.
+ */
+#ifndef TRIM_TERMPANE_H
+#define TRIM_TERMPANE_H
+
+#include <stddef.h>
+#include <sys/types.h>
+
+#include "vterm.h"
+
+typedef struct TermPane {
+    VTerm vt;
+    int fd;          /* pty master (non-blocking, close-on-exec); -1 when closed */
+    pid_t pid;       /* child; 0 once reaped */
+    int exited;      /* the child is gone (pty hung up) */
+    int status;      /* exit code, or 128+signal; valid once reaped */
+    int back;        /* lines scrolled back in the view (0 = live) */
+    char name[32];   /* program name, for the tab title */
+} TermPane;
+
+/* Start argv (NULL = $SHELL, else /bin/sh) in `cwd` on a rows x cols pty.
+ * Returns a malloc'd pane (free with termpane_free) or NULL. */
+TermPane *termpane_spawn(char *const argv[], const char *cwd, int rows, int cols);
+
+/* Read whatever output is ready. 1 = screen changed, 0 = nothing, -1 = the
+ * child has gone away (tp->exited set). Never blocks. */
+int termpane_pump(TermPane *tp);
+
+int termpane_send_key(TermPane *tp, int key);  /* trim key code -> bytes */
+int termpane_resize(TermPane *tp, int rows, int cols);
+void termpane_title(const TermPane *tp, char *out, size_t cap);
+
+/* Hang up (SIGHUP to the session), reap the child, free everything. */
+void termpane_free(TermPane *tp);
+
+#endif

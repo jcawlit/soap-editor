@@ -1,0 +1,41 @@
+/* term.h — raw mode, the alternate screen, key decoding and signal cleanup.
+ *
+ * Keys are ints: plain bytes (including Ctrl combinations, see CTRL_KEY)
+ * keep their byte value; special keys get codes from 1000 up.
+ */
+#ifndef TRIM_TERM_H
+#define TRIM_TERM_H
+
+#include <stddef.h>
+
+#define CTRL_KEY(k) ((k) & 0x1f)
+
+enum {
+    KEY_NONE = 0,
+    KEY_TAB = 9,
+    KEY_LF = 10,
+    KEY_ENTER = 13,
+    KEY_ESC = 27,
+    KEY_BACKSPACE = 127,
+    KEY_UP = 1000,
+    KEY_DOWN,
+    KEY_LEFT,
+    KEY_RIGHT,
+    KEY_HOME,
+    KEY_END,
+    KEY_PAGE_UP,
+    KEY_PAGE_DOWN,
+    KEY_DELETE,
+    KEY_SHIFT_TAB,
+};
+
+int term_enable_raw(void);        /* raw mode + alternate screen; 0 or -1 */
+void term_restore(void);          /* idempotent; safe to call from atexit */
+int term_get_size(int *rows, int *cols);
+int term_take_resize(void);       /* 1 if SIGWINCH arrived since last call */
+int term_resize_fd(void);         /* readable after SIGWINCH (poll() it); -1 before raw */
+int term_key_pending(void);       /* a key is buffered: read it without polling stdin */
+int term_read_key(void);          /* KEY_NONE on timeout (~100 ms) */
+int term_write(const char *s, size_t n);
+
+#endif

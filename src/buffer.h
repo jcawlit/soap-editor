@@ -1,0 +1,101 @@
+/* buffer.h — lines of text, a cursor, a dirty flag, load/save and undo/redo.
+ *
+ * A Buffer knows nothing about terminals, panes or modes. Columns are byte
+ * offsets into a line; helpers below step over UTF-8 sequences. Every Buffer
+ * always holds at least one (possibly empty) line, and every Line's text is
+ * NUL-terminated.
+ */
+#ifndef TRIM_BUFFER_H
+#define TRIM_BUFFER_H
+
+#include <stddef.h>
+
+#define UNDO_LIMIT 200
+
+typedef struct {
+    size_t row, col;
+} Pos;
+
+typedef struct {
+    char *s;
+    size_t len;
+    unsigned char in_comment; /* highlighter state at line start (see syntax.c) */
+} Line;
+
+typedef struct {
+    Line *lines;
+    size_t nlines;
+    Pos cursor;
+} Snapshot;
+
+typedef struct {
+    Snapshot *items;
+    size_t len, cap;
+} SnapStack;
+
+/* What a buffer holds. Everything but BUF_FILE is a read-only scratch view
+ * whose `path` is a display name like "*man:printf*". */
+typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT } BufKind;
+
+struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
+
+typedef struct Buffer {
+    Line *lines;
+    size_t nlines, cap;
+    Pos cur;          /* cursor: row + byte column */
+    size_t want_col;  /* sticky column for j/k; SIZE_MAX means "end of line" */
+    Pos want_at;      /* want_col only applies while the cursor is still here */
+    int dirty;
+    int refs;         /* number of file tabs showing this buffer */
+    char *path;
+    SnapStack undo, redo;
+    BufKind kind;
+    int readonly;
+    char *link;       /* scratch buffers: the file/dir their lines refer to */
+    const struct SyntaxDef *syntax; /* NULL = no highlighting */
+    size_t hl_valid;  /* lines[0..hl_valid) have a valid in_comment */
+} Buffer;
+
+static inline int utf8_cont(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
+
+static inline int pos_before(Pos a, Pos b)
+{
+    return a.row < b.row || (a.row == b.row && a.col < b.col);
+}
+
+/* Lifecycle and files. buffer_load treats a missing file as a new empty one. */
+Buffer *buffer_new(void);
+void buffer_free(Buffer *b);
+int buffer_set_path(Buffer *b, const char *path);
+int buffer_load(Buffer *b, const char *path);
+long buffer_save(Buffer *b);               /* bytes written, or -1 (errno set) */
+int buffer_set_text(Buffer *b, const char *text, size_t len); /* replace all; clean */
+
+/* Text access and editing by position. All return 0 on success, -1 on OOM. */
+const Line *buffer_line(const Buffer *b, size_t row);
+int buffer_insert_text(Buffer *b, Pos at, const char *text, size_t len, Pos *end);
+int buffer_delete_range(Buffer *b, Pos from, Pos to);   /* [from, to) */
+char *buffer_get_range(const Buffer *b, Pos from, Pos to, size_t *len);
+int buffer_delete_lines(Buffer *b, size_t row, size_t count);
+int buffer_set_line(Buffer *b, size_t row, const char *s, size_t len);
+
+/* Editing at the cursor. backspace/delete_char return 1 if text changed. */
+int buffer_insert_char(Buffer *b, char c);
+int buffer_newline(Buffer *b);
+int buffer_backspace(Buffer *b);
+int buffer_delete_char(Buffer *b, int join_lines);
+
+/* Cursor helpers. */
+void buffer_clamp(Buffer *b, int allow_eol);
+size_t buffer_next_col(const Line *l, size_t col);
+size_t buffer_prev_col(const Line *l, size_t col);
+size_t buffer_display_col(const Line *l, size_t col, size_t tab_width);
+
+/* Undo/redo: call buffer_snapshot() *before* a change. A new snapshot after
+ * an undo discards the redo branch. Undo/redo return -1 when nothing to do. */
+int buffer_snapshot(Buffer *b);
+int buffer_undo(Buffer *b);
+int buffer_redo(Buffer *b);
+void buffer_undo_clear(Buffer *b);
+
+#endif

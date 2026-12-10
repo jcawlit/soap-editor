@@ -1,0 +1,57 @@
+/* render_term.c — draw a terminal tab's screen (or its scrollback) in a pane. */
+#include <stdio.h>
+#include <string.h>
+
+#include "render.h"
+#include "termpane.h"
+
+/* Switch to a cell's look: the theme's text colours, then the cell's own
+ * attributes and palette colours (colours are dropped under NO_COLOR). */
+static void style(ABuf *ab, const Theme *th, const VtCell *c)
+{
+    char s[48];
+    int n = 0;
+    ab_puts(ab, th->text);
+    if (c->attr & VT_BOLD)
+        n += snprintf(s + n, sizeof s - (size_t)n, ";1");
+    if (c->attr & VT_UNDERLINE)
+        n += snprintf(s + n, sizeof s - (size_t)n, ";4");
+    if (c->attr & VT_REVERSE)
+        n += snprintf(s + n, sizeof s - (size_t)n, ";7");
+    if (th->color && (c->attr & VT_FG))
+        n += snprintf(s + n, sizeof s - (size_t)n, ";38;5;%d", c->fg);
+    if (th->color && (c->attr & VT_BG))
+        n += snprintf(s + n, sizeof s - (size_t)n, ";48;5;%d", c->bg);
+    if (n > 0) {
+        ab_append(ab, "\x1b[", 2);
+        ab_append(ab, s + 1, (size_t)n - 1);
+        ab_append(ab, "m", 1);
+    }
+}
+
+static int same_look(const VtCell *a, const VtCell *b)
+{
+    return a->attr == b->attr && (!(a->attr & VT_FG) || a->fg == b->fg) &&
+           (!(a->attr & VT_BG) || a->bg == b->bg);
+}
+
+void render_term_row(const TrimEditor *ed, ABuf *ab, const TermPane *tp, int r, int w)
+{
+    const Theme *th = ed->theme;
+    int len = 0, used = 0;
+    const VtCell *row = r < tp->vt.rows ? vterm_view_row(&tp->vt, tp->back, r, &len) : NULL;
+    const VtCell *prev = NULL;
+    ab_puts(ab, th->text);
+    for (; row && used < len && used < w; used++) {
+        const VtCell *c = &row[used];
+        if (!prev || !same_look(prev, c))
+            style(ab, th, c);
+        prev = c;
+        if (c->ch[0])
+            ab_append(ab, c->ch, strnlen(c->ch, sizeof c->ch));
+        else
+            ab_append(ab, " ", 1);
+    }
+    ab_puts(ab, th->text);
+    ab_pad(ab, w - used);
+}

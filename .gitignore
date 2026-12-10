@@ -1,0 +1,5 @@
+build/
+/trim
+/trim-debug
+*.o
+*.d

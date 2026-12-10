@@ -1,0 +1,129 @@
+/* theme.h — every colour trim draws, in one place.
+ *
+ * Each token is a complete SGR escape sequence that starts with a reset
+ * ("\x1b[0;...m"), so the renderer can emit tokens in any order without
+ * leaking attributes. To add a theme: copy theme_warm(), change the values,
+ * and return it from theme_select(). See docs/HACKING.md.
+ */
+#ifndef TRIM_THEME_H
+#define TRIM_THEME_H
+
+#include <stdlib.h>
+
+typedef struct {
+    const char *name;
+    int color;                 /* 0 = NO_COLOR: terminal panes drop colours too */
+    const char *text;          /* buffer text */
+    const char *visual;        /* visual-mode selection */
+    const char *line_nr;       /* gutter numbers */
+    const char *line_nr_cur;   /* gutter number of the cursor line */
+    const char *eof_tilde;     /* "~" rows past end of file */
+    const char *hint;          /* placeholder text in empty panes */
+    const char *border;        /* │ separators */
+    const char *header;        /* top workspace bar */
+    const char *header_brand;  /* "trim" label in the header */
+    const char *ws_active;     /* active workspace label */
+    const char *tab;           /* inactive file tab */
+    const char *tab_active;    /* active tab in the focused pane */
+    const char *tab_idle;      /* active tab in an unfocused pane */
+    const char *sidebar;       /* sidebar background */
+    const char *sidebar_title; /* sidebar root-directory row */
+    const char *tree_dir;
+    const char *tree_file;
+    const char *tree_active;   /* the file shown in the focused tab */
+    const char *tree_sel;      /* selection while the sidebar is focused */
+    const char *status;        /* bottom status bar */
+    const char *mode_normal;
+    const char *mode_insert;
+    const char *mode_visual;
+    const char *mode_tree;
+    const char *mode_command;
+    const char *mode_term;
+    const char *msg;           /* message line */
+    const char *msg_error;
+    /* syntax highlighting (plain text uses .text) */
+    const char *syn_keyword;
+    const char *syn_type;
+    const char *syn_string;
+    const char *syn_number;
+    const char *syn_comment;
+    const char *syn_preproc;
+} Theme;
+
+/* 24-bit colour helpers: SGR(FG(..) ";" BG(..)) */
+#define SGR(attrs) "\x1b[0;" attrs "m"
+#define FG(r, g, b) "38;2;" #r ";" #g ";" #b
+#define BG(r, g, b) "48;2;" #r ";" #g ";" #b
+
+/* Calm warm-dark charcoal: muted sage, amber and clay accents. */
+static inline const Theme *theme_warm(void)
+{
+    static const Theme t = {
+        .name          = "warm-charcoal",
+        .color         = 1,
+        .text          = SGR(FG(216, 207, 196) ";" BG(31, 29, 27)),
+        .visual        = SGR(FG(236, 228, 218) ";" BG(78, 66, 56)),
+        .line_nr       = SGR(FG(92, 85, 79) ";" BG(31, 29, 27)),
+        .line_nr_cur   = SGR(FG(201, 166, 107) ";" BG(31, 29, 27)),
+        .eof_tilde     = SGR(FG(64, 59, 55) ";" BG(31, 29, 27)),
+        .hint          = SGR(FG(110, 102, 94) ";" BG(31, 29, 27)),
+        .border        = SGR(FG(58, 54, 51) ";" BG(31, 29, 27)),
+        .header        = SGR(FG(138, 129, 120) ";" BG(23, 21, 20)),
+        .header_brand  = SGR("1;" FG(201, 166, 107) ";" BG(23, 21, 20)),
+        .ws_active     = SGR(FG(230, 192, 123) ";" BG(44, 41, 38)),
+        .tab           = SGR(FG(128, 120, 112) ";" BG(26, 24, 23)),
+        .tab_active    = SGR("1;" FG(232, 223, 210) ";" BG(48, 44, 40)),
+        .tab_idle      = SGR(FG(180, 170, 158) ";" BG(36, 33, 31)),
+        .sidebar       = SGR(FG(200, 190, 178) ";" BG(26, 24, 23)),
+        .sidebar_title = SGR("1;" FG(160, 150, 140) ";" BG(26, 24, 23)),
+        .tree_dir      = SGR(FG(143, 179, 163) ";" BG(26, 24, 23)),
+        .tree_file     = SGR(FG(200, 190, 178) ";" BG(26, 24, 23)),
+        .tree_active   = SGR("1;" FG(230, 192, 123) ";" BG(26, 24, 23)),
+        .tree_sel      = SGR(FG(240, 232, 220) ";" BG(62, 54, 46)),
+        .status        = SGR(FG(184, 173, 161) ";" BG(42, 39, 36)),
+        .mode_normal   = SGR("1;" FG(31, 29, 27) ";" BG(143, 179, 163)),
+        .mode_insert   = SGR("1;" FG(31, 29, 27) ";" BG(212, 163, 115)),
+        .mode_visual   = SGR("1;" FG(31, 29, 27) ";" BG(180, 142, 173)),
+        .mode_tree     = SGR("1;" FG(31, 29, 27) ";" BG(122, 156, 184)),
+        .mode_command  = SGR("1;" FG(31, 29, 27) ";" BG(201, 166, 107)),
+        .mode_term     = SGR("1;" FG(31, 29, 27) ";" BG(170, 180, 120)),
+        .msg           = SGR(FG(184, 173, 161) ";" BG(31, 29, 27)),
+        .msg_error     = SGR("1;" FG(224, 122, 107) ";" BG(31, 29, 27)),
+        .syn_keyword   = SGR(FG(204, 140, 110) ";" BG(31, 29, 27)),
+        .syn_type      = SGR(FG(143, 179, 163) ";" BG(31, 29, 27)),
+        .syn_string    = SGR(FG(176, 184, 124) ";" BG(31, 29, 27)),
+        .syn_number    = SGR(FG(190, 150, 180) ";" BG(31, 29, 27)),
+        .syn_comment   = SGR("3;" FG(112, 104, 96) ";" BG(31, 29, 27)),
+        .syn_preproc   = SGR(FG(122, 156, 184) ";" BG(31, 29, 27)),
+    };
+    return &t;
+}
+
+/* NO_COLOR (https://no-color.org): plain text, structure via bold/reverse. */
+static inline const Theme *theme_plain(void)
+{
+    static const Theme t = {
+        .name = "plain",
+        .text = SGR(""), .visual = SGR("7"), .line_nr = SGR(""),
+        .line_nr_cur = SGR("1"), .eof_tilde = SGR(""), .hint = SGR(""),
+        .border = SGR(""), .header = SGR(""), .header_brand = SGR("1"),
+        .ws_active = SGR("7"), .tab = SGR(""), .tab_active = SGR("7"),
+        .tab_idle = SGR("1"), .sidebar = SGR(""), .sidebar_title = SGR("1"),
+        .tree_dir = SGR("1"), .tree_file = SGR(""), .tree_active = SGR("1;4"),
+        .tree_sel = SGR("7"), .status = SGR("7"), .mode_normal = SGR("1"),
+        .mode_insert = SGR("1"), .mode_visual = SGR("1"), .mode_tree = SGR("1"),
+        .mode_command = SGR("1"), .mode_term = SGR("1"), .msg = SGR(""),
+        .msg_error = SGR("1"), .syn_keyword = SGR("1"), .syn_type = SGR(""),
+        .syn_string = SGR(""), .syn_number = SGR(""), .syn_comment = SGR(""),
+        .syn_preproc = SGR(""),
+    };
+    return &t;
+}
+
+static inline const Theme *theme_select(void)
+{
+    const char *nc = getenv("NO_COLOR");
+    return (nc && *nc) ? theme_plain() : theme_warm();
+}
+
+#endif

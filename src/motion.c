@@ -1,0 +1,158 @@
+/* motion.c — cursor motions. See motion.h. */
+#include "motion.h"
+
+#include <ctype.h>
+#include <stdint.h>
+
+enum { CLS_SPACE, CLS_WORD, CLS_PUNCT };
+
+static int char_class(char ch)
+{
+    unsigned char c = (unsigned char)ch;
+    if (c == ' ' || c == '\t')
+        return CLS_SPACE;
+    if (c >= 0x80 || isalnum(c) || c == '_')
+        return CLS_WORD;
+    return CLS_PUNCT;
+}
+
+/* End of line counts as whitespace, so words never span lines. */
+static int class_at(const Buffer *b, Pos p)
+{
+    const Line *l = &b->lines[p.row];
+    return p.col < l->len ? char_class(l->s[p.col]) : CLS_SPACE;
+}
+
+static void set_col(Buffer *b, size_t col, int allow_eol)
+{
+    b->cur.col = col;
+    buffer_clamp(b, allow_eol);
+}
+
+void motion_left(Buffer *b)
+{
+    set_col(b, buffer_prev_col(buffer_line(b, b->cur.row), b->cur.col), 1);
+}
+
+void motion_right(Buffer *b, int allow_eol)
+{
+    const Line *l = buffer_line(b, b->cur.row);
+    size_t next = buffer_next_col(l, b->cur.col);
+    size_t max = allow_eol ? l->len : buffer_prev_col(l, l->len);
+    if (next <= max)
+        set_col(b, next, allow_eol);
+}
+
+/* The sticky column survives only consecutive vertical moves: once anything
+ * else moves the cursor, the current column becomes the new sticky one. */
+static void remember_col(Buffer *b, size_t want)
+{
+    b->want_col = want;
+    b->want_at = b->cur;
+}
+
+void motion_vertical(Buffer *b, long delta, int allow_eol)
+{
+    if (b->cur.row != b->want_at.row || b->cur.col != b->want_at.col)
+        b->want_col = b->cur.col;
+    size_t row = b->cur.row;
+    if (delta < 0) {
+        size_t d = (size_t)-delta;
+        row = d > row ? 0 : row - d;
+    } else {
+        row += (size_t)delta;
+        if (row >= b->nlines)
+            row = b->nlines - 1;
+    }
+    size_t want = b->want_col;
+    b->cur.row = row;
+    b->cur.col = want;
+    buffer_clamp(b, allow_eol);
+    remember_col(b, want);
+}
+
+void motion_line_start(Buffer *b) { set_col(b, 0, 0); }
+
+void motion_line_end(Buffer *b, int allow_eol)
+{
+    set_col(b, buffer_line(b, b->cur.row)->len, allow_eol);
+    remember_col(b, SIZE_MAX); /* stick to line ends while moving j/k */
+}
+
+void motion_top(Buffer *b)
+{
+    b->cur.row = 0;
+    set_col(b, 0, 0);
+}
+
+void motion_bottom(Buffer *b)
+{
+    b->cur.row = b->nlines - 1;
+    set_col(b, 0, 0);
+}
+
+/* w: skip the rest of the current word, then whitespace (crossing lines).
+ * An empty line counts as a word, as in Vim. */
+void motion_word_next(Buffer *b)
+{
+    Pos p = b->cur;
+    const Line *l = &b->lines[p.row];
+    int start = class_at(b, p);
+    if (start != CLS_SPACE)
+        while (p.col < l->len && char_class(l->s[p.col]) == start)
+            p.col = buffer_next_col(l, p.col);
+    for (;;) {
+        l = &b->lines[p.row];
+        if (p.col < l->len) {
+            if (char_class(l->s[p.col]) != CLS_SPACE)
+                break;
+            p.col++;
+            continue;
+        }
+        if (p.row + 1 >= b->nlines)
+            break;
+        p.row++;
+        p.col = 0;
+        if (b->lines[p.row].len == 0)
+            break;
+    }
+    b->cur = p;
+    set_col(b, p.col, 0);
+}
+
+/* Step one position back; the end of the previous line is a valid stop. */
+static int step_back(const Buffer *b, Pos *p)
+{
+    if (p->col > 0) {
+        p->col = buffer_prev_col(&b->lines[p->row], p->col);
+        return 1;
+    }
+    if (p->row == 0)
+        return 0;
+    p->row--;
+    p->col = b->lines[p->row].len;
+    return 1;
+}
+
+/* b: back over whitespace, then to the start of the word before it. */
+void motion_word_prev(Buffer *b)
+{
+    Pos p = b->cur;
+    if (!step_back(b, &p))
+        return;
+    while (class_at(b, p) == CLS_SPACE) {
+        if (b->lines[p.row].len == 0 || !step_back(b, &p))
+            goto done;
+    }
+    const Line *l = &b->lines[p.row];
+    int cls = char_class(l->s[p.col]);
+    while (p.col > 0) {
+        size_t q = buffer_prev_col(l, p.col);
+        if (char_class(l->s[q]) != cls)
+            break;
+        p.col = q;
+    }
+done:
+    b->cur = p;
+    set_col(b, p.col, 0);
+}

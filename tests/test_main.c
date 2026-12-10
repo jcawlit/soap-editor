@@ -1,0 +1,1841 @@
+/* test_main.c — trim's zero-dependency unit tests. Run with `make test`
+ * (always under AddressSanitizer + UndefinedBehaviorSanitizer). */
+#include <dirent.h>
+#include <poll.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "actions.h"
+#include "buffer.h"
+#include "commands.h"
+#include "editor.h"
+#include "keyconf.h"
+#include "keymap.h"
+#include "lookup.h"
+#include "layout.h"
+#include "motion.h"
+#include "render.h"
+#include "runner.h"
+#include "search.h"
+#include "syntax.h"
+#include "term.h"
+#include "editor_term.h"
+#include "termpane.h"
+#include "vterm.h"
+#include "tree.h"
+
+/* ---- tiny test harness ---------------------------------------------------------- */
+
+static int g_checks, g_failures;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        g_checks++;                                                              \
+        if (!(cond)) {                                                           \
+            g_failures++;                                                        \
+            fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_STR(got, want)                                                     \
+    do {                                                                         \
+        const char *g_ = (got), *w_ = (want);                                    \
+        g_checks++;                                                              \
+        if (!g_ || strcmp(g_, w_) != 0) {                                        \
+            g_failures++;                                                        \
+            fprintf(stderr, "  FAIL %s:%d: got \"%s\", want \"%s\"\n", __FILE__, \
+                    __LINE__, g_ ? g_ : "(null)", w_);                           \
+        }                                                                        \
+    } while (0)
+
+#define RUN(test)                    \
+    do {                             \
+        printf("  %-34s", #test);    \
+        int before_ = g_failures;    \
+        test();                      \
+        puts(g_failures == before_ ? "ok" : "FAILED"); \
+    } while (0)
+
+/* ---- helpers --------------------------------------------------------------------- */
+
+static char g_tmp[512];
+static char g_home[600];  /* fake $HOME so tests never touch the real keys.conf */
+
+static void make_tmpdir(void)
+{
+    const char *base = getenv("TMPDIR");
+    snprintf(g_tmp, sizeof g_tmp, "%s/trim-test-XXXXXX", base && *base ? base : "/tmp");
+    if (!mkdtemp(g_tmp)) {
+        perror("mkdtemp");
+        exit(1);
+    }
+}
+
+static void rm_rf(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st) < 0)
+        return;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(path);
+        struct dirent *e;
+        while (d && (e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                continue;
+            char child[1024];
+            snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+            rm_rf(child);
+        }
+        if (d)
+            closedir(d);
+        rmdir(path);
+    } else {
+        unlink(path);
+    }
+}
+
+static const char *tmp_path(const char *name)
+{
+    static char buf[4][1024];
+    static int i;
+    i = (i + 1) % 4;
+    snprintf(buf[i], sizeof buf[i], "%s/%s", g_tmp, name);
+    return buf[i];
+}
+
+static void write_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        perror(path);
+        exit(1);
+    }
+    fputs(text, f);
+    fclose(f);
+}
+
+static char *read_file(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return NULL;
+    static char buf[16384];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static Buffer *buf_from(const char *text)
+{
+    Buffer *b = buffer_new();
+    buffer_insert_text(b, (Pos){ 0, 0 }, text, strlen(text), NULL);
+    b->cur = (Pos){ 0, 0 };
+    b->dirty = 0;
+    return b;
+}
+
+/* Whole buffer as one string, lines joined by '\n' (static storage). */
+static const char *text_of(const Buffer *b)
+{
+    static char out[4096];
+    size_t len;
+    char *s = buffer_get_range(b, (Pos){ 0, 0 }, (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, &len);
+    snprintf(out, sizeof out, "%s", s ? s : "");
+    free(s);
+    return out;
+}
+
+static TrimEditor *editor_in(const char *dir)
+{
+    TrimEditor *ed = editor_new();
+    if (!ed || keymap_init(ed) < 0 || editor_start(ed, dir) < 0) {
+        fprintf(stderr, "cannot start editor in %s\n", dir);
+        exit(1);
+    }
+    ed->screen_rows = 24;
+    ed->screen_cols = 100;
+    return ed;
+}
+
+/* Feed ordinary characters as keystrokes. */
+static void type(TrimEditor *ed, const char *keys)
+{
+    for (; *keys; keys++)
+        keymap_handle(ed, (unsigned char)*keys);
+}
+
+static void command(TrimEditor *ed, const char *line)
+{
+    keymap_handle(ed, ':');
+    type(ed, line);
+    keymap_handle(ed, KEY_ENTER);
+}
+
+/* ---- buffer ---------------------------------------------------------------------- */
+
+static void test_buffer_insert_delete(void)
+{
+    Buffer *b = buf_from("hello world");
+    CHECK(b->nlines == 1);
+    buffer_insert_text(b, (Pos){ 0, 5 }, ",", 1, NULL);
+    CHECK_STR(text_of(b), "hello, world");
+
+    b->cur = (Pos){ 0, 6 };            /* split the line */
+    buffer_newline(b);
+    CHECK(b->nlines == 2);
+    CHECK(b->cur.row == 1 && b->cur.col == 0);
+    CHECK_STR(text_of(b), "hello,\n world");
+
+    CHECK(buffer_backspace(b) == 1);   /* join it back */
+    CHECK_STR(text_of(b), "hello, world");
+    CHECK(b->cur.row == 0 && b->cur.col == 6);
+
+    b->cur = (Pos){ 0, 12 };           /* delete at EOL joins only on request */
+    buffer_insert_text(b, (Pos){ 0, 12 }, "\nnext", 5, NULL);
+    CHECK(buffer_delete_char(b, 0) == 0);
+    CHECK(buffer_delete_char(b, 1) == 1);
+    CHECK_STR(text_of(b), "hello, worldnext");
+
+    buffer_insert_text(b, (Pos){ 0, 0 }, "a\nb\nc\n", 6, NULL);
+    CHECK(b->nlines == 4);
+    buffer_delete_range(b, (Pos){ 0, 1 }, (Pos){ 2, 0 });
+    CHECK_STR(text_of(b), "ac\nhello, worldnext");
+    CHECK(b->dirty);
+
+    b->cur = (Pos){ 0, 0 };            /* backspace at buffer start is a no-op */
+    CHECK(buffer_backspace(b) == 0);
+    buffer_free(b);
+}
+
+static void test_buffer_lines_and_ranges(void)
+{
+    Buffer *b = buf_from("one\ntwo\nthree\nfour");
+    size_t len;
+    char *s = buffer_get_range(b, (Pos){ 1, 1 }, (Pos){ 2, 2 }, &len);
+    CHECK_STR(s, "wo\nth");
+    CHECK(len == 5);
+    free(s);
+    s = buffer_get_range(b, (Pos){ 2, 2 }, (Pos){ 1, 1 }, &len); /* reversed */
+    CHECK_STR(s, "wo\nth");
+    free(s);
+
+    buffer_delete_lines(b, 1, 2);
+    CHECK_STR(text_of(b), "one\nfour");
+    buffer_delete_lines(b, 0, 99);       /* deleting everything leaves one line */
+    CHECK(b->nlines == 1 && b->lines[0].len == 0);
+    CHECK(buffer_delete_lines(b, 5, 1) < 0);
+    buffer_free(b);
+}
+
+static void test_buffer_utf8(void)
+{
+    Buffer *b = buf_from("aé\tb");      /* é is 2 bytes */
+    const Line *l = buffer_line(b, 0);
+    CHECK(buffer_next_col(l, 1) == 3);
+    CHECK(buffer_prev_col(l, 3) == 1);
+    CHECK(buffer_display_col(l, 3, 4) == 2);
+    CHECK(buffer_display_col(l, 4, 4) == 4); /* tab expands to the next stop */
+    b->cur = (Pos){ 0, 2 };                  /* mid-sequence → snapped back */
+    buffer_clamp(b, 0);
+    CHECK(b->cur.col == 1);
+    b->cur = (Pos){ 0, 3 };
+    CHECK(buffer_backspace(b) == 1);
+    CHECK_STR(text_of(b), "a\tb");
+    buffer_free(b);
+}
+
+static void test_buffer_save_reload(void)
+{
+    const char *p = tmp_path("roundtrip.txt");
+    write_file(p, "alpha\nbeta\n\ngamma");   /* no trailing newline */
+    Buffer *b = buffer_new();
+    CHECK(buffer_load(b, p) == 0);
+    CHECK(b->nlines == 4);
+    CHECK(!b->dirty);
+    CHECK_STR(b->lines[2].s, "");
+    buffer_insert_text(b, (Pos){ 3, 5 }, "!", 1, NULL);
+    CHECK(b->dirty);
+    CHECK(buffer_save(b) == 19);
+    CHECK(!b->dirty);
+    CHECK_STR(read_file(p), "alpha\nbeta\n\ngamma!\n");
+
+    Buffer *again = buffer_new();
+    CHECK(buffer_load(again, p) == 0);
+    CHECK_STR(text_of(again), "alpha\nbeta\n\ngamma!");
+    buffer_free(again);
+    buffer_free(b);
+
+    Buffer *fresh = buffer_new();            /* missing file = new empty buffer */
+    CHECK(buffer_load(fresh, tmp_path("does-not-exist.txt")) == 0);
+    CHECK(fresh->nlines == 1 && !fresh->dirty);
+    buffer_free(fresh);
+
+    write_file(p, "");
+    Buffer *empty = buffer_new();
+    CHECK(buffer_load(empty, p) == 0 && empty->nlines == 1);
+    buffer_free(empty);
+
+    write_file(p, "x\ny\n");                 /* reload from its own path */
+    Buffer *self = buffer_new();
+    CHECK(buffer_load(self, p) == 0);
+    CHECK(buffer_load(self, self->path) == 0 && self->nlines == 2);
+    buffer_free(self);
+
+    Buffer *dir = buffer_new();              /* a directory is an error */
+    CHECK(buffer_load(dir, g_tmp) < 0);
+    buffer_free(dir);
+}
+
+/* ---- undo / redo -------------------------------------------------------------------- */
+
+static void test_undo_redo(void)
+{
+    Buffer *b = buf_from("base");
+    CHECK(buffer_undo(b) < 0);
+    CHECK(buffer_redo(b) < 0);
+
+    buffer_snapshot(b);
+    buffer_insert_text(b, (Pos){ 0, 4 }, " A", 2, NULL);
+    buffer_snapshot(b);
+    buffer_insert_text(b, (Pos){ 0, 6 }, " B", 2, NULL);
+    CHECK_STR(text_of(b), "base A B");
+
+    CHECK(buffer_undo(b) == 0);
+    CHECK_STR(text_of(b), "base A");
+    CHECK(buffer_undo(b) == 0);
+    CHECK_STR(text_of(b), "base");
+    CHECK(buffer_undo(b) < 0);
+    CHECK(buffer_redo(b) == 0);
+    CHECK_STR(text_of(b), "base A");
+    CHECK(buffer_redo(b) == 0);
+    CHECK_STR(text_of(b), "base A B");
+    CHECK(buffer_redo(b) < 0);
+    buffer_free(b);
+}
+
+static void test_undo_branching(void)
+{
+    Buffer *b = buf_from("x");
+    buffer_snapshot(b);
+    buffer_insert_text(b, (Pos){ 0, 1 }, "1", 1, NULL);
+    buffer_snapshot(b);
+    buffer_insert_text(b, (Pos){ 0, 2 }, "2", 1, NULL);
+    buffer_undo(b);                       /* back to "x1" */
+    buffer_snapshot(b);                   /* new branch drops the "x12" redo */
+    buffer_insert_text(b, (Pos){ 0, 2 }, "C", 1, NULL);
+    CHECK_STR(text_of(b), "x1C");
+    CHECK(buffer_redo(b) < 0);
+    buffer_undo(b);
+    CHECK_STR(text_of(b), "x1");
+    buffer_undo(b);
+    CHECK_STR(text_of(b), "x");
+    CHECK(buffer_redo(b) == 0);
+    CHECK_STR(text_of(b), "x1");
+    buffer_free(b);
+}
+
+static void test_undo_limit_and_multiline(void)
+{
+    Buffer *b = buf_from("");
+    for (int i = 0; i < UNDO_LIMIT + 20; i++) {
+        buffer_snapshot(b);
+        buffer_insert_text(b, b->cur, "z\n", 2, &b->cur);
+    }
+    CHECK(b->undo.len == UNDO_LIMIT);
+    int steps = 0;
+    while (buffer_undo(b) == 0)
+        steps++;
+    CHECK(steps == UNDO_LIMIT);
+    CHECK(b->nlines == 21);               /* the oldest 20 changes were dropped */
+    buffer_free(b);
+}
+
+/* ---- motions ------------------------------------------------------------------------- */
+
+static void test_motions(void)
+{
+    Buffer *b = buf_from("int main(void) {\n\n    return 0;\n}");
+    motion_word_next(b);
+    CHECK(b->cur.col == 4);               /* "main" */
+    motion_word_next(b);
+    CHECK(b->cur.col == 8);               /* "(" */
+    motion_word_next(b);
+    CHECK(b->cur.col == 9);               /* "void" */
+    motion_word_next(b);
+    motion_word_next(b);
+    CHECK(b->cur.col == 15);              /* "{" */
+    motion_word_next(b);
+    CHECK(b->cur.row == 1 && b->cur.col == 0); /* empty line stops w */
+    motion_word_next(b);
+    CHECK(b->cur.row == 2 && b->cur.col == 4);
+    motion_word_prev(b);
+    CHECK(b->cur.row == 1);
+    motion_word_prev(b);
+    CHECK(b->cur.row == 0 && b->cur.col == 15);
+    motion_word_prev(b);
+    CHECK(b->cur.col == 13);              /* ")" */
+
+    motion_line_end(b, 0);
+    CHECK(b->cur.col == 15);
+    motion_vertical(b, 2, 0);             /* $ sticks to line ends */
+    CHECK(b->cur.row == 2 && b->cur.col == 12);
+    motion_line_start(b);
+    CHECK(b->cur.col == 0);
+    motion_bottom(b);
+    CHECK(b->cur.row == 3);
+    motion_top(b);
+    CHECK(b->cur.row == 0 && b->cur.col == 0);
+    motion_left(b);
+    CHECK(b->cur.col == 0);
+    motion_vertical(b, -5, 0);
+    CHECK(b->cur.row == 0);
+    motion_vertical(b, 99, 0);
+    CHECK(b->cur.row == 3);
+    motion_right(b, 0);
+    CHECK(b->cur.col == 0);               /* "}" is the only char */
+    motion_right(b, 1);
+    CHECK(b->cur.col == 1);               /* INSERT may sit past the end */
+    buffer_free(b);
+}
+
+static void test_sticky_column(void)
+{
+    Buffer *b = buf_from("abcdef\nab\nabcdef");
+    b->cur = (Pos){ 0, 4 };
+    motion_vertical(b, 1, 0);
+    CHECK(b->cur.row == 1 && b->cur.col == 1);  /* clamped on the short line */
+    motion_vertical(b, 1, 0);
+    CHECK(b->cur.col == 4);                     /* ...and restored after it */
+    b->cur = (Pos){ 2, 2 };                     /* any non-vertical move resets it */
+    motion_vertical(b, -2, 0);
+    CHECK(b->cur.row == 0 && b->cur.col == 2);
+    motion_line_end(b, 0);
+    motion_vertical(b, 2, 0);
+    CHECK(b->cur.col == 5);                     /* $ sticks to line ends */
+    buffer_free(b);
+}
+
+/* ---- search & replace ------------------------------------------------------------------ */
+
+static void test_search(void)
+{
+    Buffer *b = buf_from("foo bar\nbaz foo\nqux");
+    Pos at;
+    CHECK(search_next(b, "foo", (Pos){ 0, 0 }, 1, &at) == SEARCH_FOUND);
+    CHECK(at.row == 1 && at.col == 4);
+    CHECK(search_next(b, "foo", at, 1, &at) == SEARCH_WRAPPED);
+    CHECK(at.row == 0 && at.col == 0);
+    CHECK(search_next(b, "foo", (Pos){ 0, 0 }, 0, &at) == SEARCH_WRAPPED);
+    CHECK(at.row == 1 && at.col == 4);
+    CHECK(search_next(b, "foo", (Pos){ 1, 4 }, 0, &at) == SEARCH_FOUND);
+    CHECK(at.row == 0 && at.col == 0);
+    CHECK(search_next(b, "nope", (Pos){ 0, 0 }, 1, &at) == SEARCH_NOT_FOUND);
+    CHECK(search_next(b, "", (Pos){ 0, 0 }, 1, &at) == SEARCH_NOT_FOUND);
+    CHECK(search_next(b, "qux", (Pos){ 2, 0 }, 1, &at) == SEARCH_WRAPPED); /* only match */
+    CHECK(at.row == 2 && at.col == 0);
+    CHECK(search_next(b, "a", (Pos){ 0, 4 }, 1, &at) == SEARCH_FOUND);    /* same line */
+    CHECK(at.row == 0 && at.col == 5);
+    buffer_free(b);
+}
+
+static void test_sub_parse(void)
+{
+    SubSpec s;
+    CHECK(search_parse_sub("/old/new/g", &s) == 0);
+    CHECK_STR(s.pattern, "old");
+    CHECK_STR(s.replacement, "new");
+    CHECK(s.global == 1);
+    CHECK(search_parse_sub("/old/new", &s) == 0 && !s.global);
+    CHECK(search_parse_sub("/old/", &s) == 0 && s.replacement[0] == '\0');
+    CHECK(search_parse_sub("/old", &s) == 0);
+    CHECK(search_parse_sub("/a\\/b/c\\\\d/", &s) == 0);
+    CHECK_STR(s.pattern, "a/b");
+    CHECK_STR(s.replacement, "c\\d");
+    CHECK(search_parse_sub("#x#y#g", &s) == 0 && s.global);
+    CHECK(search_parse_sub("//new/", &s) < 0);      /* empty pattern */
+    CHECK(search_parse_sub("", &s) < 0);
+    CHECK(search_parse_sub("/a/b/q", &s) < 0);      /* unknown flag */
+    CHECK(search_parse_sub("xaxbx", &s) < 0);       /* alnum delimiter */
+}
+
+static void test_replace(void)
+{
+    Buffer *b = buf_from("a a a\nb a\nnone");
+    SubSpec s;
+    search_parse_sub("/a/X/", &s);
+    CHECK(search_replace(b, 0, 0, &s) == 1);        /* :s without g */
+    CHECK_STR(text_of(b), "X a a\nb a\nnone");
+    search_parse_sub("/a/YY/g", &s);
+    CHECK(search_replace(b, 0, b->nlines - 1, &s) == 3); /* :%s with g */
+    CHECK_STR(text_of(b), "X YY YY\nb YY\nnone");
+    buffer_undo(b);                                  /* one snapshot per :s */
+    CHECK_STR(text_of(b), "X a a\nb a\nnone");
+
+    size_t undo_depth = b->undo.len;                 /* no match → no snapshot */
+    search_parse_sub("/zzz/q/g", &s);
+    CHECK(search_replace(b, 0, 2, &s) == 0);
+    CHECK(b->undo.len == undo_depth);
+
+    buffer_free(b);
+    b = buf_from("aaa");                             /* non-overlapping matches */
+    search_parse_sub("/aa/b/g", &s);
+    CHECK(search_replace(b, 0, 0, &s) == 1);
+    CHECK_STR(text_of(b), "ba");
+    search_parse_sub("/b//g", &s);                   /* delete matches */
+    CHECK(search_replace(b, 0, 9, &s) == 1);
+    CHECK_STR(text_of(b), "a");
+    buffer_free(b);
+}
+
+/* ---- tree --------------------------------------------------------------------------------- */
+
+static void make_fixture(void)
+{
+    mkdir(tmp_path("src"), 0700);
+    mkdir(tmp_path(".git"), 0700);
+    write_file(tmp_path("src/main.c"), "int main(void)\n{\n    return 0;\n}\n");
+    write_file(tmp_path("src/util.c"), "/* util */\n");
+    write_file(tmp_path("README.md"), "# readme\n");
+    write_file(tmp_path(".hidden"), "secret\n");
+    write_file(tmp_path("notes.txt"), "one\ntwo\nthree\n");
+}
+
+static void test_tree(void)
+{
+    Tree t;
+    CHECK(tree_open(&t, g_tmp) == 0);
+    /* dirs first, then names; dotfiles hidden */
+    CHECK(t.nvisible == 3 + 1);           /* src/, README.md, notes.txt, roundtrip.txt */
+    CHECK_STR(t.visible[0]->name, "src");
+    CHECK(t.visible[0]->is_dir);
+    CHECK_STR(t.visible[1]->name, "README.md");
+
+    CHECK(tree_toggle(&t) == 0);          /* expand src/ */
+    CHECK(t.nvisible == 6);
+    CHECK_STR(t.visible[1]->name, "main.c");
+    CHECK(t.visible[1]->depth == 1);
+    tree_move(&t, 1);
+    CHECK(tree_toggle(&t) < 0);           /* files do not toggle */
+    tree_move(&t, -10);
+    CHECK(t.sel == 0);
+    CHECK(tree_toggle(&t) == 0);          /* collapse */
+    CHECK(t.nvisible == 4);
+
+    CHECK(tree_toggle_hidden(&t) == 0);
+    CHECK(t.nvisible == 6);               /* .git/ and .hidden appear */
+    CHECK_STR(t.visible[0]->name, ".git");
+    CHECK_STR(tree_selected(&t)->name, "src"); /* selection follows its node */
+    tree_toggle_hidden(&t);
+    CHECK(t.nvisible == 4);
+
+    CHECK(tree_select_path(&t, tmp_path("notes.txt")) == 1);
+    CHECK_STR(tree_selected(&t)->name, "notes.txt");
+    CHECK(tree_select_path(&t, "/nowhere") == 0);
+    tree_move(&t, 99);
+    CHECK(t.sel == t.nvisible - 1);
+    tree_free(&t);
+
+    CHECK(tree_open(&t, tmp_path("missing-dir")) < 0);
+}
+
+/* ---- layout ---------------------------------------------------------------------------------- */
+
+static void test_layout_lifecycle(void)
+{
+    Layout L;
+    layout_init(&L);
+    CHECK(layout_buf(&L) == NULL);
+    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);
+    CHECK(layout_open(&L, tmp_path("README.md")) == 0);
+    CHECK(layout_pane(&L)->ntabs == 2 && layout_pane(&L)->active == 1);
+    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);   /* refocus, no dup */
+    CHECK(layout_pane(&L)->ntabs == 2 && layout_pane(&L)->active == 0);
+
+    layout_buf(&L)->cur = (Pos){ 2, 1 };              /* per-tab cursors */
+    layout_cycle_tab(&L, 1);
+    CHECK(layout_buf(&L)->cur.row == 0);
+    layout_cycle_tab(&L, -1);
+    CHECK(layout_buf(&L)->cur.row == 2 && layout_buf(&L)->cur.col == 1);
+
+    Buffer *notes = layout_buf(&L);
+    CHECK(layout_vsplit(&L) == 0);                    /* shares the buffer */
+    CHECK(layout_ws(&L)->npanes == 2 && layout_ws(&L)->active == 1);
+    CHECK(layout_buf(&L) == notes && notes->refs == 2);
+    CHECK(layout_vsplit(&L) < 0);                     /* max two panes */
+
+    notes->dirty = 1;                                 /* shown twice: closing one is fine */
+    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);
+    CHECK(layout_ws(&L)->npanes == 1 && notes->refs == 1);
+    CHECK(layout_close_tab(&L, 0) == CLOSE_DIRTY);    /* last view of a dirty buffer */
+    notes->dirty = 0;
+
+    CHECK(layout_tabnew(&L) == 0);
+    CHECK(L.nws == 2 && L.active == 1 && layout_buf(&L) == NULL);
+    layout_cycle_ws(&L, 1);
+    CHECK(L.active == 0);
+    layout_cycle_ws(&L, -1);
+    CHECK(L.active == 1);
+
+    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);       /* empty workspace closes */
+    CHECK(L.nws == 1);
+    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);       /* notes.txt */
+    CHECK(layout_close_tab(&L, 0) == CLOSE_QUIT);     /* README.md, the last tab */
+    CHECK(L.nws == 0 && layout_tab(&L) == NULL);
+    layout_free(&L);
+}
+
+static void test_layout_new_file_and_limits(void)
+{
+    Layout L;
+    layout_init(&L);
+    CHECK(layout_open(&L, tmp_path("brand-new.c")) == 0);
+    CHECK(layout_buf(&L)->nlines == 1);
+    char *norm = layout_normalize_path(tmp_path("brand-new.c"));
+    CHECK(norm && strcmp(layout_buf(&L)->path, norm) == 0);
+    free(norm);
+    CHECK(layout_open(&L, g_tmp) < 0);                /* directories are refused */
+    CHECK(layout_pane(&L)->ntabs == 1);
+    for (int i = 1; i < LAYOUT_MAX_WORKSPACES; i++)
+        CHECK(layout_tabnew(&L) == 0);
+    CHECK(layout_tabnew(&L) < 0);
+    layout_free(&L);
+}
+
+/* ---- editor commands --------------------------------------------------------------------------- */
+
+static void test_commands_table(void)
+{
+    size_t n;
+    const Command *t = commands_table(&n);
+    CHECK(n >= 8);
+    for (size_t i = 0; i < n; i++) {
+        CHECK(t[i].fn && t[i].help && t[i].help[0]);
+        for (size_t j = i + 1; j < n; j++)
+            CHECK(strcmp(t[i].name, t[j].name) != 0);
+    }
+    CHECK(commands_find("wq") && commands_find("vsplit") && commands_find("tabnew"));
+    CHECK(commands_find("nope") == NULL);
+
+    TrimEditor *ed = editor_in(g_tmp);
+    CHECK(commands_execute(ed, "frobnicate") < 0);
+    CHECK(ed->msg_error && strstr(ed->msg, "frobnicate"));
+    CHECK(commands_execute(ed, "%w") < 0);            /* range not allowed */
+    CHECK(commands_execute(ed, "") == 0);
+    CHECK(commands_execute(ed, "e") < 0);             /* missing path */
+    CHECK(commands_execute(ed, "s/a/b/") < 0);        /* no file open */
+    editor_free(ed);
+}
+
+static void test_command_edit_write_quit(void)
+{
+    TrimEditor *ed = editor_in(g_tmp);
+    CHECK(ed->mode == MODE_TREE);
+    char line[1100];
+    snprintf(line, sizeof line, "e %s", tmp_path("notes.txt"));
+    command(ed, line);
+    CHECK(ed->mode == MODE_NORMAL);
+    CHECK(editor_buf(ed) && editor_buf(ed)->nlines == 3);
+
+    type(ed, "x");                                    /* make it dirty */
+    command(ed, "q");
+    CHECK(!ed->quit && ed->msg_error);                /* warned */
+    CHECK(strstr(ed->msg, "No write"));
+    command(ed, "w");
+    CHECK(!ed->msg_error && !editor_buf(ed)->dirty);
+    CHECK_STR(read_file(tmp_path("notes.txt")), "ne\ntwo\nthree\n");
+
+    snprintf(line, sizeof line, "e %s", tmp_path("README.md"));
+    command(ed, line);
+    command(ed, "vsplit");
+    CHECK(layout_ws(&ed->layout)->npanes == 2);
+    command(ed, "tabnew");
+    CHECK(ed->layout.nws == 2);
+    command(ed, "q");                                 /* closes empty workspace */
+    CHECK(ed->layout.nws == 1 && !ed->quit);
+    command(ed, "wq");                                /* right pane */
+    command(ed, "wq");                                /* README.md */
+    CHECK(!ed->quit);
+    type(ed, "x");
+    command(ed, "q!");                                /* force-close notes.txt */
+    CHECK(ed->quit);                                  /* last tab → exit */
+    CHECK_STR(read_file(tmp_path("notes.txt")), "ne\ntwo\nthree\n");
+    editor_free(ed);
+
+    write_file(tmp_path("notes.txt"), "one\ntwo\nthree\n");
+}
+
+static void test_command_substitute(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    CHECK(ed->mode == MODE_NORMAL && editor_buf(ed));
+    CHECK_STR(tree_selected(&ed->tree)->name, "notes.txt"); /* parent dir in sidebar */
+    command(ed, "%s/o/0/g");
+    CHECK_STR(text_of(editor_buf(ed)), "0ne\ntw0\nthree");
+    CHECK(strstr(ed->msg, "2 replacements"));
+    type(ed, "j");
+    command(ed, "s/t/T/");
+    CHECK_STR(text_of(editor_buf(ed)), "0ne\nTw0\nthree");
+    command(ed, "s/zzz/y/");
+    CHECK(ed->msg_error && strstr(ed->msg, "Pattern not found"));
+    command(ed, "s/T");                                /* no replacement: delete */
+    CHECK(!ed->msg_error);
+    CHECK_STR(text_of(editor_buf(ed)), "0ne\nw0\nthree");
+    command(ed, "s");
+    CHECK(ed->msg_error);
+    type(ed, "u");
+    CHECK_STR(text_of(editor_buf(ed)), "0ne\nTw0\nthree");
+    type(ed, "u");
+    CHECK_STR(text_of(editor_buf(ed)), "0ne\ntw0\nthree");
+    command(ed, "q!");
+    CHECK(ed->quit);
+    editor_free(ed);
+}
+
+/* ---- keymap & keystroke behaviour ------------------------------------------------------------------- */
+
+static KeyAction lookup(const TrimEditor *ed, Mode m, const char *keys)
+{
+    int k[TRIM_KEYSEQ_MAX] = { 0 };
+    size_t n = 0;
+    for (; keys[n] && n < TRIM_KEYSEQ_MAX; n++)
+        k[n] = (unsigned char)keys[n];
+    return keymap_lookup(ed, m, k, n);
+}
+
+static void test_keymap_tables(void)
+{
+    TrimEditor *ed = editor_in(g_tmp);
+    CHECK(lookup(ed, MODE_NORMAL, "gg") == act_top);
+    CHECK(lookup(ed, MODE_NORMAL, "gT") == act_ws_prev);
+    CHECK(lookup(ed, MODE_NORMAL, "dd") == act_delete_line);
+    CHECK(lookup(ed, MODE_NORMAL, "g") == NULL);       /* "g" alone is a prefix */
+    CHECK(lookup(ed, MODE_VISUAL, "dd") == NULL);      /* "d" acts at once */
+    CHECK(lookup(ed, MODE_VLINE, "d") == act_visual_delete);
+    CHECK(lookup(ed, MODE_VISUAL, "j") == act_down);
+    CHECK(lookup(ed, MODE_TREE, "j") == act_tree_down);
+    CHECK(lookup(ed, MODE_INSERT, "j") == NULL);       /* typed as text */
+    int ctrl_r[] = { CTRL_KEY('r') }, stab[] = { KEY_SHIFT_TAB }, esc[] = { KEY_ESC };
+    CHECK(keymap_lookup(ed, MODE_NORMAL, ctrl_r, 1) == act_redo);
+    CHECK(keymap_lookup(ed, MODE_TREE, stab, 1) == act_tab_prev);
+    CHECK(keymap_lookup(ed, MODE_INSERT, esc, 1) == act_insert_escape);
+    CHECK(keymap_lookup(ed, MODE_COMMAND, esc, 1) == act_prompt_cancel);
+
+    const KeySchema *sc = keymap_schema();             /* table hygiene */
+    for (size_t i = 0; i < sc->nactions; i++) {
+        CHECK(sc->actions[i].fn && sc->actions[i].modes && sc->actions[i].help[0]);
+        for (size_t j = i + 1; j < sc->nactions; j++)
+            CHECK(strcmp(sc->actions[i].name, sc->actions[j].name) != 0);
+    }
+    editor_free(ed);
+}
+
+/* ---- keys.conf ------------------------------------------------------------------------ */
+
+/* Action name bound to `keys` in `mode`, or NULL. */
+static const char *bound_to(const KeyConf *kc, int mode, const char *keys)
+{
+    int k[KEYCONF_SEQ_MAX];
+    if (keyconf_parse_key(keys, k) < 0)
+        return "(bad key)";
+    for (size_t i = 0; i < kc->nbinds[mode]; i++)
+        if (memcmp(kc->binds[mode][i].keys, k, sizeof k) == 0)
+            return keymap_schema()->actions[kc->binds[mode][i].action].name;
+    return NULL;
+}
+
+static void test_key_names(void)
+{
+    static const char *const ok[] = {
+        "j", "$", "0", "/", ":", "dd", "gT", "gg", "abc", "Tab", "S-Tab", "Enter", "Esc",
+        "Space", "BS", "Del", "Up", "Down", "Left", "Right", "Home", "End", "PgUp", "PgDn",
+        "C-h", "C-r", "C-d", "C-u", "C-b", "C-l",
+    };
+    for (size_t i = 0; i < sizeof ok / sizeof ok[0]; i++) {
+        int k[KEYCONF_SEQ_MAX];
+        char out[32];
+        CHECK(keyconf_parse_key(ok[i], k) == 0);
+        CHECK(keyconf_format_key(k, out, sizeof out) == 0);
+        CHECK_STR(out, ok[i]);
+    }
+    int k[KEYCONF_SEQ_MAX];
+    char out[32];
+    CHECK(keyconf_parse_key("C-i", k) == 0 && k[0] == KEY_TAB);   /* aliases normalise */
+    CHECK(keyconf_parse_key("C-H", k) == 0 && k[0] == CTRL_KEY('h'));
+    keyconf_format_key(k, out, sizeof out);
+    CHECK_STR(out, "C-h");
+    CHECK(keyconf_parse_key("gT", k) == 0 && k[0] == 'g' && k[1] == 'T' && k[2] == 0);
+    CHECK(keyconf_format_key(k, out, 2) < 0);                     /* too small */
+    static const char *const bad[] = { "", "C-", "C-1", "C-ab", "S-x", "abcd", "\xc3\xa9", "Ctrl-x" };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK(keyconf_parse_key(bad[i], k) < 0);
+}
+
+static void test_keyconf_defaults_roundtrip(void)
+{
+    static const KeyConfNote notes[] = { { "wq", "Save and close" }, { "keys", "Edit keys" } };
+    KeyConf *a = malloc(sizeof *a), *b = malloc(sizeof *b);
+    KeyConfError err;
+    CHECK(keyconf_load(keymap_schema(), NULL, a, &err) == 0);
+    char *text = keyconf_serialize(keymap_schema(), a, notes, 2);
+    CHECK(text != NULL);
+    CHECK(strstr(text, "[normal]") && strstr(text, "[visual]") && strstr(text, "[tree]"));
+    CHECK(strstr(text, "tab_next         = Tab            # Next file tab"));
+    CHECK(strstr(text, "[commands]") && strstr(text, "#   :wq"));
+    CHECK(keyconf_load(keymap_schema(), text, b, &err) == 0);     /* reads back identically */
+    for (int m = 0; m < KM_COUNT; m++) {
+        CHECK(a->nbinds[m] == b->nbinds[m]);
+        for (size_t i = 0; i < a->nbinds[m] && i < b->nbinds[m]; i++) {
+            CHECK(a->binds[m][i].action == b->binds[m][i].action);
+            CHECK(memcmp(a->binds[m][i].keys, b->binds[m][i].keys, sizeof a->binds[m][i].keys) == 0);
+        }
+    }
+    free(text);
+    free(a);
+    free(b);
+}
+
+static void test_keyconf_overrides(void)
+{
+    KeyConf *kc = malloc(sizeof *kc);
+    KeyConfError err;
+    const char *text = "# my keys\n[normal]   # comment\nleft = H   # moved\nsearch_next =\n"
+                       "\n[tree]\r\ntree_open = Enter l\r\n";
+    CHECK(keyconf_load(keymap_schema(), text, kc, &err) == 0);
+    CHECK_STR(bound_to(kc, KM_NORMAL, "H"), "left");
+    CHECK(bound_to(kc, KM_NORMAL, "h") == NULL);               /* replaced, not added */
+    CHECK(bound_to(kc, KM_NORMAL, "Left") == NULL);
+    CHECK(bound_to(kc, KM_NORMAL, "n") == NULL);               /* empty value unbinds */
+    CHECK_STR(bound_to(kc, KM_NORMAL, "j"), "down");           /* untouched defaults stay */
+    CHECK_STR(bound_to(kc, KM_VISUAL, "h"), "left");           /* other modes unaffected */
+    CHECK_STR(bound_to(kc, KM_TREE, "l"), "tree_open");
+    CHECK_STR(bound_to(kc, KM_TREE, "Enter"), "tree_open");
+    free(kc);
+}
+
+static void test_keyconf_errors(void)
+{
+    static const struct {
+        const char *text;
+        int line;
+        const char *msg;
+    } cases[] = {
+        { "[normal]\nfrobnicate = z\n", 2, "unknown action 'frobnicate' in [normal]" },
+        { "[normal]\ntree_open = z\n", 2, "unknown action 'tree_open'" },
+        { "[normal]\nleft = C-\n", 2, "bad key 'C-'" },
+        { "[normal]\nleft = h abcd\n", 2, "bad key 'abcd'" },
+        { "[normal]\n\nundo = x\n", 3, "x is bound to both" },
+        { "[normal]\nbottom = g\n", 2, "g (bottom) blocks gg (top)" },
+        { "[normal]\nleft = h\n\nleft = H\n", 4, "already set on line 2" },
+        { "[normal]\nleft h\n", 2, "expected 'action = keys'" },
+        { "left = h\n", 1, "outside a section" },
+        { "[insert]\n", 1, "unknown section [insert]" },
+        { "[normal\n", 1, "bad section header" },
+        { "[commands]\nw = x\n", 2, "read-only" },
+        { "[visual]\nyank = d\n", 2, "d is bound to both" },
+    };
+    KeyConf *kc = malloc(sizeof *kc);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        KeyConfError err;
+        CHECK(keyconf_load(keymap_schema(), cases[i].text, kc, &err) < 0);
+        CHECK(err.line == cases[i].line);
+        if (!strstr(err.msg, cases[i].msg))
+            fprintf(stderr, "    case %zu: \"%s\"\n", i, err.msg);
+        CHECK(strstr(err.msg, cases[i].msg) != NULL);
+    }
+    free(kc);
+}
+
+static void test_keyconf_lockout(void)
+{
+    KeyConf *kc = malloc(sizeof *kc);
+    KeyConfError err;
+    CHECK(keyconf_load(keymap_schema(), "[normal]\n\ncommand =\n", kc, &err) < 0);
+    CHECK(err.line == 3 && strstr(err.msg, "lockout protection: [normal] must keep command"));
+    CHECK(keyconf_load(keymap_schema(), "[normal]\ncommand = ;\n", kc, &err) == 0);
+    CHECK_STR(bound_to(kc, KM_NORMAL, ";"), "command");     /* moving ':' is fine */
+    CHECK(bound_to(kc, KM_NORMAL, ":") == NULL);
+    CHECK(keyconf_load(keymap_schema(), "[tree]\ncommand =\nleave_tree =\n", kc, &err) == 0);
+    CHECK(keyconf_load(keymap_schema(), "[tree]\ncommand =\nfocus_right =\nleave_tree =\n",
+                       kc, &err) < 0);
+    CHECK(err.line == 4 && strstr(err.msg, "[tree]"));
+    CHECK(keyconf_load(keymap_schema(), "[visual]\ncancel =\nyank =\ndelete =\n", kc, &err) < 0);
+    CHECK(strstr(err.msg, "cancel or yank or delete"));
+    CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave =\n", kc, &err) < 0); /* lockout */
+    CHECK(strstr(err.msg, "term_leave") && strstr(err.msg, "[term]"));
+    CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave = gq\n", kc, &err) < 0);
+    CHECK(strstr(err.msg, "single keys"));
+    CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave = C-] C-_\n", kc, &err) == 0);
+    free(kc);
+}
+
+static void test_keyconf_ctrl_punct(void)
+{
+    int k[KEYCONF_SEQ_MAX];
+    char out[16];
+    const char *names[] = { "C-\\", "C-]", "C-^", "C-_" };
+    for (int i = 0; i < 4; i++) {
+        CHECK(keyconf_parse_key(names[i], k) == 0 && k[0] == 28 + i && k[1] == 0);
+        CHECK(keyconf_format_key(k, out, sizeof out) == 0);
+        CHECK_STR(out, names[i]);
+    }
+    CHECK(keyconf_parse_key("C-[", k) < 0);                       /* that's Esc */
+    CHECK(keyconf_parse_key("C-\\x", k) < 0);
+    KeyConf *kc = calloc(1, sizeof *kc);
+    KeyConfError err;
+    CHECK(keyconf_load(keymap_schema(), NULL, kc, &err) == 0);
+    char *text = keyconf_serialize(keymap_schema(), kc, NULL, 0);
+    CHECK(text && strstr(text, "[term]") && strstr(text, "term_leave"));
+    CHECK(strstr(text, "= C-\\ ") != NULL);
+    free(text);
+    free(kc);
+}
+
+static void test_keys_command(void)
+{
+    char conf[1100];
+    snprintf(conf, sizeof conf, "%s/.config/trim/keys.conf", getenv("HOME"));
+    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    command(ed, "keys");                               /* creates + opens the default file */
+    CHECK(strstr(editor_buf(ed)->path, "/.config/trim/keys.conf") != NULL);
+    CHECK(ed->mode == MODE_NORMAL && !ed->msg_error);
+    const char *disk = read_file(conf);
+    CHECK(disk && strstr(disk, "[normal]") && strstr(disk, "#   :keys"));
+
+    command(ed, "%s/= h Left/= H Left/");             /* edit + :w = hot reload */
+    command(ed, "w");
+    CHECK_STR(ed->msg, "Keybindings reloaded");
+    CHECK(lookup(ed, MODE_NORMAL, "H") == act_left);
+    CHECK(lookup(ed, MODE_NORMAL, "h") == NULL);
+
+    command(ed, "%s/= u /= x /");                     /* duplicate: rejected */
+    command(ed, "w");
+    CHECK(ed->msg_error && strstr(ed->msg, "keys.conf line") && strstr(ed->msg, "bound to both"));
+    CHECK(lookup(ed, MODE_NORMAL, "u") == act_undo);  /* previous keymap still live */
+    CHECK(lookup(ed, MODE_NORMAL, "H") == act_left);
+    command(ed, "wq");                                 /* broken config stays open */
+    CHECK(!ed->quit && strstr(editor_buf(ed)->path, "keys.conf"));
+
+    command(ed, "keys reset");                         /* file, buffer and keys reset */
+    CHECK(strstr(ed->msg, "reset to defaults"));
+    CHECK(lookup(ed, MODE_NORMAL, "h") == act_left && lookup(ed, MODE_NORMAL, "u") == act_undo);
+    CHECK(!editor_buf(ed)->dirty && strstr(text_of(editor_buf(ed)), "= h Left"));
+    CHECK(strstr(read_file(conf), "= h Left") != NULL);
+    command(ed, "keys nonsense");
+    CHECK(ed->msg_error && strstr(ed->msg, "Usage"));
+    editor_free(ed);
+
+    write_file(conf, "[normal]\nleft = H\n");         /* applied at startup */
+    ed = editor_in(tmp_path("notes.txt"));
+    CHECK(keymap_load_user_config(ed) == 0);
+    CHECK(lookup(ed, MODE_NORMAL, "H") == act_left);
+    editor_free(ed);
+
+    write_file(conf, "[normal]\nleft = C-\n");        /* bad file: defaults + message */
+    ed = editor_in(tmp_path("notes.txt"));
+    CHECK(keymap_load_user_config(ed) < 0);
+    CHECK(ed->msg_error && strstr(ed->msg, "line 2"));
+    CHECK(lookup(ed, MODE_NORMAL, "h") == act_left);
+    editor_free(ed);
+
+    unlink(conf);                                      /* no file: nothing to do */
+    ed = editor_in(tmp_path("notes.txt"));
+    CHECK(keymap_load_user_config(ed) == 0 && !ed->msg_error);
+    editor_free(ed);
+}
+
+static void test_keys_normal_editing(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    Buffer *b = editor_buf(ed);
+    type(ed, "yyp");
+    CHECK_STR(text_of(b), "one\none\ntwo\nthree");
+    CHECK(b->cur.row == 1);
+    type(ed, "ddGp");
+    CHECK_STR(text_of(b), "one\ntwo\nthree\none");
+    type(ed, "u");
+    CHECK_STR(text_of(b), "one\ntwo\nthree");
+    keymap_handle(ed, CTRL_KEY('r'));
+    CHECK_STR(text_of(b), "one\ntwo\nthree\none");
+    type(ed, "ggx");
+    CHECK_STR(ed->reg.text, "o");
+    type(ed, "p");
+    CHECK_STR(text_of(b), "noe\ntwo\nthree\none");
+
+    type(ed, "ggiab");                               /* insert, one undo step */
+    CHECK(ed->mode == MODE_INSERT);
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_NORMAL && b->cur.col == 1);
+    CHECK_STR(b->lines[0].s, "abnoe");
+    type(ed, "u");
+    CHECK_STR(b->lines[0].s, "noe");
+
+    type(ed, "$aZ");
+    keymap_handle(ed, KEY_ESC);
+    CHECK_STR(b->lines[0].s, "noeZ");
+    type(ed, "o  x");                                /* o, then Enter keeps indent */
+    keymap_handle(ed, KEY_ENTER);
+    type(ed, "y");
+    keymap_handle(ed, KEY_ESC);
+    CHECK_STR(text_of(b), "noeZ\n  x\n  y\ntwo\nthree\none");
+    type(ed, "Ow");
+    keymap_handle(ed, KEY_ESC);
+    CHECK_STR(b->lines[2].s, "  w");
+    type(ed, "i");
+    keymap_handle(ed, KEY_BACKSPACE);
+    keymap_handle(ed, KEY_BACKSPACE);
+    keymap_handle(ed, KEY_BACKSPACE);                /* joins with previous line */
+    keymap_handle(ed, KEY_TAB);
+    keymap_handle(ed, KEY_ESC);
+    CHECK_STR(b->lines[1].s, "  x w");          /* Tab pads to the next stop */
+    CHECK(b->dirty);
+    command(ed, "q!");
+    editor_free(ed);
+}
+
+static void test_keys_visual(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    Buffer *b = editor_buf(ed);
+    type(ed, "lvly");                                /* single-line yank */
+    CHECK(ed->mode == MODE_NORMAL);
+    CHECK_STR(ed->reg.text, "ne");
+    CHECK(!ed->reg.linewise && b->cur.col == 1);
+
+    type(ed, "vjd");                                 /* multi-line delete */
+    CHECK_STR(text_of(b), "oo\nthree");
+    CHECK_STR(ed->reg.text, "ne\ntw");
+    type(ed, "u");
+    CHECK_STR(text_of(b), "one\ntwo\nthree");
+
+    type(ed, "ggjVjy");                                /* line-wise yank */
+    CHECK(ed->reg.linewise);
+    CHECK_STR(ed->reg.text, "two\nthree");
+    type(ed, "ggp");
+    CHECK_STR(text_of(b), "one\ntwo\nthree\ntwo\nthree");
+    type(ed, "GVkkx");                               /* line-wise delete, upward */
+    CHECK_STR(text_of(b), "one\ntwo");
+    CHECK(ed->mode == MODE_NORMAL);
+
+    type(ed, "v");
+    keymap_handle(ed, KEY_ESC);                      /* cancel leaves text alone */
+    CHECK(ed->mode == MODE_NORMAL);
+    CHECK_STR(text_of(b), "one\ntwo");
+
+    type(ed, "gg$vjd");                              /* selection spanning a newline */
+    CHECK_STR(text_of(b), "on");
+    command(ed, "q!");
+    editor_free(ed);
+}
+
+static void test_keys_search(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    Buffer *b = editor_buf(ed);
+    type(ed, "/t");
+    CHECK(ed->mode == MODE_SEARCH);
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->mode == MODE_NORMAL);
+    CHECK(b->cur.row == 1 && b->cur.col == 0);
+    type(ed, "n");
+    CHECK(b->cur.row == 2 && b->cur.col == 0);
+    type(ed, "n");
+    CHECK(b->cur.row == 1 && strstr(ed->msg, "BOTTOM"));
+    type(ed, "N");
+    CHECK(b->cur.row == 2);
+    type(ed, "/zzz");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->msg_error && b->cur.row == 2);
+    type(ed, "/q");
+    keymap_handle(ed, KEY_BACKSPACE);
+    keymap_handle(ed, KEY_BACKSPACE);               /* empty prompt: cancel */
+    CHECK(ed->mode == MODE_NORMAL);
+    command(ed, "q");
+    editor_free(ed);
+}
+
+static void test_keys_tree_and_focus(void)
+{
+    TrimEditor *ed = editor_in(g_tmp);
+    CHECK(ed->mode == MODE_TREE);
+    keymap_handle(ed, KEY_ENTER);                    /* expand src/ */
+    type(ed, "j");
+    keymap_handle(ed, KEY_ENTER);                    /* open src/main.c */
+    CHECK(ed->mode == MODE_NORMAL);
+    CHECK(editor_buf(ed) && strstr(editor_buf(ed)->path, "main.c"));
+    keymap_handle(ed, CTRL_KEY('h'));
+    CHECK(ed->mode == MODE_TREE);
+    type(ed, "jj");
+    keymap_handle(ed, KEY_ENTER);                    /* README.md */
+    CHECK(layout_pane(&ed->layout)->ntabs == 2);
+    keymap_handle(ed, KEY_TAB);
+    CHECK(strstr(editor_buf(ed)->path, "main.c"));
+    keymap_handle(ed, KEY_SHIFT_TAB);
+    CHECK(strstr(editor_buf(ed)->path, "README.md"));
+
+    command(ed, "vsplit");
+    keymap_handle(ed, CTRL_KEY('h'));                /* right pane → left pane */
+    CHECK(layout_ws(&ed->layout)->active == 0 && ed->mode == MODE_NORMAL);
+    keymap_handle(ed, CTRL_KEY('l'));
+    CHECK(layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('b'));                /* hide sidebar */
+    CHECK(!ed->sidebar_visible);
+    keymap_handle(ed, CTRL_KEY('h'));
+    keymap_handle(ed, CTRL_KEY('h'));
+    CHECK(ed->mode == MODE_NORMAL);                  /* no sidebar to focus */
+    keymap_handle(ed, CTRL_KEY('b'));
+    keymap_handle(ed, CTRL_KEY('h'));
+    CHECK(ed->mode == MODE_TREE);
+    type(ed, ".");
+    CHECK(ed->tree.show_hidden);
+
+    command(ed, "tabnew");
+    type(ed, "gT");
+    CHECK(ed->layout.active == 0);
+    type(ed, "gt");
+    CHECK(ed->layout.active == 1);
+    for (int i = 0; i < 6 && !ed->quit; i++)
+        command(ed, "q");
+    CHECK(ed->quit);
+    editor_free(ed);
+}
+
+static void test_half_page_and_scroll(void)
+{
+    char big[4096];
+    size_t n = 0;
+    for (int i = 0; i < 100; i++)
+        n += (size_t)snprintf(big + n, sizeof big - n, "line\n");
+    write_file(tmp_path("big.txt"), big);
+    TrimEditor *ed = editor_in(tmp_path("big.txt"));
+    Buffer *b = editor_buf(ed);
+    keymap_handle(ed, CTRL_KEY('d'));
+    CHECK(b->cur.row == 10);                          /* 24 rows → 20 text rows */
+    editor_scroll(ed);
+    keymap_handle(ed, CTRL_KEY('u'));
+    CHECK(b->cur.row == 0);
+    type(ed, "G");
+    editor_scroll(ed);
+    CHECK(layout_tab(&ed->layout)->rowoff == 100 - 20 + 0);
+    type(ed, "gg");
+    editor_scroll(ed);
+    CHECK(layout_tab(&ed->layout)->rowoff == 0);
+    command(ed, "q");
+    CHECK(ed->quit);
+    editor_free(ed);
+}
+
+/* ---- slice A: syntax highlighting & C lookup ------------------------------------------- */
+
+/* Token string for a line: one letter per byte (n k t s # c p). */
+static const char *toks_of(const SyntaxDef *d, const char *line, int in, int *out_state)
+{
+    static char out[512];
+    unsigned char t[512];
+    size_t len = strlen(line);
+    int st = syntax_tokenize_line(d, line, len, in, t);
+    for (size_t i = 0; i < len; i++)
+        out[i] = "nkts#cp"[t[i]];
+    out[len] = '\0';
+    if (out_state)
+        *out_state = st;
+    return out;
+}
+
+static void test_syntax_c(void)
+{
+    const SyntaxDef *c = syntax_for_path("/x/main.c");
+    int st;
+    CHECK(c && syntax_for_path("a.h") == c);
+    CHECK(syntax_for_path("notes.txt") == NULL);
+    CHECK(syntax_for_path("/p/Makefile") && syntax_for_path("run.sh"));
+    CHECK_STR(toks_of(c, "int x = 42;", 0, &st), "tttnnnnn##n");
+    CHECK(st == 0);
+    CHECK_STR(toks_of(c, "return size_t;", 0, NULL), "kkkkkknttttttn");
+    CHECK_STR(toks_of(c, "s = \"a\\\"b\";", 0, NULL), "nnnnssssssn");
+    CHECK_STR(toks_of(c, "c='x'; 0x1F", 0, NULL), "nnsssnn####");
+    CHECK_STR(toks_of(c, "a // hi", 0, NULL), "nnccccc");
+    CHECK_STR(toks_of(c, "x2 = 3", 0, NULL), "nnnnn#");             /* digits in names */
+    CHECK_STR(toks_of(c, "#include <stdio.h>", 0, NULL), "pppppppppppppppppp");
+    CHECK_STR(toks_of(c, "#include \"x.h\"", 0, NULL), "pppppppppsssss");
+    CHECK_STR(toks_of(c, "a /* b", 0, &st), "nncccc");            /* opens */
+    CHECK(st == 1);
+    CHECK_STR(toks_of(c, "still", 1, &st), "ccccc");
+    CHECK(st == 1);
+    CHECK_STR(toks_of(c, "end */ int", 1, &st), "ccccccnttt");
+    CHECK(st == 0);
+    CHECK_STR(toks_of(c, "/*/ x", 0, &st), "ccccc");              /* slash-star-slash stays open */
+    CHECK(st == 1);
+    CHECK_STR(toks_of(c, "# x", 1, NULL), "ccc");                 /* no preproc in comment */
+    const SyntaxDef *sh = syntax_for_path("a.sh");
+    CHECK_STR(toks_of(sh, "if x; then # c", 0, NULL), "kknnnnkkkknccc");
+    CHECK_STR(toks_of(sh, "echo $#", 0, NULL), "nnnnnnn");        /* '#' mid-word */
+    const SyntaxDef *mk = syntax_for_path("Makefile");
+    CHECK_STR(toks_of(mk, ".PHONY: all", 0, NULL), "kkkkkknnnnn");
+}
+
+static void test_syntax_buffer_state(void)
+{
+    Buffer *b = buf_from("int a;\n/* start\nmiddle\nend */\nint b;");
+    b->syntax = syntax_for_path("x.c");
+    syntax_update(b, 99);
+    CHECK(b->hl_valid == 5);
+    CHECK(b->lines[1].in_comment == 0 && b->lines[2].in_comment == 1);
+    CHECK(b->lines[3].in_comment == 1 && b->lines[4].in_comment == 0);
+    buffer_set_line(b, 1, "// no block", 11);                  /* edit invalidates below */
+    CHECK(b->hl_valid == 2);
+    syntax_update(b, 4);
+    CHECK(b->lines[2].in_comment == 0 && b->lines[4].in_comment == 0);
+    buffer_snapshot(b);
+    buffer_insert_text(b, (Pos){ 0, 0 }, "/*\n", 3, NULL);
+    CHECK(b->hl_valid == 1);
+    syntax_update(b, 2);
+    CHECK(b->hl_valid == 3 && b->lines[1].in_comment == 1);
+    buffer_undo(b);
+    CHECK(b->hl_valid == 0);
+    buffer_free(b);
+}
+
+static void test_man_strip(void)
+{
+    char s[] = "N\bNA\bAM\bME\bE  _\bp_\br_\bi\xc3\xa9\b\xc3\xa9 \x1b[1mbold\x1b[0m";
+    size_t n = lookup_strip_overstrike(s, strlen(s));
+    s[n] = '\0';
+    CHECK_STR(s, "NAME  pri\xc3\xa9 bold");
+    char empty[] = "\b\bx";
+    CHECK(lookup_strip_overstrike(empty, 3) == 1 && empty[0] == 'x');
+}
+
+static void test_lookup_matchers(void)
+{
+    char name[64];
+    size_t col;
+    const Line l = { "  foo_bar(1)", 12, 0 };
+    CHECK(lookup_word_at(&l, 4, name, sizeof name) && strcmp(name, "foo_bar") == 0);
+    CHECK(!lookup_word_at(&l, 0, name, sizeof name));            /* on a space */
+    const Line num = { "x = 123", 7, 0 };
+    CHECK(!lookup_word_at(&num, 5, name, sizeof name));          /* numbers aren't names */
+
+#define FN(line) lookup_func_name(line, strlen(line), name, sizeof name)
+    CHECK(FN("int main(int argc, char **argv)") && !strcmp(name, "main"));
+    CHECK(FN("static TrimEditor *editor_new(void) {") && !strcmp(name, "editor_new"));
+    CHECK(!FN("int main(void);"));                                /* prototype */
+    CHECK(!FN("    foo(1);"));                                    /* indented call */
+    CHECK(!FN("x = foo(1)"));
+    CHECK(!FN("FOO(bar)"));                                       /* no return type */
+    CHECK(!FN("#define MAX(a, b) ((a) > (b))"));
+    CHECK(!FN("if (x)"));
+#undef FN
+#define DEF(line, nm) lookup_def_col(line, strlen(line), nm, &col)
+    CHECK(DEF("int run(void)", "run") && col == 4);
+    CHECK(DEF("typedef struct Buffer {", "Buffer") && col == 15);
+    CHECK(DEF("struct node", "node"));
+    CHECK(!DEF("struct node *next;", "node"));                    /* a use, not a definition */
+    CHECK(DEF("enum { A } Kind;", "Kind") == 0);
+    CHECK(DEF("} Kind;", "Kind") && col == 2);
+    CHECK(DEF("typedef int (*CmdFn)(void);", "CmdFn"));
+    CHECK(DEF("#  define LIMIT 10", "LIMIT") && col == 10);
+    CHECK(!DEF("#define LIMITS 10", "LIMIT"));
+    CHECK(!DEF("x = run();", "run"));
+#undef DEF
+}
+
+static void test_lookup_find_def(void)
+{
+    mkdir(tmp_path("defs"), 0700);
+    mkdir(tmp_path("defs/sub"), 0700);
+    write_file(tmp_path("defs/a.c"), "#include \"b.h\"\nint main(void)\n{\n    return helper(1);\n}\n");
+    write_file(tmp_path("defs/sub/b.h"), "int helper(int x);\ntypedef struct {\n    int n;\n} Thing;\n#define SIZE 3\n");
+    write_file(tmp_path("defs/sub/b.c"), "/* helper */\nint helper(int x)\n{\n    return x;\n}\n");
+    char *path;
+    size_t row, col;
+    CHECK(lookup_find_def(tmp_path("defs"), tmp_path("defs/a.c"), "helper", &path, &row, &col) == 0);
+    CHECK(strstr(path, "defs/sub/b.c") && row == 1 && col == 4);  /* not the prototype */
+    free(path);
+    CHECK(lookup_find_def(tmp_path("defs"), NULL, "Thing", &path, &row, &col) == 0);
+    CHECK(strstr(path, "b.h") && row == 3);
+    free(path);
+    CHECK(lookup_find_def(tmp_path("defs"), NULL, "SIZE", &path, &row, &col) == 0 && row == 4);
+    free(path);
+    CHECK(lookup_find_def(tmp_path("defs"), tmp_path("defs/a.c"), "main", &path, &row, &col) == 0);
+    CHECK(strstr(path, "a.c") && row == 1);
+    free(path);
+    CHECK(lookup_find_def(tmp_path("defs"), NULL, "nothere", &path, &row, &col) < 0);
+}
+
+static void test_funcs_and_tools(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("defs/sub/b.c"));
+    Buffer *src = editor_buf(ed);
+    CHECK(src->syntax != NULL);                                   /* picked from ".c" */
+    command(ed, "funcs");
+    Buffer *f = editor_buf(ed);
+    CHECK(f && f->kind == BUF_FUNCS && f->readonly);
+    CHECK_STR(f->path, "*funcs:b.c*");
+    CHECK(strstr(text_of(f), "     2  int helper(int x)") != NULL);
+    CHECK(strstr(ed->msg, "1 function"));
+    type(ed, "x");                                                /* read-only */
+    CHECK(ed->msg_error && strstr(ed->msg, "read-only"));
+    type(ed, "i");
+    CHECK(ed->mode == MODE_NORMAL);
+    command(ed, "w");
+    CHECK(ed->msg_error && strstr(ed->msg, "not a file"));
+    keymap_handle(ed, KEY_ENTER);                                 /* jump */
+    CHECK(editor_buf(ed) == src && src->cur.row == 1);
+    keymap_handle(ed, KEY_TAB);                                   /* back to *funcs* */
+    CHECK(editor_buf(ed) == f);
+    type(ed, "q");
+    CHECK(editor_buf(ed) == src && layout_pane(&ed->layout)->ntabs == 1);
+    type(ed, "q");                                                /* q never closes files */
+    CHECK(!ed->quit && editor_buf(ed) == src);
+
+    /* gd across files */
+    char line[1100];
+    snprintf(line, sizeof line, "e %s", tmp_path("defs/a.c"));
+    command(ed, line);
+    type(ed, "jjj");
+    type(ed, "wwgd");                                             /* on "helper" */
+    CHECK(strstr(editor_buf(ed)->path, "sub/b.c") && editor_buf(ed)->cur.row == 1);
+    editor_free(ed);
+}
+
+static void test_man_lookup_live(void)
+{
+    char *text;
+    size_t len;
+    if (lookup_man("printf", 80, &text, &len) < 0) {
+        printf("(man not available, skipped) ");
+        return;
+    }
+    CHECK(strstr(text, "printf") != NULL && strchr(text, '\b') == NULL);
+    free(text);
+    CHECK(lookup_man("no_such_function_xyz", 80, &text, &len) < 0);
+
+    write_file(tmp_path("defs/m.c"), "printf(\"x\");\n");
+    TrimEditor *ed = editor_in(tmp_path("defs/m.c"));
+    type(ed, "K");
+    CHECK(editor_buf(ed)->kind == BUF_MAN);
+    CHECK_STR(editor_buf(ed)->path, "*man:printf*");
+    type(ed, "q");
+    CHECK(editor_buf(ed)->kind == BUF_FILE);
+    editor_free(ed);
+}
+
+/* ---- slice B: runner, diagnostics, :make / :run ------------------------------------------ */
+
+static int no_children(void)
+{
+    return waitpid(-1, NULL, WNOHANG) < 0 && errno == ECHILD;
+}
+
+static void test_split_args(void)
+{
+    char **v;
+    size_t n;
+    CHECK(runner_split_args("  gcc -o 'my prog' \"a b.c\" x\\ y  ", &v, &n) == 0);
+    CHECK(n == 5 && v[5] == NULL);
+    CHECK_STR(v[0], "gcc");
+    CHECK_STR(v[2], "my prog");
+    CHECK_STR(v[3], "a b.c");
+    CHECK_STR(v[4], "x y");
+    runner_free_args(v);
+    CHECK(runner_split_args("echo \"say \\\"hi\\\"\" '$HOME;rm'", &v, &n) == 0);
+    CHECK(n == 3);
+    CHECK_STR(v[1], "say \"hi\"");
+    CHECK_STR(v[2], "$HOME;rm");                                  /* no shell expansion */
+    runner_free_args(v);
+    CHECK(runner_split_args("", &v, &n) == 0 && n == 0 && v[0] == NULL);
+    runner_free_args(v);
+    CHECK(runner_split_args("echo 'open", &v, &n) < 0);
+}
+
+static void test_parse_diagnostic(void)
+{
+    Diagnostic d;
+#define DIAG(s) parse_diagnostic_line(s, strlen(s), &d)
+    CHECK(DIAG("src/main.c:12:5: error: expected ';' before '}' token"));
+    CHECK(!strcmp(d.path, "src/main.c") && d.line == 12 && d.col == 5);
+    CHECK(DIAG("main.c:7:1: warning: unused variable 'x' [-Wunused-variable]"));
+    CHECK(d.line == 7 && d.col == 1);
+    CHECK(DIAG("/abs/path/t.c:40: undefined reference to `foo'"));  /* ld: no column */
+    CHECK(!strcmp(d.path, "/abs/path/t.c") && d.line == 40 && d.col == 0);
+    CHECK(DIAG("  x.h:3:10: note: in expansion of macro"));       /* indented note */
+    CHECK(!strcmp(d.path, "x.h") && d.col == 10);
+    CHECK(!DIAG("make: *** [Makefile:37: build/test_trim] Error 1"));
+    CHECK(!DIAG("In file included from src/a.c:3:"));
+    CHECK(!DIAG("cc1: all warnings being treated as errors"));
+    CHECK(!DIAG("   12 |     return 0"));
+    CHECK(!DIAG("$ make"));
+    CHECK(!DIAG("file.c:"));
+    CHECK(!DIAG("file.c:0: zero"));
+#undef DIAG
+}
+
+static void test_runner_capture(void)
+{
+    char *out;
+    size_t len;
+    int code;
+    char sh[] = "sh", c[] = "-c";
+    char script[] = "echo out; echo err 1>&2; printf \"$X\"; pwd; exit 3";
+    char *argv[] = { sh, c, script, NULL };
+    char envx[] = "X=from-env";
+    char *env[] = { envx, NULL };
+    CHECK(runner_capture(argv, g_tmp, env, NULL, NULL, &out, &len, &code) == 0);
+    CHECK(code == 3 && strlen(out) == len);
+    CHECK(strstr(out, "out\n") && strstr(out, "err\n") && strstr(out, "from-env"));
+    CHECK(strstr(out, g_tmp) != NULL);                            /* ran in cwd */
+    free(out);
+
+    char nope[] = "trim-no-such-program";
+    char *bad[] = { nope, NULL };
+    CHECK(runner_capture(bad, NULL, NULL, NULL, NULL, &out, &len, &code) == 0);
+    CHECK(code == 127 && strstr(out, "cannot run"));
+    free(out);
+    CHECK(no_children());
+}
+
+static int cancel_after_two(void *ctx)
+{
+    return ++*(int *)ctx >= 2;
+}
+
+static void test_runner_cancel(void)
+{
+    char *out;
+    size_t len;
+    int code, calls = 0;
+    char sh[] = "sh", c[] = "-c", script[] = "echo started; sleep 5 & wait";
+    char *argv[] = { sh, c, script, NULL };
+    time_t t0 = time(NULL);
+    CHECK(runner_capture(argv, NULL, NULL, cancel_after_two, &calls, &out, &len, &code) == 0);
+    CHECK(time(NULL) - t0 < 3);                                   /* grandchild killed too */
+    CHECK(code == 128 + SIGTERM);
+    CHECK(strstr(out, "started") != NULL);
+    free(out);
+    CHECK(no_children());
+}
+
+static void test_run_command(void)
+{
+    mkdir(tmp_path("proj"), 0700);
+    write_file(tmp_path("proj/b.c"), "int a;\nint b = ;\n");
+    write_file(tmp_path("proj/Makefile"),
+               "all:\n\t@echo 'b.c:2:9: error: expected expression'\n\t@exit 2\n");
+    TrimEditor *ed = editor_in(tmp_path("proj/b.c"));
+    Buffer *code = editor_buf(ed);
+    command(ed, "run sh -c 'echo hello; echo oops >&2'");
+    Workspace *w = layout_ws(&ed->layout);
+    Buffer *out = editor_buf(ed);
+    CHECK(w->npanes == 2 && w->active == 1);                      /* split opened */
+    CHECK(out->kind == BUF_OUTPUT && out->readonly);
+    CHECK_STR(out->path, "*output* [ok]");
+    CHECK_STR(text_of(out), "$ sh -c echo hello; echo oops >&2\nhello\noops\n[ok]");
+
+    command(ed, "make");                                          /* reuses the pane */
+    CHECK(w->npanes == 2 && editor_buf(ed) == out);
+    CHECK(layout_pane(&ed->layout)->ntabs == 1);
+    CHECK_STR(out->path, "*output* [exit 2]");
+    CHECK(ed->msg_error && strstr(ed->msg, "exit 2"));
+    CHECK(strncmp(out->lines[out->cur.row].s, "b.c:2:9:", 8) == 0); /* first diagnostic */
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(w->active == 0 && editor_buf(ed) == code);
+    CHECK(code->cur.row == 1 && code->cur.col == 8);
+
+    layout_focus_pane(&ed->layout, 1);
+    type(ed, "gg");
+    keymap_handle(ed, KEY_ENTER);                                 /* "$ make": not a location */
+    CHECK(ed->msg_error && editor_buf(ed) == out);
+    command(ed, "run");
+    CHECK(ed->msg_error && strstr(ed->msg, "Usage"));
+    command(ed, "run echo 'x");
+    CHECK(ed->msg_error && strstr(ed->msg, "quote"));
+    type(ed, "q");                                                /* closes *output* */
+    CHECK(w->npanes == 1 && editor_buf(ed) == code);
+    editor_free(ed);
+    CHECK(no_children());
+}
+
+/* ---- slice C: VT emulator, PTY, terminal tabs ------------------------------------------------ */
+
+/* Text of screen row r (blanks as spaces, trailing spaces trimmed). */
+static const char *vt_row(const VTerm *vt, int r)
+{
+    static char out[1024];
+    size_t o = 0;
+    for (int c = 0; c < vt->cols && o + 4 < sizeof out; c++) {
+        const VtCell *cell = vterm_cell(vt, r, c);
+        size_t n = cell->ch[0] ? strnlen(cell->ch, 4) : 1;
+        memcpy(out + o, cell->ch[0] ? cell->ch : " ", n);
+        o += n;
+    }
+    while (o && out[o - 1] == ' ')
+        o--;
+    out[o] = '\0';
+    return out;
+}
+
+static void vt_puts(VTerm *vt, const char *s) { vterm_feed(vt, s, strlen(s)); }
+
+static void test_vterm_cursor_and_erase(void)
+{
+    VTerm vt;
+    CHECK(vterm_init(&vt, 5, 10) == 0);
+    vt_puts(&vt, "hello\r\nworld");
+    CHECK_STR(vt_row(&vt, 0), "hello");
+    CHECK_STR(vt_row(&vt, 1), "world");
+    CHECK(vt.cy == 1 && vt.cx == 5);
+    vt_puts(&vt, "\x1b[1;3HX");                                   /* CUP */
+    CHECK_STR(vt_row(&vt, 0), "heXlo");
+    vt_puts(&vt, "\x1b[2B\x1b[2CY\x1b[AZ\x1b[3DW");             /* down, right, up, left */
+    CHECK(vt.cy == 1 && vt.cx == 5);
+    CHECK_STR(vt_row(&vt, 2), "     Y");
+    CHECK_STR(vt_row(&vt, 1), "worlW Z");
+    vt_puts(&vt, "\x1b[99;99H");                                  /* clamped */
+    CHECK(vt.cy == 4 && vt.cx == 9);
+    vt_puts(&vt, "\x1b[1;4H\x1b[K");                              /* EL 0 */
+    CHECK_STR(vt_row(&vt, 0), "heX");
+    vt_puts(&vt, "\x1b[2;3H\x1b[1K");                             /* EL 1 */
+    CHECK_STR(vt_row(&vt, 1), "   lW Z");
+    vt_puts(&vt, "\x1b[2;1H\x1b[J");                              /* ED 0 */
+    CHECK_STR(vt_row(&vt, 0), "heX");
+    CHECK_STR(vt_row(&vt, 1), "");
+    CHECK_STR(vt_row(&vt, 2), "");
+    vt_puts(&vt, "\x1b[2J");
+    CHECK_STR(vt_row(&vt, 0), "");
+    vt_puts(&vt, "\x1b[Habcdef\x1b[1;2H\x1b[2P\x1b[1;2H\x1b[1@");  /* DCH, ICH */
+    CHECK_STR(vt_row(&vt, 0), "a def");
+    vt_puts(&vt, "\x1b[5;1Hq\x1b[6n");                            /* cursor report */
+    CHECK(vt.reply_len == 6 && memcmp(vt.reply, "\x1b[5;2R", 6) == 0);
+    vt_puts(&vt, "\x1b]0;my title\x07z");
+    CHECK_STR(vt.title, "my title");
+    CHECK_STR(vt_row(&vt, 4), "qz");
+    vterm_free(&vt);
+}
+
+static void test_vterm_colors(void)
+{
+    VTerm vt;
+    vterm_init(&vt, 3, 20);
+    vt_puts(&vt, "a\x1b[1;31mb\x1b[0mc\x1b[38;5;208;48;5;17md\x1b[7;94me\x1b[39;49;27mf");
+    vt_puts(&vt, "\x1b[38;2;255;0;0mg\x1b[m");
+    const VtCell *c = vterm_cell(&vt, 0, 0);
+    CHECK(c[0].attr == 0);
+    CHECK((c[1].attr & VT_BOLD) && (c[1].attr & VT_FG) && c[1].fg == 1);
+    CHECK(c[2].attr == 0);
+    CHECK(c[3].fg == 208 && c[3].bg == 17 && (c[3].attr & VT_BG));
+    CHECK((c[4].attr & VT_REVERSE) && c[4].fg == 12);
+    CHECK(!(c[5].attr & (VT_FG | VT_BG | VT_REVERSE)));
+    CHECK(c[6].fg == 196);                                        /* RGB -> cube */
+    CHECK(vt.pen.attr == 0);
+    vt_puts(&vt, "\x1b[44m\x1b[2K");                              /* erase keeps the bg */
+    CHECK((vterm_cell(&vt, 0, 3)->attr & VT_BG) && vterm_cell(&vt, 0, 3)->bg == 4);
+    vt_puts(&vt, "\xc3\xa9t\xe2\x82\xac");                        /* UTF-8 */
+    CHECK(strcmp(vterm_cell(&vt, 0, 7)->ch, "\xc3\xa9") == 0);    /* one cell each */
+    CHECK(strcmp(vterm_cell(&vt, 0, 9)->ch, "\xe2\x82\xac") == 0);
+    vterm_free(&vt);
+}
+
+static void test_vterm_wrap_scroll(void)
+{
+    VTerm vt;
+    vterm_init(&vt, 3, 4);
+    vt_puts(&vt, "abcd");
+    CHECK(vt.cy == 0 && vt.cx == 3 && vt.wrap_pending);           /* no wrap yet */
+    vt_puts(&vt, "e");
+    CHECK_STR(vt_row(&vt, 1), "e");
+    vt_puts(&vt, "\r\n1\r\n2\r\n3");                              /* scrolls twice */
+    CHECK_STR(vt_row(&vt, 0), "1");
+    CHECK_STR(vt_row(&vt, 2), "3");
+    CHECK(vt.sb_count == 2);
+    int len;
+    const VtCell *l = vterm_view_row(&vt, 2, 0, &len);            /* scrolled back */
+    CHECK(len == 4 && l[0].ch[0] == 'a');
+    l = vterm_view_row(&vt, 2, 2, &len);
+    CHECK(len == 4 && l[0].ch[0] == '1');
+    vt_puts(&vt, "\x1b[2;3r\x1b[3;1H\nX");                        /* scroll region */
+    CHECK(vt.sb_count == 2);                                      /* region != top: kept */
+    CHECK_STR(vt_row(&vt, 0), "1");
+    CHECK_STR(vt_row(&vt, 1), "3");
+    CHECK_STR(vt_row(&vt, 2), "X");
+    vt_puts(&vt, "\x1b[r\x1b[?1049h");                            /* alternate screen */
+    CHECK_STR(vt_row(&vt, 0), "");
+    vt_puts(&vt, "alt\x1b[?1049l");
+    CHECK_STR(vt_row(&vt, 0), "1");
+    for (int i = 0; i < VT_SCROLLBACK + 10; i++)                  /* ring wraps */
+        vt_puts(&vt, "\r\nline");
+    CHECK(vt.sb_count == VT_SCROLLBACK);
+    vt_puts(&vt, "\x1b" "c");                                     /* full reset */
+    CHECK(vt.cx == 0 && vt.cy == 0 && vt_row(&vt, 0)[0] == '\0');
+    vterm_free(&vt);
+}
+
+static void test_vterm_resize(void)
+{
+    VTerm vt;
+    vterm_init(&vt, 4, 6);
+    vt_puts(&vt, "one\r\ntwo\r\nthree\r\nfour");
+    CHECK(vterm_resize(&vt, 2, 3) == 0);                          /* cursor row stays */
+    CHECK(vt.rows == 2 && vt.cols == 3 && vt.cy == 1 && vt.cx == 2);
+    CHECK_STR(vt_row(&vt, 0), "thr");
+    CHECK_STR(vt_row(&vt, 1), "fou");
+    CHECK(vt.sb_count == 2);
+    CHECK(vterm_resize(&vt, 5, 8) == 0);
+    CHECK_STR(vt_row(&vt, 0), "thr");                             /* cut, not reflowed */
+    CHECK(vt.bot == 4);
+    vt_puts(&vt, "\x1b[?1049h");
+    CHECK(vterm_resize(&vt, 3, 3) == 0);                          /* both screens */
+    vt_puts(&vt, "\x1b[?1049l");
+    CHECK_STR(vt_row(&vt, 0), "thr");
+    vterm_free(&vt);
+}
+
+/* Pump until the child exits or ~3 s pass. */
+static void pump_until_exit(TermPane *tp)
+{
+    for (int i = 0; i < 300 && !tp->exited; i++) {
+        struct pollfd p = { .fd = tp->fd, .events = POLLIN };
+        poll(&p, 1, 10);
+        termpane_pump(tp);
+    }
+}
+
+static int pump_until_text(TermPane *tp, int row, const char *want)
+{
+    for (int i = 0; i < 300; i++) {
+        if (strstr(vt_row(&tp->vt, row), want))
+            return 1;
+        struct pollfd p = { .fd = tp->fd, .events = POLLIN };
+        poll(&p, 1, 10);
+        if (termpane_pump(tp) < 0)
+            break;
+    }
+    return strstr(vt_row(&tp->vt, row), want) != NULL;
+}
+
+static void test_pty_spawn_exit(void)
+{
+    char sh[] = "sh", c[] = "-c", script[] = "printf 'hi \\033[32mgreen\\033[0m'; exit 3";
+    char *argv[] = { sh, c, script, NULL };
+    TermPane *tp = termpane_spawn(argv, g_tmp, 5, 30);
+    CHECK(tp != NULL);
+    pump_until_exit(tp);
+    CHECK(tp->exited && tp->pid == 0 && tp->status == 3);
+    CHECK_STR(vt_row(&tp->vt, 0), "hi green");
+    CHECK(vterm_cell(&tp->vt, 0, 3)->fg == 2);
+    char title[64];
+    termpane_title(tp, title, sizeof title);
+    CHECK_STR(title, "sh [exit 3]");
+    CHECK(termpane_send_key(tp, 'x') < 0);                        /* pty closed */
+    termpane_free(tp);
+    CHECK(no_children());
+}
+
+static void test_pty_keys_resize_hangup(void)
+{
+    char sh[] = "sh";
+    char *argv[] = { sh, NULL };
+    setenv("PS1", "$ ", 1);
+    TermPane *tp = termpane_spawn(argv, g_tmp, 6, 40);
+    CHECK(tp != NULL);
+    CHECK(termpane_resize(tp, 7, 33) == 0);
+    const char *cmd = "stty size; echo \"$TERM\"\r";
+    for (const char *k = cmd; *k; k++)
+        termpane_send_key(tp, (unsigned char)*k);
+    int found = 0;
+    for (int r = 0; r < 7 && !found; r++)
+        found = pump_until_text(tp, r, "7 33");
+    CHECK(found);
+    found = 0;
+    for (int r = 0; r < 7 && !found; r++)
+        found = strstr(vt_row(&tp->vt, r), "xterm-256color") != NULL;
+    CHECK(found);
+    termpane_free(tp);                                            /* SIGHUP + reap */
+    CHECK(no_children());
+    unsetenv("PS1");
+}
+
+static void test_term_tabs(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    TrimEditor *ed = editor_in(tmp_path("defs/a.c"));
+    ed->screen_rows = 24;
+    ed->screen_cols = 100;
+    command(ed, "term");
+    Workspace *w = layout_ws(&ed->layout);
+    TermPane *tp = editor_term(ed);
+    CHECK(tp && w->npanes == 2 && w->active == 1 && ed->mode == MODE_TERM);
+    CHECK(strstr(ed->msg, "C-\\") != NULL);                       /* how to leave */
+    editor_scroll(ed);                                            /* size follows the pane */
+    Geometry g;
+    editor_geometry(ed, &g);
+    CHECK(tp->vt.rows == g.text_rows && tp->vt.cols == g.pane_w[1]);
+
+    keymap_handle(ed, ':');                                       /* forwarded, not a prompt */
+    CHECK(ed->mode == MODE_TERM);
+    keymap_handle(ed, KEY_BACKSPACE);
+    keymap_handle(ed, CTRL_KEY('\\'));                            /* term_leave */
+    CHECK(ed->mode == MODE_NORMAL);
+    type(ed, "i");
+    CHECK(ed->mode == MODE_TERM);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    keymap_handle(ed, CTRL_KEY('h'));                             /* focus the code pane */
+    CHECK(w->active == 0 && ed->mode == MODE_NORMAL);
+    keymap_handle(ed, CTRL_KEY('l'));                             /* back: auto TERM */
+    CHECK(w->active == 1 && ed->mode == MODE_TERM);
+
+    ABuf ab = { 0 };                                              /* renders */
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    CHECK(!ab.oom && strstr(ab.data, " TERM ") && strstr(ab.data, "C-\\ → NORMAL"));
+    ab_free(&ab);
+
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "w");                                             /* not a file */
+    CHECK(ed->msg_error);
+    command(ed, "tabterm");
+    CHECK(ed->layout.nws == 2 && editor_term(ed) && ed->mode == MODE_TERM);
+    TermPane *all[8];
+    CHECK(editor_terms(ed, all, 8) == 2);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "q");                                             /* closes + reaps */
+    CHECK(ed->layout.nws == 1);
+    editor_free(ed);                                              /* frees the other one */
+    CHECK(no_children());
+}
+
+/* ---- renderer (smoke) -------------------------------------------------------------------------------- */
+
+/* Text of a frame without escape sequences (static storage). */
+static const char *strip_ansi(const char *s)
+{
+    static char out[65536];
+    size_t o = 0;
+    while (*s && o + 1 < sizeof out) {
+        if (*s == '\x1b') {
+            s++;
+            if (*s == '[')
+                while (*++s && !(*s >= '@' && *s <= '~'))
+                    ;
+            if (*s)
+                s++;
+            continue;
+        }
+        out[o++] = *s++;
+    }
+    out[o] = '\0';
+    return out;
+}
+
+static void test_render_smoke(void)
+{
+    TrimEditor *ed = editor_in(tmp_path("src/main.c"));
+    ABuf ab = { 0 };
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    CHECK(!ab.oom && ab.len > 0);
+    ab_append(&ab, "", 1);                           /* NUL-terminate for strstr */
+    CHECK(strstr(ab.data, "main.c") != NULL);
+    CHECK(strstr(ab.data, "NORMAL") != NULL);
+    CHECK(strstr(ab.data, ed->theme->syn_keyword) != NULL); /* "return" is coloured */
+    CHECK(strstr(strip_ansi(ab.data), "return 0;") != NULL);
+
+    type(ed, "Vj");                                  /* line-wise selection */
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    CHECK(!ab.oom && ab.len > 0);
+    keymap_handle(ed, KEY_ESC);
+    command(ed, "vsplit");                           /* two panes + char selection */
+    type(ed, "vj");
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    CHECK(!ab.oom && ab.len > 0);
+    ed->screen_rows = 3;
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    CHECK(strstr(ab.data, "too small") != NULL);
+    ed->screen_rows = 24;
+    keymap_handle(ed, KEY_ESC);
+    type(ed, ":wq");
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    CHECK(strstr(ab.data, ":wq") != NULL);
+    keymap_handle(ed, KEY_ESC);
+    ab_free(&ab);
+    editor_free(ed);
+}
+
+int main(void)
+{
+    make_tmpdir();
+    snprintf(g_home, sizeof g_home, "%s-home", g_tmp);
+    if (mkdir(g_home, 0700) < 0 || setenv("HOME", g_home, 1) < 0) {
+        perror(g_home);
+        return 1;
+    }
+    printf("trim tests (tmp: %s)\n", g_tmp);
+    RUN(test_buffer_insert_delete);
+    RUN(test_buffer_lines_and_ranges);
+    RUN(test_buffer_utf8);
+    RUN(test_buffer_save_reload);
+    RUN(test_undo_redo);
+    RUN(test_undo_branching);
+    RUN(test_undo_limit_and_multiline);
+    RUN(test_motions);
+    RUN(test_sticky_column);
+    RUN(test_search);
+    RUN(test_sub_parse);
+    RUN(test_replace);
+    make_fixture();
+    RUN(test_tree);
+    RUN(test_layout_lifecycle);
+    RUN(test_layout_new_file_and_limits);
+    RUN(test_commands_table);
+    RUN(test_command_edit_write_quit);
+    RUN(test_command_substitute);
+    RUN(test_keymap_tables);
+    RUN(test_key_names);
+    RUN(test_keyconf_defaults_roundtrip);
+    RUN(test_keyconf_overrides);
+    RUN(test_keyconf_errors);
+    RUN(test_keyconf_lockout);
+    RUN(test_keys_command);
+    RUN(test_keys_normal_editing);
+    RUN(test_keys_visual);
+    RUN(test_keys_search);
+    RUN(test_keys_tree_and_focus);
+    RUN(test_half_page_and_scroll);
+    RUN(test_render_smoke);
+    RUN(test_syntax_c);
+    RUN(test_syntax_buffer_state);
+    RUN(test_man_strip);
+    RUN(test_lookup_matchers);
+    RUN(test_lookup_find_def);
+    RUN(test_funcs_and_tools);
+    RUN(test_man_lookup_live);
+    RUN(test_split_args);
+    RUN(test_parse_diagnostic);
+    RUN(test_runner_capture);
+    RUN(test_runner_cancel);
+    RUN(test_run_command);
+    RUN(test_keyconf_ctrl_punct);
+    RUN(test_vterm_cursor_and_erase);
+    RUN(test_vterm_colors);
+    RUN(test_vterm_wrap_scroll);
+    RUN(test_vterm_resize);
+    RUN(test_pty_spawn_exit);
+    RUN(test_pty_keys_resize_hangup);
+    RUN(test_term_tabs);
+    rm_rf(g_tmp);
+    rm_rf(g_home);
+    printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

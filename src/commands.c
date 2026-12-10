@@ -1,0 +1,280 @@
+/* commands.c — ':' commands. To add one: write cmd_xxx(), add a table row. */
+#include "commands.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "editor.h"
+#include "keymap.h"
+#include "search.h"
+
+/* ---- keys.conf glue: :keys, :keys reset, reload on save ------------------------------ */
+
+static int keys_path(TrimEditor *ed, char *out, size_t cap)
+{
+    if (keymap_config_path(out, cap) < 0) {
+        editor_error(ed, "Cannot locate keys.conf: %s", strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+/* Is `b` the user's keys.conf? (Buffer paths are already normalized.) */
+static int is_keys_file(const Buffer *b)
+{
+    char path[1024];
+    if (keymap_config_path(path, sizeof path) < 0)
+        return 0;
+    char *norm = layout_normalize_path(path); /* owned here */
+    int same = norm && strcmp(norm, b->path) == 0;
+    free(norm);
+    return same;
+}
+
+/* Hot-reload: validate the saved text into a temporary keymap, then swap. */
+static int reload_keys(TrimEditor *ed, const Buffer *b)
+{
+    KeyConfError err;
+    size_t len;
+    const Line *last = buffer_line(b, b->nlines - 1);
+    char *text = buffer_get_range(b, (Pos){ 0, 0 }, (Pos){ b->nlines - 1, last->len }, &len);
+    int rc = text ? keymap_apply_text(ed, text, &err) : -1;
+    if (!text)
+        err = (KeyConfError){ 0, "out of memory" };
+    free(text);
+    if (rc < 0)
+        keymap_report_error(ed, &err);
+    else
+        editor_msg(ed, "Keybindings reloaded");
+    return rc;
+}
+
+/* Save the current file; saving keys.conf also applies it. */
+static int save_current(TrimEditor *ed)
+{
+    if (editor_save(ed) < 0)
+        return -1;
+    Buffer *b = editor_buf(ed);
+    return is_keys_file(b) ? reload_keys(ed, b) : 0;
+}
+
+static int write_default_keys(TrimEditor *ed, const char *path);
+
+static int keys_reset(TrimEditor *ed, const char *path)
+{
+    if (write_default_keys(ed, path) < 0)
+        return -1;
+    keymap_init(ed);
+    char *norm = layout_normalize_path(path); /* owned here */
+    Buffer *b = norm ? layout_find_buffer(&ed->layout, norm) : NULL;
+    free(norm);
+    if (b && buffer_load(b, b->path) < 0) { /* refresh the open keys.conf tab */
+        editor_error(ed, "Cannot reload %s: %s", path, strerror(errno));
+        return -1;
+    }
+    editor_msg(ed, "Keybindings reset to defaults");
+    return 0;
+}
+
+static int cmd_keys(TrimEditor *ed, const CmdArgs *a)
+{
+    char path[1024];
+    struct stat st;
+    size_t n = strlen(a->args);
+    while (n && a->args[n - 1] == ' ')
+        n--;
+    if (keys_path(ed, path, sizeof path) < 0)
+        return -1;
+    if (n == 5 && strncmp(a->args, "reset", 5) == 0)
+        return keys_reset(ed, path);
+    if (n) {
+        editor_error(ed, "Usage: :keys  or  :keys reset");
+        return -1;
+    }
+    if (stat(path, &st) < 0 && write_default_keys(ed, path) < 0)
+        return -1;
+    if (editor_open(ed, path) < 0)
+        return -1;
+    editor_set_mode(ed, MODE_NORMAL);
+    editor_msg(ed, "Edit, then :w to apply  ·  :keys reset restores the defaults");
+    return 0;
+}
+
+/* ---- file commands ------------------------------------------------------------------- */
+
+static int cmd_write(TrimEditor *ed, const CmdArgs *a)
+{
+    if (*a->args) {
+        editor_error(ed, "Usage: :w  (writing to another path is not supported yet)");
+        return -1;
+    }
+    return save_current(ed);
+}
+
+static int cmd_quit(TrimEditor *ed, const CmdArgs *a)
+{
+    return editor_close_tab(ed, a->bang);
+}
+
+/* A keys.conf that fails to apply stays open so the error can be fixed. */
+static int cmd_write_quit(TrimEditor *ed, const CmdArgs *a)
+{
+    if (editor_buf(ed) && save_current(ed) < 0)
+        return -1;
+    return editor_close_tab(ed, a->bang);
+}
+
+static int cmd_edit(TrimEditor *ed, const CmdArgs *a)
+{
+    char path[TRIM_PROMPT_MAX];
+    size_t n = strlen(a->args);
+    while (n && a->args[n - 1] == ' ')
+        n--;
+    if (n == 0 || n >= sizeof path) {
+        editor_error(ed, "Usage: :e <path>");
+        return -1;
+    }
+    memcpy(path, a->args, n);
+    path[n] = '\0';
+    if (editor_open(ed, path) < 0)
+        return -1;
+    editor_set_mode(ed, MODE_NORMAL);
+    return 0;
+}
+
+static int cmd_vsplit(TrimEditor *ed, const CmdArgs *a)
+{
+    if (layout_vsplit(&ed->layout) < 0) {
+        editor_error(ed, "This workspace already has %d panes", LAYOUT_MAX_PANES);
+        return -1;
+    }
+    editor_set_mode(ed, MODE_NORMAL);
+    return *a->args ? cmd_edit(ed, a) : 0;
+}
+
+static int cmd_tabnew(TrimEditor *ed, const CmdArgs *a)
+{
+    if (layout_tabnew(&ed->layout) < 0) {
+        editor_error(ed, "At most %d workspaces", LAYOUT_MAX_WORKSPACES);
+        return -1;
+    }
+    editor_set_mode(ed, MODE_NORMAL);
+    if (*a->args)
+        return cmd_edit(ed, a);
+    editor_msg(ed, "Workspace %zu  ·  :e <path> or pick a file in the sidebar",
+               ed->layout.active + 1);
+    return 0;
+}
+
+static int cmd_substitute(TrimEditor *ed, const CmdArgs *a)
+{
+    Buffer *b = editor_buf(ed);
+    SubSpec spec;
+    if (!b) {
+        editor_error(ed, "No file open");
+        return -1;
+    }
+    if (search_parse_sub(a->args, &spec) < 0) {
+        editor_error(ed, "Usage: :s/old/new/g  or  :%%s/old/new/g");
+        return -1;
+    }
+    size_t first = a->whole_file ? 0 : b->cur.row;
+    size_t last = a->whole_file ? b->nlines - 1 : b->cur.row;
+    long n = search_replace(b, first, last, &spec);
+    if (n < 0) {
+        editor_error(ed, "Out of memory");
+        return -1;
+    }
+    if (n == 0) {
+        editor_error(ed, "Pattern not found: %s", spec.pattern);
+        return -1;
+    }
+    editor_msg(ed, "%ld replacement%s", n, n == 1 ? "" : "s");
+    return 0;
+}
+
+/* name, handler, help, accepts '%' */
+static const Command commands[] = {
+    { "w",      cmd_write,      "Save the current file",                      0 },
+    { "q",      cmd_quit,       "Close the file tab (:q! discards changes)",  0 },
+    { "wq",     cmd_write_quit, "Save and close the file tab",                0 },
+    { "e",      cmd_edit,       "Open a file in the active pane: :e <path>",  0 },
+    { "vsplit", cmd_vsplit,     "Split the workspace into two panes",         0 },
+    { "vs",     cmd_vsplit,     "Short for :vsplit",                          0 },
+    { "tabnew", cmd_tabnew,     "Open a new workspace tab",                   0 },
+    { "s",      cmd_substitute, "Replace: :s/old/new/g, :%s/old/new/g",        1 },
+    { "funcs",  cmd_funcs,      "List C functions in the file; Enter jumps",  0 },
+    { "make",   cmd_make,       "Run make [args] in the workspace root",      0 },
+    { "run",    cmd_run,        "Run a program, output in a split",           0 },
+    { "term",   cmd_term,       "Open a terminal ($SHELL) in a split",        0 },
+    { "tabterm", cmd_tabterm,   "Open a terminal in a new workspace",         0 },
+    { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
+};
+
+/* Write default keys.conf, with this table as its [commands] reference. */
+static int write_default_keys(TrimEditor *ed, const char *path)
+{
+    KeyConfNote notes[sizeof commands / sizeof commands[0]];
+    for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++)
+        notes[i] = (KeyConfNote){ commands[i].name, commands[i].help };
+    if (keymap_write_defaults(path, notes, sizeof notes / sizeof notes[0]) < 0) {
+        editor_error(ed, "Cannot write %s: %s", path, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+const Command *commands_table(size_t *count)
+{
+    *count = sizeof commands / sizeof commands[0];
+    return commands;
+}
+
+const Command *commands_find(const char *name)
+{
+    for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++)
+        if (strcmp(commands[i].name, name) == 0)
+            return &commands[i];
+    return NULL;
+}
+
+/* Parse "[%]name[!] [args]" and dispatch through the table. */
+int commands_execute(TrimEditor *ed, const char *line)
+{
+    CmdArgs a = { 0 };
+    char name[32];
+    size_t n = 0;
+    while (*line == ' ' || *line == ':')
+        line++;
+    if (*line == '%') {
+        a.whole_file = 1;
+        line++;
+    }
+    while (isalpha((unsigned char)*line) && n + 1 < sizeof name)
+        name[n++] = *line++;
+    name[n] = '\0';
+    if (*line == '!') {
+        a.bang = 1;
+        line++;
+    }
+    while (*line == ' ')
+        line++;
+    a.args = line;
+    if (n == 0 && !a.whole_file && !*line)
+        return 0; /* empty command line */
+
+    const Command *c = commands_find(name);
+    if (!c) {
+        editor_error(ed, "Not an editor command: %s", name[0] ? name : line);
+        return -1;
+    }
+    if (a.whole_file && !c->allows_range) {
+        editor_error(ed, ":%s does not take a range", c->name);
+        return -1;
+    }
+    return c->fn(ed, &a);
+}
