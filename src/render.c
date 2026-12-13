@@ -233,6 +233,24 @@ static void term_status(const TrimEditor *ed, const TermPane *tp, char *left, si
         snprintf(right, rcap, " %s → NORMAL ", key);
 }
 
+/* A count and/or half-typed sequence, e.g. "10d", shown like Vim's showcmd. */
+static void pending_keys(const TrimEditor *ed, char *out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = '\0';
+    if (ed->mode == MODE_INSERT || ed->mode == MODE_TERM)
+        return;
+    if (ed->count)
+        n = (size_t)snprintf(out, cap, " %zu", ed->count);
+    else if (ed->npending && cap > 1)
+        out[n++] = ' ';
+    for (size_t i = 0; i < ed->npending && n + 1 < cap; i++)
+        if (ed->pending[i] > ' ' && ed->pending[i] < 127)
+            out[n++] = (char)ed->pending[i];
+    if (n < cap)
+        out[n] = '\0';
+}
+
 static void draw_status(const TrimEditor *ed, ABuf *ab, int screen_row)
 {
     const Theme *th = ed->theme;
@@ -248,7 +266,9 @@ static void draw_status(const TrimEditor *ed, ABuf *ab, int screen_row)
         term_status(ed, t->term, left, sizeof left, right, sizeof right);
     else if (b) {
         size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, TRIM_TAB_WIDTH);
-        snprintf(right, sizeof right, " %zu:%zu ", b->cur.row + 1, x + 1);
+        char typed[32];
+        pending_keys(ed, typed, sizeof typed);
+        snprintf(right, sizeof right, "%s %zu:%zu ", typed, b->cur.row + 1, x + 1);
     }
     move_to(ab, screen_row, 1);
     ab_puts(ab, color);

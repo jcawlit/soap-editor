@@ -15,7 +15,7 @@
 /* Ctrl + punctuation: C-\ C-] C-^ C-_ are bytes 28..31. */
 static const char ctrl_punct[] = "\\]^_";
 
-static const char *const mode_names[KM_COUNT] = { "normal", "visual", "tree", "term" };
+static const char *const mode_names[KM_COUNT] = { "normal", "insert", "visual", "tree", "term" };
 
 static const struct {
     int key;

@@ -18,6 +18,7 @@
 #include "editor.h"
 #include "keyconf.h"
 #include "keymap.h"
+#include "indent.h"
 #include "lookup.h"
 #include "layout.h"
 #include "motion.h"
@@ -836,7 +837,7 @@ static void test_keyconf_errors(void)
         { "[normal]\nleft = h\n\nleft = H\n", 4, "already set on line 2" },
         { "[normal]\nleft h\n", 2, "expected 'action = keys'" },
         { "left = h\n", 1, "outside a section" },
-        { "[insert]\n", 1, "unknown section [insert]" },
+        { "[inserts]\n", 1, "unknown section [inserts]" },
         { "[normal\n", 1, "bad section header" },
         { "[commands]\nw = x\n", 2, "read-only" },
         { "[visual]\nyank = d\n", 2, "d is bound to both" },
@@ -1712,6 +1713,166 @@ static void test_term_tabs(void)
     CHECK(no_children());
 }
 
+/* ---- counts, INSERT sequences, reindent ------------------------------------------------------- */
+
+static void test_counts(void)
+{
+    write_file(tmp_path("count.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12");
+    TrimEditor *ed = editor_in(tmp_path("count.txt"));
+    Buffer *b = editor_buf(ed);
+    type(ed, "3dd");
+    CHECK(b->nlines == 9 && strcmp(b->lines[0].s, "4") == 0);
+    CHECK(ed->reg.linewise && strcmp(ed->reg.text, "1\n2\n3") == 0);
+    CHECK(strstr(ed->msg, "3 fewer lines") && ed->count == 0);
+    type(ed, "u");                                                /* one undo step */
+    CHECK(b->nlines == 12);
+    type(ed, "4j");
+    CHECK(b->cur.row == 4);
+    type(ed, "10G");
+    CHECK(b->cur.row == 9);
+    type(ed, "2gg");
+    CHECK(b->cur.row == 1);
+    type(ed, "G2k");
+    CHECK(b->cur.row == 9);
+    type(ed, "2yy");
+    CHECK(strcmp(ed->reg.text, "10\n11") == 0 && strstr(ed->msg, "2 lines yanked"));
+    type(ed, "50dd");                                             /* clipped to the end */
+    CHECK(b->nlines == 9 && b->cur.row == 8);
+    type(ed, "gg$a345");
+    keymap_handle(ed, KEY_ESC);
+    type(ed, "03x");                                              /* 0 = line start */
+    CHECK_STR(b->lines[0].s, "5");
+    CHECK_STR(ed->reg.text, "134");
+    type(ed, "u");
+    type(ed, "I>");
+    keymap_handle(ed, KEY_ESC);
+    type(ed, "A<");
+    keymap_handle(ed, KEY_ESC);
+    CHECK_STR(b->lines[0].s, ">1345<");
+    type(ed, "010x");                                             /* clipped to the line */
+    CHECK_STR(b->lines[0].s, "");
+    type(ed, "u");
+    command(ed, "q!");
+    editor_free(ed);
+}
+
+static void test_insert_sequence(void)
+{
+    write_file(tmp_path("jj.txt"), "abc");
+    TrimEditor *ed = editor_in(tmp_path("jj.txt"));
+    KeyConfError err;
+    CHECK(keymap_apply_text(ed, "[insert]\nescape = Esc jj\n", &err) == 0);
+    Buffer *b = editor_buf(ed);
+    type(ed, "ijj");                                              /* no edit: no trace */
+    CHECK(ed->mode == MODE_NORMAL && !b->dirty && b->undo.len == 0);
+    CHECK_STR(b->lines[0].s, "abc");
+    type(ed, "Ahijk");                                            /* j then k: both typed */
+    CHECK_STR(b->lines[0].s, "abchijk");
+    CHECK(ed->mode == MODE_INSERT);
+    CHECK_STR(b->lines[0].s, "abchijk");
+    type(ed, "jj");
+    CHECK(ed->mode == MODE_NORMAL && b->cur.col == 6);
+    CHECK_STR(b->lines[0].s, "abchijk");
+    CHECK(b->dirty && b->undo.len == 1);                          /* one undo step */
+    type(ed, "u");
+    CHECK_STR(b->lines[0].s, "abc");
+    CHECK(keymap_apply_text(ed, "[insert]\nescape = jj\n", &err) == 0);
+    type(ed, "ijj");
+    CHECK(ed->mode == MODE_NORMAL);
+    keymap_handle(ed, 'i');
+    keymap_handle(ed, KEY_ESC);                                   /* Esc unbound: ignored */
+    CHECK(ed->mode == MODE_INSERT);
+    CHECK(keymap_apply_text(ed, "[insert]\nescape =\n", &err) < 0); /* lockout */
+    CHECK(strstr(err.msg, "escape"));
+    command(ed, "q!");
+    editor_free(ed);
+}
+
+/* Reindent `src` as a whole file (no anchor); returns the joined result. */
+static const char *reindented(const char *src)
+{
+    static char out[2048];
+    IndentState st;
+    size_t o = 0;
+    indent_begin(&st, NULL, 0, 0, 4);
+    for (const char *p = src; *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        int cols = indent_next(&st, p, len);
+        size_t body = 0;
+        while (body < len && (p[body] == ' ' || p[body] == '\t'))
+            body++;
+        if (cols > 0)
+            o += (size_t)snprintf(out + o, sizeof out - o, "%*s", cols, "");
+        if (cols >= 0)
+            o += (size_t)snprintf(out + o, sizeof out - o, "%.*s", (int)(len - body), p + body);
+        o += (size_t)snprintf(out + o, sizeof out - o, "\n");
+        p = nl ? nl + 1 : p + len;
+    }
+    return out;
+}
+
+static void test_indent_logic(void)
+{
+    CHECK_STR(reindented("int f(void)\n{\nif (x) {\nreturn 1;\n} else {\nreturn 2;\n}\n}\n"),
+              "int f(void)\n{\n    if (x) {\n        return 1;\n    } else {\n        return 2;\n"
+              "    }\n}\n");
+    CHECK_STR(reindented("void g(void) {\n  if (a)\n  b();\n  c();\n  }\n"),
+              "void g(void) {\n    if (a)\n        b();\n    c();\n}\n");
+    CHECK_STR(reindented("x = {\n\"}{\", '{',  // {\n/* { */ 1,\n};\n"),
+              "x = {\n    \"}{\", '{',  // {\n    /* { */ 1,\n};\n");
+    CHECK_STR(reindented("{\n      #define X 1\n/* a\n* b\n*/\n   \t\ny;\n}\n"),
+              "{\n#define X 1\n    /* a\n     * b\n     */\n\n    y;\n}\n");
+    CHECK_STR(reindented("call(a,\nb);\nz;\n"), "call(a,\n    b);\nz;\n");
+    IndentState st;                                               /* anchored mid-file */
+    indent_begin(&st, "        while (1) {", 19, 0, 4);
+    CHECK(indent_next(&st, "x;", 2) == 12);
+    indent_begin(&st, "    } else", 10, 0, 4);
+    CHECK(indent_next(&st, "y;", 2) == 8 && indent_next(&st, "z;", 2) == 4);
+    CHECK(indent_supported("a/b.c") && indent_supported("x.js") && !indent_supported("x.py"));
+    CHECK(!indent_supported("Makefile"));
+}
+
+static void test_reindent_actions(void)
+{
+    write_file(tmp_path("ind.c"), "int f(void)\n{\nint a;\n        if (a)\nreturn 1;\nreturn 0;\n}\n");
+    TrimEditor *ed = editor_in(tmp_path("ind.c"));
+    Buffer *b = editor_buf(ed);
+    type(ed, "jjVjjj=");                                          /* rows 2..5 */
+    CHECK(ed->mode == MODE_NORMAL && strstr(ed->msg, "4 lines reindented"));
+    CHECK_STR(b->lines[2].s, "    int a;");
+    CHECK_STR(b->lines[3].s, "    if (a)");
+    CHECK_STR(b->lines[4].s, "        return 1;");
+    CHECK_STR(b->lines[5].s, "    return 0;");
+    CHECK(b->cur.row == 2 && b->cur.col == 4 && b->undo.len == 1);
+    type(ed, "u");
+    CHECK_STR(b->lines[3].s, "        if (a)");
+    type(ed, "gg");
+    type(ed, "j3==");                                             /* NORMAL with a count */
+    CHECK_STR(b->lines[3].s, "    if (a)");
+    CHECK_STR(b->lines[4].s, "return 1;");                        /* outside the count */
+    size_t depth = b->undo.len;
+    type(ed, "==");                                               /* no change: no undo step */
+    CHECK(b->undo.len == depth);
+    write_file(tmp_path("ind.py"), "def f():\n  pass\n");
+    char eline[1100];
+    snprintf(eline, sizeof eline, "e %s", tmp_path("ind.py"));
+    command(ed, eline);
+    type(ed, "==");
+    CHECK(ed->msg_error && strstr(ed->msg, "brace"));
+    editor_free(ed);
+}
+
+static void test_terminal_key(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    TrimEditor *ed = editor_in(tmp_path("ind.c"));
+    keymap_handle(ed, CTRL_KEY('t'));
+    CHECK(editor_term(ed) != NULL && ed->mode == MODE_TERM);
+    editor_free(ed);
+    CHECK(no_children());
+}
+
 /* ---- renderer (smoke) -------------------------------------------------------------------------------- */
 
 /* Text of a frame without escape sequences (static storage). */
@@ -1827,6 +1988,11 @@ int main(void)
     RUN(test_runner_cancel);
     RUN(test_run_command);
     RUN(test_keyconf_ctrl_punct);
+    RUN(test_counts);
+    RUN(test_insert_sequence);
+    RUN(test_indent_logic);
+    RUN(test_reindent_actions);
+    RUN(test_terminal_key);
     RUN(test_vterm_cursor_and_erase);
     RUN(test_vterm_colors);
     RUN(test_vterm_wrap_scroll);

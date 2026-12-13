@@ -115,6 +115,12 @@ static int travel(Buffer *b, SnapStack *from, SnapStack *to)
 int buffer_undo(Buffer *b) { return travel(b, &b->undo, &b->redo); }
 int buffer_redo(Buffer *b) { return travel(b, &b->redo, &b->undo); }
 
+void buffer_undo_drop(Buffer *b)
+{
+    if (b->undo.len)
+        snap_free(&b->undo.items[--b->undo.len]);
+}
+
 void buffer_undo_clear(Buffer *b)
 {
     stack_clear(&b->undo);

@@ -64,6 +64,10 @@ typedef struct TrimEditor {
     KeyConf keys;                      /* live NORMAL/VISUAL/TREE bindings */
     int pending[TRIM_KEYSEQ_MAX];      /* multi-key sequence in progress */
     size_t npending;
+    size_t count;                      /* NORMAL/VISUAL count prefix (10dd); 0 = none */
+    size_t ins_typed;                  /* INSERT: keys of a pending sequence already typed */
+    size_t ins_undo_len;               /*   ...and the state to restore if it completes */
+    int ins_dirty, ins_snap_pending;
 
     const void *last_focus;            /* tab content focused last (see editor_term_sync) */
 

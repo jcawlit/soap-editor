@@ -133,6 +133,12 @@ void act_close_tool(TrimEditor *ed)
         editor_msg(ed, "q closes read-only tabs; use :q for files and terminals");
 }
 
+/* Ctrl+t: a shell in a split (the same as :term). */
+void act_open_terminal(TrimEditor *ed)
+{
+    editor_term_open(ed, 0);
+}
+
 /* TERM -> NORMAL: the terminal stays open; i re-enters, Ctrl+u/d scroll. */
 void act_term_leave(TrimEditor *ed)
 {

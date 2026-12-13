@@ -17,6 +17,7 @@
 #define V KM_BIT(KM_VISUAL)
 #define T KM_BIT(KM_TREE)
 #define TM KM_BIT(KM_TERM)
+#define I KM_BIT(KM_INSERT)
 
 /* One row per remappable action. The name is what keys.conf uses; the keys
  * are the built-in defaults (syntax: see keyconf.h / README). */
@@ -36,6 +37,8 @@ static const KeyActionDef actions[] = {
     { "half_page_up",   act_half_up,            N | V, "C-u PgUp", "Half page up" },
     { "insert",         act_insert,             N,     "i",        "Insert before cursor" },
     { "append",         act_append,             N,     "a",        "Insert after cursor" },
+    { "insert_start",   act_insert_start,       N,     "I",        "Insert at first non-blank" },
+    { "append_end",     act_append_end,         N,     "A",        "Insert at end of line" },
     { "open_below",     act_open_below,         N,     "o",        "Open line below" },
     { "open_above",     act_open_above,         N,     "O",        "Open line above" },
     { "delete_char",    act_delete_char,        N,     "x Del",    "Delete character" },
@@ -53,6 +56,8 @@ static const KeyActionDef actions[] = {
     { "goto_definition", act_goto_def,          N,     "gd",       "Go to C definition" },
     { "follow",         act_follow,             N,     "Enter",    "Jump from :funcs / *output* line" },
     { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only tab" },
+    { "reindent_lines", act_reindent_lines,     N,     "==",       "Reindent line (5== for 5 lines)" },
+    { "terminal",       act_open_terminal,      N | T, "C-t",      "Open a terminal in a split" },
     { "command",        act_command_prompt,     N | T, ":",        "Command line" },
     { "focus_left",     act_focus_left,         N | T, "C-h",      "Focus left (pane / sidebar)" },
     { "focus_right",    act_focus_right,        N | T, "C-l",      "Focus right (pane)" },
@@ -65,6 +70,18 @@ static const KeyActionDef actions[] = {
     { "yank",           act_visual_yank,        V,     "y",        "Yank selection" },
     { "delete",         act_visual_delete,      V,     "d x",      "Delete selection" },
     { "cancel",         act_to_normal,          V,     "Esc v V",  "Back to NORMAL" },
+    { "reindent",       act_visual_reindent,    V,     "=",        "Reindent selected lines" },
+    { "escape",         act_insert_escape,      I,     "Esc",      "Back to NORMAL (e.g. Esc jj)" },
+    { "backspace",      act_insert_backspace,   I,     "BS C-h",   "Delete before cursor" },
+    { "delete_forward", act_insert_delete,      I,     "Del",      "Delete under cursor" },
+    { "newline",        act_insert_newline,     I,     "Enter C-j", "New line (keeps indent)" },
+    { "indent",         act_insert_tab,         I,     "Tab",      "Indent with spaces" },
+    { "go_left",        act_left,               I,     "Left",     "Cursor left" },
+    { "go_down",        act_down,               I,     "Down",     "Cursor down" },
+    { "go_up",          act_up,                 I,     "Up",       "Cursor up" },
+    { "go_right",       act_right,              I,     "Right",    "Cursor right" },
+    { "go_line_start",  act_line_start,         I,     "Home",     "Line start" },
+    { "go_line_end",    act_line_end,           I,     "End",      "Line end" },
     { "tree_down",      act_tree_down,          T,     "j Down",   "Selection down" },
     { "tree_up",        act_tree_up,            T,     "k Up",     "Selection up" },
     { "tree_open",      act_tree_open,          T,     "Enter",    "Open file / toggle folder" },
@@ -77,10 +94,12 @@ static const KeyActionDef actions[] = {
 #undef V
 #undef T
 #undef TM
+#undef I
 
 /* Lockout protection: configs that break these are rejected. */
 static const KeyRequirement required[] = {
     { KM_NORMAL, { "command", NULL } },
+    { KM_INSERT, { "escape", NULL } },
     { KM_TREE,   { "command", "focus_right", "leave_tree", NULL } },
     { KM_VISUAL, { "cancel", "yank", "delete", NULL } },
     { KM_TERM,   { "term_leave", NULL } },
@@ -92,23 +111,7 @@ static const KeySchema schema = {
 
 const KeySchema *keymap_schema(void) { return &schema; }
 
-/* INSERT and the ':'/'/' prompt are fixed in v0.1 (not in keys.conf). */
-static const KeyBinding insert_keys[] = {
-    { {KEY_ESC},       act_insert_escape,    "Back to NORMAL" },
-    { {KEY_BACKSPACE}, act_insert_backspace, "Delete before cursor" },
-    { {CTRL_KEY('h')}, act_insert_backspace, "Delete before cursor" },
-    { {KEY_DELETE},    act_insert_delete,    "Delete under cursor" },
-    { {KEY_ENTER},     act_insert_newline,   "New line (keeps indent)" },
-    { {KEY_LF},        act_insert_newline,   "New line (keeps indent)" },
-    { {KEY_TAB},       act_insert_tab,       "Indent with spaces" },
-    { {KEY_LEFT},      act_left,             "Left" },
-    { {KEY_DOWN},      act_down,             "Down" },
-    { {KEY_UP},        act_up,               "Up" },
-    { {KEY_RIGHT},     act_right,            "Right" },
-    { {KEY_HOME},      act_line_start,       "Line start" },
-    { {KEY_END},       act_line_end,         "Line end" },
-};
-
+/* The ':'/'/' prompt keys are fixed (not in keys.conf). */
 static const KeyBinding prompt_keys[] = {
     { {KEY_ESC},       act_prompt_cancel,    "Cancel" },
     { {KEY_ENTER},     act_prompt_submit,    "Run" },
@@ -127,6 +130,7 @@ static int remappable_mode(Mode m)
     case MODE_VLINE:  return KM_VISUAL;
     case MODE_TREE:   return KM_TREE;
     case MODE_TERM:   return KM_TERM;
+    case MODE_INSERT: return KM_INSERT;
     default:          return -1;
     }
 }
@@ -154,12 +158,9 @@ static KeyAction find(const TrimEditor *ed, Mode mode, const int *keys, size_t n
         }
         return NULL;
     }
-    const KeyBinding *rows = mode == MODE_INSERT ? insert_keys : prompt_keys;
-    size_t count = mode == MODE_INSERT ? sizeof insert_keys / sizeof insert_keys[0]
-                                       : sizeof prompt_keys / sizeof prompt_keys[0];
-    for (size_t i = 0; i < count; i++)
-        if (match(rows[i].keys, keys, n) == 2)
-            return rows[i].fn;
+    for (size_t i = 0; i < sizeof prompt_keys / sizeof prompt_keys[0]; i++)
+        if (match(prompt_keys[i].keys, keys, n) == 2)
+            return prompt_keys[i].fn;
     return NULL;
 }
 
@@ -169,33 +170,124 @@ KeyAction keymap_lookup(const TrimEditor *ed, Mode mode, const int *keys, size_t
     return find(ed, mode, keys, n, &prefix);
 }
 
-static void dispatch(TrimEditor *ed, int key)
-{
-    if (ed->npending == 0 && ed->mode != MODE_COMMAND && ed->mode != MODE_SEARCH)
-        ed->msg[0] = '\0'; /* a fresh keystroke clears the last message */
-    if (ed->npending >= TRIM_KEYSEQ_MAX)
-        ed->npending = 0;
-    ed->pending[ed->npending++] = key;
+/* ---- counts: 10dd, 5j, 10G ------------------------------------------------------- */
 
-    int prefix;
-    KeyAction fn = find(ed, ed->mode, ed->pending, ed->npending, &prefix);
-    if (fn) {
-        ed->npending = 0;
+/* Actions a count simply repeats. Others either read ed->count themselves
+ * (dd, yy, x, gg, G, ==) or ignore it. */
+static int repeats(KeyAction fn)
+{
+    static const KeyAction list[] = {
+        act_left, act_down, act_up, act_right, act_word_next, act_word_prev, act_half_down,
+        act_half_up, act_search_next, act_search_prev, act_undo, act_redo, act_paste,
+    };
+    for (size_t i = 0; i < sizeof list / sizeof list[0]; i++)
+        if (list[i] == fn)
+            return 1;
+    return 0;
+}
+
+static int take_count(TrimEditor *ed, int key)
+{
+    int counting = ed->mode == MODE_NORMAL || ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE;
+    if (!counting || ed->npending || key < '0' || key > '9' || (key == '0' && !ed->count))
+        return 0; /* a lone 0 is "line start" */
+    if (ed->count < 100000)
+        ed->count = ed->count * 10 + (size_t)(key - '0');
+    return 1;
+}
+
+static void run(TrimEditor *ed, KeyAction fn)
+{
+    size_t n = ed->count ? ed->count : 1;
+    if (repeats(fn)) {
+        ed->count = 0;
+        while (n--)
+            fn(ed);
+    } else {
         fn(ed);
-        return;
+        ed->count = 0;
     }
-    if (prefix)
-        return; /* wait for the rest of the sequence */
-    size_t typed = ed->npending;
-    ed->npending = 0;
-    if (typed != 1)
+}
+
+/* ---- INSERT sequences: "escape = Esc jj" ------------------------------------------ */
+
+/* The first keys of a sequence are typed as text right away (so a plain "j"
+ * never lags). Remember how to take them back if the sequence completes. */
+static void type_prefix_key(TrimEditor *ed, int key)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || key < 32 || key > 126)
         return;
+    if (ed->ins_typed == 0) {
+        ed->ins_dirty = b->dirty;
+        ed->ins_undo_len = b->undo.len;
+        ed->ins_snap_pending = ed->snap_pending;
+    }
+    act_insert_key(ed, key);
+    ed->ins_typed++;
+}
+
+/* The sequence completed: remove its typed keys, leaving no trace. */
+static void untype_prefix(TrimEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || ed->ins_typed == 0)
+        return;
+    while (ed->ins_typed) {
+        buffer_backspace(b);
+        ed->ins_typed--;
+    }
+    b->dirty = ed->ins_dirty;
+    if (b->undo.len > ed->ins_undo_len) { /* the snapshot our typing caused */
+        buffer_undo_drop(b);
+        ed->snap_pending = ed->ins_snap_pending;
+    }
+}
+
+/* ---- dispatch ------------------------------------------------------------------------- */
+
+static void fallback(TrimEditor *ed, int key)
+{
     if (ed->mode == MODE_INSERT)
         act_insert_key(ed, key);
     else if (ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH)
         act_prompt_key(ed, key);
     else if (ed->mode == MODE_TERM)
         editor_term_key(ed, key);
+}
+
+static void dispatch(TrimEditor *ed, int key)
+{
+    if (ed->npending == 0 && ed->mode != MODE_COMMAND && ed->mode != MODE_SEARCH)
+        ed->msg[0] = '\0'; /* a fresh keystroke clears the last message */
+    if (take_count(ed, key))
+        return;
+    if (ed->npending >= TRIM_KEYSEQ_MAX)
+        ed->npending = 0;
+    ed->pending[ed->npending++] = key;
+
+    int prefix, insert = ed->mode == MODE_INSERT;
+    KeyAction fn = find(ed, ed->mode, ed->pending, ed->npending, &prefix);
+    if (fn) {
+        if (insert)
+            untype_prefix(ed);
+        ed->npending = 0;
+        run(ed, fn);
+        return;
+    }
+    if (prefix) {
+        if (insert)
+            type_prefix_key(ed, key);
+        return; /* wait for the rest of the sequence */
+    }
+    size_t typed = ed->npending;
+    ed->npending = 0;
+    ed->ins_typed = 0; /* earlier keys stay typed */
+    ed->count = 0;
+    if (typed == 1)
+        fallback(ed, key);
+    else if (insert)
+        dispatch(ed, key); /* "jk" with "jj" bound: k is typed on its own */
 }
 
 void keymap_handle(TrimEditor *ed, int key)
@@ -212,141 +304,4 @@ int keymap_key_for(const TrimEditor *ed, int km, const char *action, char *out, 
             return keyconf_format_key(b->keys, out, cap);
     }
     return -1;
-}
-
-/* ---- keys.conf ---------------------------------------------------------------------- */
-
-int keymap_init(TrimEditor *ed)
-{
-    KeyConfError err;
-    return keyconf_load(&schema, NULL, &ed->keys, &err);
-}
-
-int keymap_apply_text(TrimEditor *ed, const char *text, KeyConfError *err)
-{
-    KeyConf *next = malloc(sizeof *next); /* temporary; freed below */
-    if (!next) {
-        *err = (KeyConfError){ 0, "out of memory" };
-        return -1;
-    }
-    int rc = keyconf_load(&schema, text, next, err);
-    if (rc == 0)
-        ed->keys = *next; /* swap in only once fully validated */
-    free(next);
-    return rc;
-}
-
-void keymap_report_error(TrimEditor *ed, const KeyConfError *err)
-{
-    if (err->line > 0)
-        editor_error(ed, "keys.conf line %d: %s (previous keys kept)", err->line, err->msg);
-    else
-        editor_error(ed, "keys.conf: %s (previous keys kept)", err->msg);
-}
-
-int keymap_config_path(char *out, size_t cap)
-{
-    const char *home = getenv("HOME");
-    if (!home || !*home) {
-        errno = ENOENT;
-        return -1;
-    }
-    int n = snprintf(out, cap, "%s/.config/trim/keys.conf", home);
-    if (n < 0 || (size_t)n >= cap) {
-        errno = ENAMETOOLONG;
-        return -1;
-    }
-    return 0;
-}
-
-/* Read a whole (small) file. Returns malloc'd text the caller frees. */
-static char *read_text(const char *path)
-{
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return NULL;
-    size_t len = 0, cap = 4096;
-    char *s = malloc(cap);
-    int err = s ? 0 : ENOMEM;
-    while (!err) {
-        len += fread(s + len, 1, cap - len - 1, f);
-        if (len < cap - 1)
-            break;                          /* end of file (or a read error) */
-        char *p = cap < (1u << 20) ? realloc(s, cap * 2) : NULL;
-        if (!p)
-            err = cap < (1u << 20) ? ENOMEM : EFBIG;
-        else
-            s = p, cap *= 2;
-    }
-    if (!err && ferror(f))
-        err = EIO;
-    fclose(f);
-    if (err) {
-        free(s);
-        errno = err;
-        return NULL;
-    }
-    s[len] = '\0';
-    return s;
-}
-
-int keymap_load_user_config(TrimEditor *ed)
-{
-    char path[1024];
-    KeyConfError err;
-    if (keymap_config_path(path, sizeof path) < 0)
-        return 0;
-    char *text = read_text(path);
-    if (!text) {
-        if (errno == ENOENT)
-            return 0; /* no keys.conf: built-in keys */
-        editor_error(ed, "Cannot read %s: %s", path, strerror(errno));
-        return -1;
-    }
-    int rc = keymap_apply_text(ed, text, &err);
-    free(text);
-    if (rc < 0)
-        keymap_report_error(ed, &err);
-    return rc;
-}
-
-/* mkdir -p for the directory part of `path`. */
-static int make_parent_dirs(const char *path)
-{
-    char dir[1024];
-    if ((size_t)snprintf(dir, sizeof dir, "%s", path) >= sizeof dir)
-        return -1;
-    for (char *p = dir + 1; *p; p++) {
-        if (*p != '/')
-            continue;
-        *p = '\0';
-        if (mkdir(dir, 0755) < 0 && errno != EEXIST)
-            return -1;
-        *p = '/';
-    }
-    return 0;
-}
-
-int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nnotes)
-{
-    KeyConf *defaults = malloc(sizeof *defaults); /* temporary; freed below */
-    KeyConfError err;
-    char *text = NULL;
-    int rc = -1;
-    if (defaults && keyconf_load(&schema, NULL, defaults, &err) == 0)
-        text = keyconf_serialize(&schema, defaults, notes, nnotes);
-    free(defaults);
-    if (!text) {
-        errno = ENOMEM;
-        return -1;
-    }
-    FILE *f = make_parent_dirs(path) == 0 ? fopen(path, "w") : NULL;
-    if (f) {
-        size_t len = strlen(text);
-        rc = fwrite(text, 1, len, f) == len ? 0 : -1;
-        if (fclose(f) != 0)
-            rc = -1;
-    }
-    free(text);
-    return rc;
 }

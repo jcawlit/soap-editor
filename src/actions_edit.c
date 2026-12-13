@@ -45,6 +45,24 @@ static size_t indent_len(const Line *l)
     return n;
 }
 
+void act_insert_start(TrimEditor *ed)
+{
+    Buffer *b = editor_term_enter(ed) ? NULL : editor_edit_buf(ed);
+    if (!b)
+        return;
+    b->cur.col = indent_len(buffer_line(b, b->cur.row));
+    begin_insert(ed, 1);
+}
+
+void act_append_end(TrimEditor *ed)
+{
+    Buffer *b = editor_term_enter(ed) ? NULL : editor_edit_buf(ed);
+    if (!b)
+        return;
+    b->cur.col = buffer_line(b, b->cur.row)->len;
+    begin_insert(ed, 1);
+}
+
 /* o / O: open a line below/above, copying the current line's indent. */
 static void open_line(TrimEditor *ed, int below)
 {
@@ -88,14 +106,16 @@ void act_delete_char(TrimEditor *ed)
     if (b->cur.col >= l->len)
         return;
     size_t len;
-    Pos to = { b->cur.row, buffer_next_col(l, b->cur.col) };
+    Pos to = b->cur;
+    for (size_t n = act_count(ed); n > 0 && to.col < l->len; n--) /* 5x */
+        to.col = buffer_next_col(l, to.col);
     char *text = buffer_get_range(b, b->cur, to, &len);
     if (!text || buffer_snapshot(b) < 0) {
         free(text);
         return;
     }
     editor_set_register(ed, text, len, 0);
-    buffer_delete_char(b, 0);
+    buffer_delete_range(b, b->cur, to);
     buffer_clamp(b, 0);
 }
 
@@ -104,30 +124,39 @@ static char *line_text(const Buffer *b, size_t first, size_t last, size_t *len)
     return buffer_get_range(b, (Pos){ first, 0 }, (Pos){ last, buffer_line(b, last)->len }, len);
 }
 
+/* Lines a count covers from the cursor (10dd near the end takes what's left). */
+static size_t counted_lines(const TrimEditor *ed, const Buffer *b)
+{
+    size_t n = act_count(ed), left = b->nlines - b->cur.row;
+    return n < left ? n : left;
+}
+
 void act_delete_line(TrimEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
-    size_t len;
-    char *text = b ? line_text(b, b->cur.row, b->cur.row, &len) : NULL;
+    size_t len, n = b ? counted_lines(ed, b) : 0;
+    char *text = b ? line_text(b, b->cur.row, b->cur.row + n - 1, &len) : NULL;
     if (!text || buffer_snapshot(b) < 0) {
         free(text);
         return;
     }
     editor_set_register(ed, text, len, 1);
-    buffer_delete_lines(b, b->cur.row, 1);
+    buffer_delete_lines(b, b->cur.row, n);
     b->cur.col = 0;
     buffer_clamp(b, 0);
+    if (n > 1)
+        editor_msg(ed, "%zu fewer lines", n);
 }
 
 void act_yank_line(TrimEditor *ed)
 {
     Buffer *b = editor_buf(ed);
-    size_t len;
-    char *text = b ? line_text(b, b->cur.row, b->cur.row, &len) : NULL;
+    size_t len, n = b ? counted_lines(ed, b) : 0;
+    char *text = b ? line_text(b, b->cur.row, b->cur.row + n - 1, &len) : NULL;
     if (!text)
         return;
     editor_set_register(ed, text, len, 1);
-    editor_msg(ed, "1 line yanked");
+    editor_msg(ed, "%zu line%s yanked", n, n == 1 ? "" : "s");
 }
 
 /* p: line-wise text goes below the cursor line, char-wise after the cursor. */

@@ -77,6 +77,8 @@ void act_top(TrimEditor *ed)
     Buffer *b = editor_buf(ed);
     if (b)
         motion_top(b);
+    if (b && ed->count) /* 10gg: go to line 10 */
+        motion_vertical(b, (long)(ed->count - 1), 0);
 }
 
 void act_bottom(TrimEditor *ed)
@@ -84,8 +86,12 @@ void act_bottom(TrimEditor *ed)
     if (editor_term_scroll(ed, TERM_SCROLL_LIVE))
         return;
     Buffer *b = editor_buf(ed);
-    if (b)
+    if (b && ed->count) { /* 10G: go to line 10 */
+        motion_top(b);
+        motion_vertical(b, (long)(ed->count - 1), 0);
+    } else if (b) {
         motion_bottom(b);
+    }
 }
 
 /* Ctrl+d / Ctrl+u: move the cursor and the view by half a screen. */

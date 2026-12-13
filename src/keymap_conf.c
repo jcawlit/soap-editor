@@ -1,0 +1,148 @@
+/* keymap_conf.c — ~/.config/trim/keys.conf: load it at startup, apply it on
+ * :w, and write the defaults for :keys. (The format itself: keyconf.c.) */
+#include "keymap.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "editor.h"
+
+/* ---- keys.conf ---------------------------------------------------------------------- */
+
+int keymap_init(TrimEditor *ed)
+{
+    KeyConfError err;
+    return keyconf_load(keymap_schema(), NULL, &ed->keys, &err);
+}
+
+int keymap_apply_text(TrimEditor *ed, const char *text, KeyConfError *err)
+{
+    KeyConf *next = malloc(sizeof *next); /* temporary; freed below */
+    if (!next) {
+        *err = (KeyConfError){ 0, "out of memory" };
+        return -1;
+    }
+    int rc = keyconf_load(keymap_schema(), text, next, err);
+    if (rc == 0)
+        ed->keys = *next; /* swap in only once fully validated */
+    free(next);
+    return rc;
+}
+
+void keymap_report_error(TrimEditor *ed, const KeyConfError *err)
+{
+    if (err->line > 0)
+        editor_error(ed, "keys.conf line %d: %s (previous keys kept)", err->line, err->msg);
+    else
+        editor_error(ed, "keys.conf: %s (previous keys kept)", err->msg);
+}
+
+int keymap_config_path(char *out, size_t cap)
+{
+    const char *home = getenv("HOME");
+    if (!home || !*home) {
+        errno = ENOENT;
+        return -1;
+    }
+    int n = snprintf(out, cap, "%s/.config/trim/keys.conf", home);
+    if (n < 0 || (size_t)n >= cap) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    return 0;
+}
+
+/* Read a whole (small) file. Returns malloc'd text the caller frees. */
+static char *read_text(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return NULL;
+    size_t len = 0, cap = 4096;
+    char *s = malloc(cap);
+    int err = s ? 0 : ENOMEM;
+    while (!err) {
+        len += fread(s + len, 1, cap - len - 1, f);
+        if (len < cap - 1)
+            break;                          /* end of file (or a read error) */
+        char *p = cap < (1u << 20) ? realloc(s, cap * 2) : NULL;
+        if (!p)
+            err = cap < (1u << 20) ? ENOMEM : EFBIG;
+        else
+            s = p, cap *= 2;
+    }
+    if (!err && ferror(f))
+        err = EIO;
+    fclose(f);
+    if (err) {
+        free(s);
+        errno = err;
+        return NULL;
+    }
+    s[len] = '\0';
+    return s;
+}
+
+int keymap_load_user_config(TrimEditor *ed)
+{
+    char path[1024];
+    KeyConfError err;
+    if (keymap_config_path(path, sizeof path) < 0)
+        return 0;
+    char *text = read_text(path);
+    if (!text) {
+        if (errno == ENOENT)
+            return 0; /* no keys.conf: built-in keys */
+        editor_error(ed, "Cannot read %s: %s", path, strerror(errno));
+        return -1;
+    }
+    int rc = keymap_apply_text(ed, text, &err);
+    free(text);
+    if (rc < 0)
+        keymap_report_error(ed, &err);
+    return rc;
+}
+
+/* mkdir -p for the directory part of `path`. */
+static int make_parent_dirs(const char *path)
+{
+    char dir[1024];
+    if ((size_t)snprintf(dir, sizeof dir, "%s", path) >= sizeof dir)
+        return -1;
+    for (char *p = dir + 1; *p; p++) {
+        if (*p != '/')
+            continue;
+        *p = '\0';
+        if (mkdir(dir, 0755) < 0 && errno != EEXIST)
+            return -1;
+        *p = '/';
+    }
+    return 0;
+}
+
+int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nnotes)
+{
+    KeyConf *defaults = malloc(sizeof *defaults); /* temporary; freed below */
+    KeyConfError err;
+    char *text = NULL;
+    int rc = -1;
+    if (defaults && keyconf_load(keymap_schema(), NULL, defaults, &err) == 0)
+        text = keyconf_serialize(keymap_schema(), defaults, notes, nnotes);
+    free(defaults);
+    if (!text) {
+        errno = ENOMEM;
+        return -1;
+    }
+    FILE *f = make_parent_dirs(path) == 0 ? fopen(path, "w") : NULL;
+    if (f) {
+        size_t len = strlen(text);
+        rc = fwrite(text, 1, len, f) == len ? 0 : -1;
+        if (fclose(f) != 0)
+            rc = -1;
+    }
+    free(text);
+    return rc;
+}

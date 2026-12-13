@@ -21,9 +21,14 @@ void act_bottom(TrimEditor *ed);
 void act_half_down(TrimEditor *ed);
 void act_half_up(TrimEditor *ed);
 
+/* The count typed before a key (10dd), or 1. */
+static inline size_t act_count(const TrimEditor *ed) { return ed->count ? ed->count : 1; }
+
 /* NORMAL-mode editing */
 void act_insert(TrimEditor *ed);
 void act_append(TrimEditor *ed);
+void act_insert_start(TrimEditor *ed);
+void act_append_end(TrimEditor *ed);
 void act_open_below(TrimEditor *ed);
 void act_open_above(TrimEditor *ed);
 void act_delete_char(TrimEditor *ed);
@@ -74,6 +79,11 @@ void act_goto_def(TrimEditor *ed);
 void act_follow(TrimEditor *ed);
 void act_close_tool(TrimEditor *ed);
 void act_term_leave(TrimEditor *ed);
+void act_open_terminal(TrimEditor *ed);
+
+/* Reindenting (actions_indent.c) */
+void act_visual_reindent(TrimEditor *ed);
+void act_reindent_lines(TrimEditor *ed);
 
 /* TREE (sidebar focused) */
 void act_tree_down(TrimEditor *ed);

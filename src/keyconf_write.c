@@ -48,7 +48,9 @@ static const char header[] =
     "#       Tab S-Tab Enter Esc Space BS Del Up Down Left Right Home End PgUp PgDn,\n"
     "#       and Ctrl combos C-a .. C-z (C-i is Tab, C-m is Enter), C-\\ C-] C-^ C-_.\n"
     "# An empty right-hand side unbinds an action. Actions missing from this file\n"
-    "# keep their built-in keys. INSERT-mode and ':' prompt keys are fixed.\n"
+    "# keep their built-in keys. The ':' prompt keys are fixed.\n"
+    "# [insert] sequences like 'escape = Esc jj' type the first key, then take\n"
+    "# it back if the sequence completes.\n"
     "# [term] keys are caught in a terminal tab; all other keys go to the shell.\n"
     "# ':keys reset' rewrites this file with the defaults.\n";
 

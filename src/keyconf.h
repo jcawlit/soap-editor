@@ -18,7 +18,7 @@
 #define KEYCONF_MAX_ACTIONS 128
 
 /* The remappable modes, i.e. the sections of keys.conf. */
-enum { KM_NORMAL, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };
+enum { KM_NORMAL, KM_INSERT, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };
 #define KM_BIT(m) (1u << (m))
 
 struct TrimEditor;
@@ -72,7 +72,7 @@ typedef struct {
 int keyconf_parse_key(const char *token, int keys[KEYCONF_SEQ_MAX]);
 int keyconf_format_key(const int keys[KEYCONF_SEQ_MAX], char *out, size_t cap);
 
-const char *keyconf_mode_name(int mode);  /* "normal", "visual", "tree", "term" */
+const char *keyconf_mode_name(int mode);  /* "normal", "insert", "visual", "tree", "term" */
 
 /* Build the built-in bindings, then apply `text` (may be NULL) on top and
  * validate. On failure `out` is unspecified and `err` says what and where. */

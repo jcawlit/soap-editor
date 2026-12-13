@@ -97,5 +97,6 @@ int buffer_snapshot(Buffer *b);
 int buffer_undo(Buffer *b);
 int buffer_redo(Buffer *b);
 void buffer_undo_clear(Buffer *b);
+void buffer_undo_drop(Buffer *b);   /* discard the newest undo snapshot */
 
 #endif

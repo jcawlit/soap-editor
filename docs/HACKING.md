@@ -23,9 +23,10 @@ main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─�
 | `layout.c` | Workspaces → panes → tabs, ref-counted buffers, per-tab cursors. A tab holds a `Buffer` or a `TermPane` and owns its terminal | ANSI, drawing |
 | `editor.c` | Editor lifecycle, open/save/close, messages, geometry, scrolling | Key decoding |
 | `commands.c`, `commands_tools.c` | The `:` command table. `commands_tools.c` holds `:funcs`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
-| `keymap.c` | The remappable action table, fixed INSERT/prompt keys, dispatch, `keys.conf` file I/O | What actions do |
+| `keymap.c`, `keymap_conf.c` | The remappable action table, fixed prompt keys, dispatch (counts, INSERT sequences); `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
 | `actions_motion.c`, `actions_edit.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
+| `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |
 | `syntax.c` | Highlighting: one `SyntaxDef` table per language, a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output, splits argv, parses `file:line:col:` | Editor state, terminal |
@@ -170,6 +171,20 @@ globs. It then calls `runner_capture()`, which:
 `ed->redraw` (also installed by `main.c`) paints "Running…" before the editor
 blocks. Both hooks are NULL in tests. To add another tool command, build an argv
 and call `run_tool()`.
+
+## Counts and INSERT sequences
+
+- **Counts.** `dispatch()` in `keymap.c` collects digits into `ed->count`
+  (a lone `0` stays "line start"). Actions listed in `repeats()` run
+  `count` times. Every other action reads the count itself with
+  `act_count(ed)` (`dd`, `yy`, `x`, `==`) or `ed->count` (`gg`/`G`
+  as "go to line"), or ignores it. To make a new action count-aware, either
+  add it to `repeats()` or read `act_count(ed)` in it.
+- **INSERT sequences** (`escape = Esc jj`). While a sequence is incomplete, its
+  printable keys are typed into the buffer immediately, so plain typing never
+  lags. If the sequence completes, `untype_prefix()` backspaces them out,
+  restores the dirty flag and drops the undo snapshot they caused. If it
+  breaks (`jk`), the typed keys stay and the last key is dispatched alone.
 
 ## How terminal tabs work
 
