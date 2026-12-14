@@ -12,13 +12,13 @@
 /* ---- entering INSERT ------------------------------------------------------------ */
 
 /* The undo snapshot is taken lazily, before the first real edit. */
-static void begin_insert(TrimEditor *ed, int snapshot_due)
+static void begin_insert(SoapEditor *ed, int snapshot_due)
 {
     ed->snap_pending = snapshot_due;
     editor_set_mode(ed, MODE_INSERT);
 }
 
-void act_insert(TrimEditor *ed)
+void act_insert(SoapEditor *ed)
 {
     if (editor_term_enter(ed))
         return;
@@ -26,7 +26,7 @@ void act_insert(TrimEditor *ed)
         begin_insert(ed, 1);
 }
 
-void act_append(TrimEditor *ed)
+void act_append(SoapEditor *ed)
 {
     if (editor_term_enter(ed))
         return;
@@ -45,7 +45,7 @@ static size_t indent_len(const Line *l)
     return n;
 }
 
-void act_insert_start(TrimEditor *ed)
+void act_insert_start(SoapEditor *ed)
 {
     Buffer *b = editor_term_enter(ed) ? NULL : editor_edit_buf(ed);
     if (!b)
@@ -54,7 +54,7 @@ void act_insert_start(TrimEditor *ed)
     begin_insert(ed, 1);
 }
 
-void act_append_end(TrimEditor *ed)
+void act_append_end(SoapEditor *ed)
 {
     Buffer *b = editor_term_enter(ed) ? NULL : editor_edit_buf(ed);
     if (!b)
@@ -64,7 +64,7 @@ void act_append_end(TrimEditor *ed)
 }
 
 /* o / O: open a line below/above, copying the current line's indent. */
-static void open_line(TrimEditor *ed, int below)
+static void open_line(SoapEditor *ed, int below)
 {
     Buffer *b = editor_edit_buf(ed);
     if (!b || buffer_snapshot(b) < 0)
@@ -92,12 +92,12 @@ static void open_line(TrimEditor *ed, int below)
     begin_insert(ed, 0);
 }
 
-void act_open_below(TrimEditor *ed) { open_line(ed, 1); }
-void act_open_above(TrimEditor *ed) { open_line(ed, 0); }
+void act_open_below(SoapEditor *ed) { open_line(ed, 1); }
+void act_open_above(SoapEditor *ed) { open_line(ed, 0); }
 
 /* ---- NORMAL editing ----------------------------------------------------------- */
 
-void act_delete_char(TrimEditor *ed)
+void act_delete_char(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     if (!b)
@@ -125,13 +125,13 @@ static char *line_text(const Buffer *b, size_t first, size_t last, size_t *len)
 }
 
 /* Lines a count covers from the cursor (10dd near the end takes what's left). */
-static size_t counted_lines(const TrimEditor *ed, const Buffer *b)
+static size_t counted_lines(const SoapEditor *ed, const Buffer *b)
 {
     size_t n = act_count(ed), left = b->nlines - b->cur.row;
     return n < left ? n : left;
 }
 
-void act_delete_line(TrimEditor *ed)
+void act_delete_line(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     size_t len, n = b ? counted_lines(ed, b) : 0;
@@ -148,7 +148,7 @@ void act_delete_line(TrimEditor *ed)
         editor_msg(ed, "%zu fewer lines", n);
 }
 
-void act_yank_line(TrimEditor *ed)
+void act_yank_line(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     size_t len, n = b ? counted_lines(ed, b) : 0;
@@ -160,7 +160,7 @@ void act_yank_line(TrimEditor *ed)
 }
 
 /* p: line-wise text goes below the cursor line, char-wise after the cursor. */
-void act_paste(TrimEditor *ed)
+void act_paste(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     if (!b)
@@ -188,7 +188,7 @@ void act_paste(TrimEditor *ed)
     buffer_clamp(b, 0);
 }
 
-void act_undo(TrimEditor *ed)
+void act_undo(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     if (b && buffer_undo(b) < 0)
@@ -197,7 +197,7 @@ void act_undo(TrimEditor *ed)
         buffer_clamp(b, 0);
 }
 
-void act_redo(TrimEditor *ed)
+void act_redo(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     if (b && buffer_redo(b) < 0)
@@ -208,7 +208,7 @@ void act_redo(TrimEditor *ed)
 
 /* ---- VISUAL ------------------------------------------------------------------- */
 
-static void begin_visual(TrimEditor *ed, Mode m)
+static void begin_visual(SoapEditor *ed, Mode m)
 {
     Buffer *b = editor_buf(ed);
     if (!b)
@@ -217,12 +217,12 @@ static void begin_visual(TrimEditor *ed, Mode m)
     editor_set_mode(ed, m);
 }
 
-void act_visual(TrimEditor *ed) { begin_visual(ed, MODE_VISUAL); }
-void act_visual_line(TrimEditor *ed) { begin_visual(ed, MODE_VLINE); }
-void act_to_normal(TrimEditor *ed) { editor_set_mode(ed, MODE_NORMAL); }
+void act_visual(SoapEditor *ed) { begin_visual(ed, MODE_VISUAL); }
+void act_visual_line(SoapEditor *ed) { begin_visual(ed, MODE_VLINE); }
+void act_to_normal(SoapEditor *ed) { editor_set_mode(ed, MODE_NORMAL); }
 
 /* Copy the selection into the register; report its rows and exclusive end. */
-static int yank_selection(TrimEditor *ed, Buffer *b, Pos *start, Pos *end_excl)
+static int yank_selection(SoapEditor *ed, Buffer *b, Pos *start, Pos *end_excl)
 {
     Pos s, e;
     if (!editor_visual_bounds(ed, &s, &e))
@@ -250,7 +250,7 @@ static int yank_selection(TrimEditor *ed, Buffer *b, Pos *start, Pos *end_excl)
     return linewise;
 }
 
-void act_visual_yank(TrimEditor *ed)
+void act_visual_yank(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     Pos s, e;
@@ -261,7 +261,7 @@ void act_visual_yank(TrimEditor *ed)
     editor_set_mode(ed, MODE_NORMAL);
 }
 
-void act_visual_delete(TrimEditor *ed)
+void act_visual_delete(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     Pos s, e;
@@ -280,7 +280,7 @@ void act_visual_delete(TrimEditor *ed)
 
 /* ---- INSERT --------------------------------------------------------------------- */
 
-static Buffer *insert_target(TrimEditor *ed)
+static Buffer *insert_target(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b && ed->snap_pending) {
@@ -290,7 +290,7 @@ static Buffer *insert_target(TrimEditor *ed)
     return b;
 }
 
-void act_insert_escape(TrimEditor *ed)
+void act_insert_escape(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     ed->snap_pending = 0;
@@ -299,14 +299,14 @@ void act_insert_escape(TrimEditor *ed)
         motion_left(b);
 }
 
-void act_insert_backspace(TrimEditor *ed)
+void act_insert_backspace(SoapEditor *ed)
 {
     Buffer *b = insert_target(ed);
     if (b)
         buffer_backspace(b);
 }
 
-void act_insert_delete(TrimEditor *ed)
+void act_insert_delete(SoapEditor *ed)
 {
     Buffer *b = insert_target(ed);
     if (b)
@@ -314,7 +314,7 @@ void act_insert_delete(TrimEditor *ed)
 }
 
 /* Enter splits the line and carries over its leading whitespace. */
-void act_insert_newline(TrimEditor *ed)
+void act_insert_newline(SoapEditor *ed)
 {
     Buffer *b = insert_target(ed);
     if (!b)
@@ -332,18 +332,18 @@ void act_insert_newline(TrimEditor *ed)
     free(indent);
 }
 
-void act_insert_tab(TrimEditor *ed)
+void act_insert_tab(SoapEditor *ed)
 {
-    char spaces[TRIM_TAB_WIDTH];
+    char spaces[SOAP_TAB_WIDTH];
     Buffer *b = insert_target(ed);
     if (!b)
         return;
     memset(spaces, ' ', sizeof spaces);
-    size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, TRIM_TAB_WIDTH);
-    buffer_insert_text(b, b->cur, spaces, TRIM_TAB_WIDTH - x % TRIM_TAB_WIDTH, &b->cur);
+    size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, SOAP_TAB_WIDTH);
+    buffer_insert_text(b, b->cur, spaces, SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH, &b->cur);
 }
 
-void act_insert_key(TrimEditor *ed, int key)
+void act_insert_key(SoapEditor *ed, int key)
 {
     if (key < 32 || key == 127 || key > 255)
         return; /* unbound control or special key */

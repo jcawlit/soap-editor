@@ -4,32 +4,37 @@
  *     { "join", act_join, N, "J", "Join lines" },
  * The row's name and default keys show up in keys.conf (:keys) automatically.
  * Live bindings are stored in ed->keys; users override them in
- * ~/.config/trim/keys.conf.
+ * ~/.config/soap/keys.conf.
  */
-#ifndef TRIM_KEYMAP_H
-#define TRIM_KEYMAP_H
+#ifndef SOAP_KEYMAP_H
+#define SOAP_KEYMAP_H
 
-#include "trim.h"
+#include "soap.h"
 
 /* A fixed (non-remappable) binding: INSERT mode and the ':' '/' prompt. */
 typedef struct {
-    int keys[TRIM_KEYSEQ_MAX];  /* zero-terminated unless full */
+    int keys[SOAP_KEYSEQ_MAX];  /* zero-terminated unless full */
     KeyAction fn;
     const char *help;
 } KeyBinding;
 
-int keymap_init(TrimEditor *ed);                 /* load the built-in keys */
-void keymap_handle(TrimEditor *ed, int key);
-KeyAction keymap_lookup(const TrimEditor *ed, Mode mode, const int *keys, size_t n);
+int keymap_init(SoapEditor *ed);                 /* load the built-in keys */
+void keymap_handle(SoapEditor *ed, int key);
+KeyAction keymap_lookup(const SoapEditor *ed, Mode mode, const int *keys, size_t n);
 const KeySchema *keymap_schema(void);
 /* First key bound to `action` in mode km (KM_*), e.g. "C-\\". 0 or -1. */
-int keymap_key_for(const TrimEditor *ed, int km, const char *action, char *out, size_t cap);
+int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, size_t cap);
+/* All keys bound to `action`, joined by `sep`, e.g. "Esc jj". 0 or -1. */
+int keymap_keys_for(const SoapEditor *ed, int km, const char *action, const char *sep,
+                    char *out, size_t cap);
 
 /* keys.conf */
-int keymap_config_path(char *out, size_t cap);   /* $HOME/.config/trim/keys.conf */
-int keymap_apply_text(TrimEditor *ed, const char *text, KeyConfError *err);
-void keymap_report_error(TrimEditor *ed, const KeyConfError *err);
-int keymap_load_user_config(TrimEditor *ed);     /* startup; -1 = bad file, msg set */
+int keymap_config_path(char *out, size_t cap);   /* $HOME/.config/soap/keys.conf */
+int keymap_apply_text(SoapEditor *ed, const char *text, KeyConfError *err);
+void keymap_report_error(SoapEditor *ed, const KeyConfError *err);
+int keymap_load_user_config(SoapEditor *ed);     /* startup; -1 = bad file, msg set */
 int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nnotes);
+/* Add sections that are new since an existing keys.conf was written. */
+int keymap_upgrade_file(const char *path, int *changed);
 
 #endif

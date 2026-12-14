@@ -1,0 +1,106 @@
+# Windows — workspaces and windows: open, move, resize, close
+
+## The pieces
+
+    workspace   the whole screen; up to 9, listed in the top bar
+    window      a box inside a workspace; up to 6. It shows one thing:
+                a file, a terminal, or a tool (wiki, man page, output)
+    sidebar     the file tree on the left; Ctrl+h reaches it like a window
+
+Windows sit in up to 3 columns, and each column is a stack of windows.
+So "one big window on the left, three stacked on the right" is just a
+left column with one window and a right column with three.
+
+## Open a window
+
+    :vs [path]     vertical split: a new window to the right
+    :hs [path]     horizontal split: a new window below
+    Ctrl+t         a terminal in a new window, placed for you
+    :tabterm       a new workspace with a terminal in it
+
+With a path, :vs and :hs show that file; without one, a terminal.
+Ctrl+t (and :term) put the 2nd window beside the first, and each one
+after that below the window you are in. In an empty window Ctrl+t just
+fills it. When the workspace already has 6 windows, Ctrl+t opens a new
+workspace for the terminal.
+
+## What a window shows
+
+    :e path        show a file in this window instead
+    :e! path       the same, throwing away unsaved changes here
+    sidebar Enter  the same as :e
+
+:e refuses to drop unsaved changes (:w first, or :e!). A running
+terminal is never replaced: the file opens in another window instead.
+The same file in two windows is one buffer: edits show in both.
+
+Tools open in their own window: the wiki, K (man page), :funcs, and the
+output of :run / :make. Each kind reuses its window; q closes it.
+
+## Move around: Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l
+
+Focus goes to the nearest window left / below / above / right, the same
+way h j k l move the cursor. This works from a terminal too.
+
+## Move a window: Alt+h / Alt+j / Alt+k / Alt+l
+
+The focused window moves and the others make room:
+
+    Alt+h / Alt+l  into the column to the left / right (at the same
+                   height), or into a new column at the edge
+    Alt+j / Alt+k  swap with the window below / above
+
+Example, starting from 4 windows side by side and stacked: put the
+cursor in the window you want big and press Alt+h until it is alone
+on the left; the rest stack up on the right.
+
+(Ctrl+Shift+h would be nicer, but most terminals send exactly the same
+bytes for Ctrl+Shift+h and Ctrl+h, so soap cannot tell them apart.)
+
+## Resize (NORMAL)
+
+    >  <           wider / narrower (the column)
+    +  -           taller / shorter (within its column)
+    g=             make every window the same size again
+
+Counts work: 5> is five steps. Sizes stay proportional when the
+terminal is resized. To resize a terminal window, press Ctrl+\ first
+(that puts it in NORMAL) or resize the window next to it.
+
+## Close and quit
+
+    :q             close the window (the others grow to fill the space);
+                   the last window closes the workspace, and the last
+                   workspace quits soap
+    :q!            the same, throwing away unsaved changes
+    :wq            save, then close
+    :qa            quit soap (refuses if anything is unsaved)
+    :qa!           quit soap, throwing away all unsaved changes
+
+## Workspaces
+
+    :ws                    which workspace this is, and the options
+    :ws rename NAME        name it (shown in the top bar); :ws rn NAME
+    :ws rn                 clear the name (the bar shows the file again)
+    :ws new [NAME]         a new workspace (:tabnew does the same)
+    Tab / S-Tab            the next / previous workspace (gt / gT too)
+    :ws 2                  go to workspace 2
+    :ws close              close it and everything in it (refuses if
+                           a file has unsaved changes)
+    :tabterm               a new workspace with a terminal
+
+:workspace is the long name of :ws.
+
+To cycle windows in reading order instead, bind window_next /
+window_prev in :keys (they have no key by default; :wiki keybindings).
+
+## Sidebar
+
+    Ctrl+b         show / hide it
+    j k            move (arrows too)
+    Enter          open the file, or fold / unfold the folder
+    .              show / hide dotfiles
+    Esc or Ctrl+l  back to the windows
+
+The sidebar's top folder is where you started soap. :make, :run and
+terminals start there too.

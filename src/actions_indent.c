@@ -37,7 +37,7 @@ static int set_indent(Buffer *b, size_t row, int cols)
     return rc < 0 ? -1 : 1;
 }
 
-static void reindent(TrimEditor *ed, size_t first, size_t last)
+static void reindent(SoapEditor *ed, size_t first, size_t last)
 {
     Buffer *b = editor_edit_buf(ed);
     if (!b)
@@ -52,7 +52,7 @@ static void reindent(TrimEditor *ed, size_t first, size_t last)
     IndentState st;
     const Line *a = anchor > 0 ? buffer_line(b, anchor - 1) : NULL;
     indent_begin(&st, a ? a->s : NULL, a ? a->len : 0, a ? comment_state(b, anchor - 1) : 0,
-                 TRIM_TAB_WIDTH);
+                 SOAP_TAB_WIDTH);
     if (buffer_snapshot(b) < 0)
         return;
     size_t changed = 0;
@@ -73,7 +73,7 @@ static void reindent(TrimEditor *ed, size_t first, size_t last)
     editor_msg(ed, "%zu line%s reindented", n, n == 1 ? "" : "s");
 }
 
-void act_visual_reindent(TrimEditor *ed)
+void act_visual_reindent(SoapEditor *ed)
 {
     Pos s, e;
     if (!editor_visual_bounds(ed, &s, &e))
@@ -82,7 +82,7 @@ void act_visual_reindent(TrimEditor *ed)
     reindent(ed, s.row, e.row);
 }
 
-void act_reindent_lines(TrimEditor *ed)
+void act_reindent_lines(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);
     if (!b)

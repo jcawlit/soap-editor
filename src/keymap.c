@@ -1,5 +1,5 @@
-/* keymap.c — every keybinding in trim: the action table, key dispatch, and
- * loading ~/.config/trim/keys.conf on top of the built-in keys. */
+/* keymap.c — every keybinding in soap: the action table, key dispatch, and
+ * loading ~/.config/soap/keys.conf on top of the built-in keys. */
 #include "keymap.h"
 
 #include <errno.h>
@@ -55,17 +55,28 @@ static const KeyActionDef actions[] = {
     { "man_lookup",     act_lookup_man,         N,     "K",        "man page for the word under cursor" },
     { "goto_definition", act_goto_def,          N,     "gd",       "Go to C definition" },
     { "follow",         act_follow,             N,     "Enter",    "Jump from :funcs / *output* line" },
-    { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only tab" },
+    { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only window (wiki: go back)" },
     { "reindent_lines", act_reindent_lines,     N,     "==",       "Reindent line (5== for 5 lines)" },
     { "terminal",       act_open_terminal,      N | T, "C-t",      "Open a terminal in a split" },
     { "command",        act_command_prompt,     N | T, ":",        "Command line" },
-    { "focus_left",     act_focus_left,         N | T, "C-h",      "Focus left (pane / sidebar)" },
-    { "focus_right",    act_focus_right,        N | T, "C-l",      "Focus right (pane)" },
+    { "focus_left",     act_focus_left,         N | T | TM, "C-h", "Focus the window to the left (sidebar too)" },
+    { "focus_down",     act_focus_down,         N | T | TM, "C-j", "Focus the window below" },
+    { "focus_up",       act_focus_up,           N | T | TM, "C-k", "Focus the window above" },
+    { "focus_right",    act_focus_right,        N | T | TM, "C-l", "Focus the window to the right" },
+    { "move_left",      act_move_left,          N | TM, "M-h",     "Move the window left (Alt+h)" },
+    { "move_down",      act_move_down,          N | TM, "M-j",     "Move the window down (Alt+j)" },
+    { "move_up",        act_move_up,            N | TM, "M-k",     "Move the window up (Alt+k)" },
+    { "move_right",     act_move_right,         N | TM, "M-l",     "Move the window right (Alt+l)" },
+    { "wider",          act_wider,              N,     ">",        "Make the window wider" },
+    { "narrower",       act_narrower,           N,     "<",        "Make the window narrower" },
+    { "taller",         act_taller,             N,     "+",        "Make the window taller" },
+    { "shorter",        act_shorter,            N,     "-",        "Make the window shorter" },
+    { "equalize",       act_equalize,           N,     "g=",       "Make all windows the same size" },
     { "toggle_sidebar", act_toggle_sidebar,     N | T, "C-b",      "Toggle sidebar" },
-    { "tab_next",       act_tab_next,           N | T, "Tab",      "Next file tab" },
-    { "tab_prev",       act_tab_prev,           N | T, "S-Tab",    "Previous file tab" },
-    { "workspace_next", act_ws_next,            N | T, "gt",       "Next workspace" },
-    { "workspace_prev", act_ws_prev,            N | T, "gT",       "Previous workspace" },
+    { "window_next",    act_window_next,        N | T, "",         "Next window (no key by default)" },
+    { "window_prev",    act_window_prev,        N | T, "",         "Previous window (no key by default)" },
+    { "workspace_next", act_ws_next,            N | T, "Tab gt",   "Next workspace" },
+    { "workspace_prev", act_ws_prev,            N | T, "S-Tab gT", "Previous workspace" },
     { "quit_hint",      act_quit_hint,          N | T, "C-c",      "How to quit" },
     { "yank",           act_visual_yank,        V,     "y",        "Yank selection" },
     { "delete",         act_visual_delete,      V,     "d x",      "Delete selection" },
@@ -87,7 +98,7 @@ static const KeyActionDef actions[] = {
     { "tree_open",      act_tree_open,          T,     "Enter",    "Open file / toggle folder" },
     { "toggle_hidden",  act_tree_toggle_hidden, T,     ".",        "Show/hide dotfiles" },
     { "leave_tree",     act_focus_right,        T,     "Esc",      "Back to the editor" },
-    { "term_leave",     act_term_leave,         TM,    "C-\\",    "Terminal tab: back to NORMAL" },
+    { "term_leave",     act_term_leave,         TM,    "C-\\",    "Terminal: back to NORMAL" },
 };
 
 #undef N
@@ -139,12 +150,12 @@ static int remappable_mode(Mode m)
 static int match(const int *bound, const int *keys, size_t n)
 {
     for (size_t i = 0; i < n; i++)
-        if (i >= TRIM_KEYSEQ_MAX || bound[i] != keys[i])
+        if (i >= SOAP_KEYSEQ_MAX || bound[i] != keys[i])
             return 0;
-    return (n == TRIM_KEYSEQ_MAX || bound[n] == 0) ? 2 : 1;
+    return (n == SOAP_KEYSEQ_MAX || bound[n] == 0) ? 2 : 1;
 }
 
-static KeyAction find(const TrimEditor *ed, Mode mode, const int *keys, size_t n, int *prefix)
+static KeyAction find(const SoapEditor *ed, Mode mode, const int *keys, size_t n, int *prefix)
 {
     int km = remappable_mode(mode);
     *prefix = 0;
@@ -164,7 +175,7 @@ static KeyAction find(const TrimEditor *ed, Mode mode, const int *keys, size_t n
     return NULL;
 }
 
-KeyAction keymap_lookup(const TrimEditor *ed, Mode mode, const int *keys, size_t n)
+KeyAction keymap_lookup(const SoapEditor *ed, Mode mode, const int *keys, size_t n)
 {
     int prefix;
     return find(ed, mode, keys, n, &prefix);
@@ -179,6 +190,7 @@ static int repeats(KeyAction fn)
     static const KeyAction list[] = {
         act_left, act_down, act_up, act_right, act_word_next, act_word_prev, act_half_down,
         act_half_up, act_search_next, act_search_prev, act_undo, act_redo, act_paste,
+        act_wider, act_narrower, act_taller, act_shorter,
     };
     for (size_t i = 0; i < sizeof list / sizeof list[0]; i++)
         if (list[i] == fn)
@@ -186,7 +198,7 @@ static int repeats(KeyAction fn)
     return 0;
 }
 
-static int take_count(TrimEditor *ed, int key)
+static int take_count(SoapEditor *ed, int key)
 {
     int counting = ed->mode == MODE_NORMAL || ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE;
     if (!counting || ed->npending || key < '0' || key > '9' || (key == '0' && !ed->count))
@@ -196,7 +208,7 @@ static int take_count(TrimEditor *ed, int key)
     return 1;
 }
 
-static void run(TrimEditor *ed, KeyAction fn)
+static void run(SoapEditor *ed, KeyAction fn)
 {
     size_t n = ed->count ? ed->count : 1;
     if (repeats(fn)) {
@@ -213,7 +225,7 @@ static void run(TrimEditor *ed, KeyAction fn)
 
 /* The first keys of a sequence are typed as text right away (so a plain "j"
  * never lags). Remember how to take them back if the sequence completes. */
-static void type_prefix_key(TrimEditor *ed, int key)
+static void type_prefix_key(SoapEditor *ed, int key)
 {
     Buffer *b = editor_buf(ed);
     if (!b || key < 32 || key > 126)
@@ -228,7 +240,7 @@ static void type_prefix_key(TrimEditor *ed, int key)
 }
 
 /* The sequence completed: remove its typed keys, leaving no trace. */
-static void untype_prefix(TrimEditor *ed)
+static void untype_prefix(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (!b || ed->ins_typed == 0)
@@ -246,7 +258,7 @@ static void untype_prefix(TrimEditor *ed)
 
 /* ---- dispatch ------------------------------------------------------------------------- */
 
-static void fallback(TrimEditor *ed, int key)
+static void fallback(SoapEditor *ed, int key)
 {
     if (ed->mode == MODE_INSERT)
         act_insert_key(ed, key);
@@ -256,13 +268,13 @@ static void fallback(TrimEditor *ed, int key)
         editor_term_key(ed, key);
 }
 
-static void dispatch(TrimEditor *ed, int key)
+static void dispatch(SoapEditor *ed, int key)
 {
     if (ed->npending == 0 && ed->mode != MODE_COMMAND && ed->mode != MODE_SEARCH)
         ed->msg[0] = '\0'; /* a fresh keystroke clears the last message */
     if (take_count(ed, key))
         return;
-    if (ed->npending >= TRIM_KEYSEQ_MAX)
+    if (ed->npending >= SOAP_KEYSEQ_MAX)
         ed->npending = 0;
     ed->pending[ed->npending++] = key;
 
@@ -284,19 +296,23 @@ static void dispatch(TrimEditor *ed, int key)
     ed->npending = 0;
     ed->ins_typed = 0; /* earlier keys stay typed */
     ed->count = 0;
-    if (typed == 1)
+    if (typed == 1 && KEY_IS_ALT(key) && ed->mode != MODE_TERM) {
+        dispatch(ed, KEY_ESC); /* unbound Alt+c acts as Esc then c, as before */
+        dispatch(ed, key - KEY_ALT_BASE);
+    } else if (typed == 1) {
         fallback(ed, key);
+    }
     else if (insert)
         dispatch(ed, key); /* "jk" with "jj" bound: k is typed on its own */
 }
 
-void keymap_handle(TrimEditor *ed, int key)
+void keymap_handle(SoapEditor *ed, int key)
 {
     dispatch(ed, key);
     editor_term_sync(ed); /* focus may have moved onto / off a terminal tab */
 }
 
-int keymap_key_for(const TrimEditor *ed, int km, const char *action, char *out, size_t cap)
+int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, size_t cap)
 {
     for (size_t i = 0; i < ed->keys.nbinds[km]; i++) {
         const KeyBind *b = &ed->keys.binds[km][i];
@@ -304,4 +320,23 @@ int keymap_key_for(const TrimEditor *ed, int km, const char *action, char *out, 
             return keyconf_format_key(b->keys, out, cap);
     }
     return -1;
+}
+
+/* Every key bound to `action` in mode km, joined by `sep`, e.g. "Esc jj". */
+int keymap_keys_for(const SoapEditor *ed, int km, const char *action, const char *sep,
+                    char *out, size_t cap)
+{
+    size_t n = 0;
+    char one[64];
+    for (size_t i = 0; i < ed->keys.nbinds[km]; i++) {
+        const KeyBind *b = &ed->keys.binds[km][i];
+        if (strcmp(actions[b->action].name, action) != 0 ||
+            keyconf_format_key(b->keys, one, sizeof one) < 0)
+            continue;
+        int w = snprintf(out + n, cap - n, "%s%s", n ? sep : "", one);
+        if (w < 0 || (size_t)w >= cap - n)
+            return -1;
+        n += (size_t)w;
+    }
+    return n ? 0 : -1;
 }

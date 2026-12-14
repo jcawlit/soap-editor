@@ -7,8 +7,8 @@
  * save/restore cursor, the alternate screen (?1049) and cursor-key mode.
  * Lines that scroll off the top go into a scrollback ring.
  */
-#ifndef TRIM_VTERM_H
-#define TRIM_VTERM_H
+#ifndef SOAP_VTERM_H
+#define SOAP_VTERM_H
 
 #include <stddef.h>
 
@@ -18,13 +18,16 @@ enum {
     VT_BOLD = 1,
     VT_UNDERLINE = 2,
     VT_REVERSE = 4,
-    VT_FG = 8,   /* fg holds a palette index; otherwise default colour */
+    VT_FG = 8,   /* fg holds a colour; otherwise default colour */
     VT_BG = 16,
 };
 
+/* A cell colour: an xterm palette index 0..255, or VT_RGB | 0xRRGGBB. */
+#define VT_RGB 0x1000000u
+
 typedef struct {
     char ch[4];               /* UTF-8 bytes, NUL-padded; "" = blank */
-    unsigned char fg, bg;     /* xterm 256-colour palette index */
+    unsigned int fg, bg;      /* palette index or VT_RGB colour */
     unsigned char attr;       /* VT_* flags */
 } VtCell;
 

@@ -23,7 +23,7 @@ static void child_exec(char *const argv[], const char *cwd, char *const env[], i
     dup2(out_fd, STDERR_FILENO);
     setpgid(0, 0); /* own process group, so cancel can stop grandchildren too */
     if (cwd && chdir(cwd) < 0)
-        dprintf(STDERR_FILENO, "trim: cannot cd to %s: %s\n", cwd, strerror(errno));
+        dprintf(STDERR_FILENO, "soap: cannot cd to %s: %s\n", cwd, strerror(errno));
     for (size_t i = 0; env && env[i]; i++) {
         const char *eq = strchr(env[i], '=');
         char name[128];
@@ -33,7 +33,7 @@ static void child_exec(char *const argv[], const char *cwd, char *const env[], i
         }
     }
     execvp(argv[0], argv);
-    dprintf(STDERR_FILENO, "trim: cannot run %s: %s\n", argv[0], strerror(errno));
+    dprintf(STDERR_FILENO, "soap: cannot run %s: %s\n", argv[0], strerror(errno));
     _exit(127); /* skip atexit handlers: they belong to the editor */
 }
 

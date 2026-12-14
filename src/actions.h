@@ -1,94 +1,105 @@
-/* actions.h — everything a key can do. Each action is `void act_x(TrimEditor *)`
+/* actions.h — everything a key can do. Each action is `void act_x(SoapEditor *)`
  * and is bound to keys in keymap.c's tables. Fallback actions (typing into a
  * buffer or the prompt) also receive the key.
  */
-#ifndef TRIM_ACTIONS_H
-#define TRIM_ACTIONS_H
+#ifndef SOAP_ACTIONS_H
+#define SOAP_ACTIONS_H
 
-#include "trim.h"
+#include "soap.h"
 
 /* Motions (NORMAL, VISUAL; arrows also in INSERT) */
-void act_left(TrimEditor *ed);
-void act_right(TrimEditor *ed);
-void act_up(TrimEditor *ed);
-void act_down(TrimEditor *ed);
-void act_word_next(TrimEditor *ed);
-void act_word_prev(TrimEditor *ed);
-void act_line_start(TrimEditor *ed);
-void act_line_end(TrimEditor *ed);
-void act_top(TrimEditor *ed);
-void act_bottom(TrimEditor *ed);
-void act_half_down(TrimEditor *ed);
-void act_half_up(TrimEditor *ed);
+void act_left(SoapEditor *ed);
+void act_right(SoapEditor *ed);
+void act_up(SoapEditor *ed);
+void act_down(SoapEditor *ed);
+void act_word_next(SoapEditor *ed);
+void act_word_prev(SoapEditor *ed);
+void act_line_start(SoapEditor *ed);
+void act_line_end(SoapEditor *ed);
+void act_top(SoapEditor *ed);
+void act_bottom(SoapEditor *ed);
+void act_half_down(SoapEditor *ed);
+void act_half_up(SoapEditor *ed);
 
 /* The count typed before a key (10dd), or 1. */
-static inline size_t act_count(const TrimEditor *ed) { return ed->count ? ed->count : 1; }
+static inline size_t act_count(const SoapEditor *ed) { return ed->count ? ed->count : 1; }
 
 /* NORMAL-mode editing */
-void act_insert(TrimEditor *ed);
-void act_append(TrimEditor *ed);
-void act_insert_start(TrimEditor *ed);
-void act_append_end(TrimEditor *ed);
-void act_open_below(TrimEditor *ed);
-void act_open_above(TrimEditor *ed);
-void act_delete_char(TrimEditor *ed);
-void act_delete_line(TrimEditor *ed);
-void act_yank_line(TrimEditor *ed);
-void act_paste(TrimEditor *ed);
-void act_undo(TrimEditor *ed);
-void act_redo(TrimEditor *ed);
-void act_visual(TrimEditor *ed);
-void act_visual_line(TrimEditor *ed);
-void act_search_next(TrimEditor *ed);
-void act_search_prev(TrimEditor *ed);
-void act_search_prompt(TrimEditor *ed);
-void act_command_prompt(TrimEditor *ed);
-void act_quit_hint(TrimEditor *ed);
+void act_insert(SoapEditor *ed);
+void act_append(SoapEditor *ed);
+void act_insert_start(SoapEditor *ed);
+void act_append_end(SoapEditor *ed);
+void act_open_below(SoapEditor *ed);
+void act_open_above(SoapEditor *ed);
+void act_delete_char(SoapEditor *ed);
+void act_delete_line(SoapEditor *ed);
+void act_yank_line(SoapEditor *ed);
+void act_paste(SoapEditor *ed);
+void act_undo(SoapEditor *ed);
+void act_redo(SoapEditor *ed);
+void act_visual(SoapEditor *ed);
+void act_visual_line(SoapEditor *ed);
+void act_search_next(SoapEditor *ed);
+void act_search_prev(SoapEditor *ed);
+void act_search_prompt(SoapEditor *ed);
+void act_command_prompt(SoapEditor *ed);
+void act_quit_hint(SoapEditor *ed);
 
 /* VISUAL */
-void act_visual_yank(TrimEditor *ed);
-void act_visual_delete(TrimEditor *ed);
-void act_to_normal(TrimEditor *ed);
+void act_visual_yank(SoapEditor *ed);
+void act_visual_delete(SoapEditor *ed);
+void act_to_normal(SoapEditor *ed);
 
 /* INSERT */
-void act_insert_escape(TrimEditor *ed);
-void act_insert_backspace(TrimEditor *ed);
-void act_insert_delete(TrimEditor *ed);
-void act_insert_newline(TrimEditor *ed);
-void act_insert_tab(TrimEditor *ed);
-void act_insert_key(TrimEditor *ed, int key);      /* fallback: type a char */
+void act_insert_escape(SoapEditor *ed);
+void act_insert_backspace(SoapEditor *ed);
+void act_insert_delete(SoapEditor *ed);
+void act_insert_newline(SoapEditor *ed);
+void act_insert_tab(SoapEditor *ed);
+void act_insert_key(SoapEditor *ed, int key);      /* fallback: type a char */
 
 /* ':' and '/' prompt */
-void act_prompt_submit(TrimEditor *ed);
-void act_prompt_cancel(TrimEditor *ed);
-void act_prompt_backspace(TrimEditor *ed);
-void act_prompt_key(TrimEditor *ed, int key);      /* fallback: type a char */
+void act_prompt_submit(SoapEditor *ed);
+void act_prompt_cancel(SoapEditor *ed);
+void act_prompt_backspace(SoapEditor *ed);
+void act_prompt_key(SoapEditor *ed, int key);      /* fallback: type a char */
 
 /* UI: focus, sidebar, tabs, workspaces */
-void act_focus_left(TrimEditor *ed);
-void act_focus_right(TrimEditor *ed);
-void act_toggle_sidebar(TrimEditor *ed);
-void act_tab_next(TrimEditor *ed);
-void act_tab_prev(TrimEditor *ed);
-void act_ws_next(TrimEditor *ed);
-void act_ws_prev(TrimEditor *ed);
+void act_focus_left(SoapEditor *ed);
+void act_focus_right(SoapEditor *ed);
+void act_focus_up(SoapEditor *ed);
+void act_focus_down(SoapEditor *ed);
+void act_move_left(SoapEditor *ed);    /* windows: move, resize */
+void act_move_right(SoapEditor *ed);
+void act_move_up(SoapEditor *ed);
+void act_move_down(SoapEditor *ed);
+void act_wider(SoapEditor *ed);
+void act_narrower(SoapEditor *ed);
+void act_taller(SoapEditor *ed);
+void act_shorter(SoapEditor *ed);
+void act_equalize(SoapEditor *ed);
+void act_toggle_sidebar(SoapEditor *ed);
+void act_window_next(SoapEditor *ed);
+void act_window_prev(SoapEditor *ed);
+void act_ws_next(SoapEditor *ed);
+void act_ws_prev(SoapEditor *ed);
 
 /* C lookups and read-only tool tabs (actions_tools.c) */
-void act_lookup_man(TrimEditor *ed);
-void act_goto_def(TrimEditor *ed);
-void act_follow(TrimEditor *ed);
-void act_close_tool(TrimEditor *ed);
-void act_term_leave(TrimEditor *ed);
-void act_open_terminal(TrimEditor *ed);
+void act_lookup_man(SoapEditor *ed);
+void act_goto_def(SoapEditor *ed);
+void act_follow(SoapEditor *ed);
+void act_close_tool(SoapEditor *ed);
+void act_term_leave(SoapEditor *ed);
+void act_open_terminal(SoapEditor *ed);
 
 /* Reindenting (actions_indent.c) */
-void act_visual_reindent(TrimEditor *ed);
-void act_reindent_lines(TrimEditor *ed);
+void act_visual_reindent(SoapEditor *ed);
+void act_reindent_lines(SoapEditor *ed);
 
 /* TREE (sidebar focused) */
-void act_tree_down(TrimEditor *ed);
-void act_tree_up(TrimEditor *ed);
-void act_tree_open(TrimEditor *ed);
-void act_tree_toggle_hidden(TrimEditor *ed);
+void act_tree_down(SoapEditor *ed);
+void act_tree_up(SoapEditor *ed);
+void act_tree_open(SoapEditor *ed);
+void act_tree_toggle_hidden(SoapEditor *ed);
 
 #endif

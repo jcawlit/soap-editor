@@ -4,8 +4,8 @@
  * so the tree stays fresh without file watchers. `visible` is the flattened,
  * on-screen order of nodes; the renderer only ever walks that list.
  */
-#ifndef TRIM_TREE_H
-#define TRIM_TREE_H
+#ifndef SOAP_TREE_H
+#define SOAP_TREE_H
 
 #include <stddef.h>
 

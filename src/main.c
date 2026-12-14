@@ -15,13 +15,13 @@
 static void usage(FILE *out)
 {
     fprintf(out,
-            "usage: trim [file | directory]\n"
-            "  trim            browse the current directory\n"
-            "  trim <dir>      browse <dir> in the sidebar\n"
-            "  trim <file>     edit <file>; its directory appears in the sidebar\n");
+            "usage: soap [file | directory]\n"
+            "  soap            browse the current directory\n"
+            "  soap <dir>      browse <dir> in the sidebar\n"
+            "  soap <file>     edit <file>; its directory appears in the sidebar\n");
 }
 
-static void update_size(TrimEditor *ed)
+static void update_size(SoapEditor *ed)
 {
     int rows, cols;
     if (term_get_size(&rows, &cols) == 0) {
@@ -31,7 +31,7 @@ static void update_size(TrimEditor *ed)
 }
 
 /* Hook for blocking tools: draw the current state now. */
-static void redraw_now(TrimEditor *ed)
+static void redraw_now(SoapEditor *ed)
 {
     ABuf frame = { 0 };
     editor_scroll(ed);
@@ -42,7 +42,7 @@ static void redraw_now(TrimEditor *ed)
 }
 
 /* Hook for blocking tools: was Ctrl+C pressed? Other keys are dropped. */
-static int ctrl_c_pressed(TrimEditor *ed)
+static int ctrl_c_pressed(SoapEditor *ed)
 {
     (void)ed;
     struct pollfd p = { .fd = STDIN_FILENO, .events = POLLIN };
@@ -55,7 +55,7 @@ static int ctrl_c_pressed(TrimEditor *ed)
 #define MAX_POLL (2 + 64)
 
 /* Read every terminal tab that has output; 1 if anything changed. */
-static int pump_terms(TrimEditor *ed, const struct pollfd *fds, TermPane *const *terms,
+static int pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const *terms,
                       size_t n)
 {
     int changed = 0;
@@ -69,7 +69,7 @@ static int pump_terms(TrimEditor *ed, const struct pollfd *fds, TermPane *const 
 
 /* The event loop: block in poll() on stdin, SIGWINCH and every terminal
  * tab's pty, so the editor uses no CPU while idle. */
-static void run(TrimEditor *ed)
+static void run(SoapEditor *ed)
 {
     ABuf frame = { 0 };
     int dirty = 1;
@@ -121,24 +121,24 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && (!strcmp(argv[1], "-v") || !strcmp(argv[1], "--version"))) {
-        printf("trim %s\n", TRIM_VERSION);
+        printf("soap %s\n", SOAP_VERSION);
         return 0;
     }
 
     const char *target = argc == 2 ? argv[1] : ".";
-    TrimEditor *ed = editor_new();
+    SoapEditor *ed = editor_new();
     if (!ed) {
-        fprintf(stderr, "trim: out of memory\n");
+        fprintf(stderr, "soap: out of memory\n");
         return 1;
     }
     if (keymap_init(ed) < 0 || editor_start(ed, target) < 0) {
-        fprintf(stderr, "trim: cannot open %s: %s\n", target, strerror(errno));
+        fprintf(stderr, "soap: cannot open %s: %s\n", target, strerror(errno));
         editor_free(ed);
         return 1;
     }
     keymap_load_user_config(ed); /* on errors: built-in keys + status message */
     if (term_enable_raw() < 0) {
-        fprintf(stderr, "trim: cannot set up the terminal: %s\n", strerror(errno));
+        fprintf(stderr, "soap: cannot set up the terminal: %s\n", strerror(errno));
         editor_free(ed);
         return 1;
     }

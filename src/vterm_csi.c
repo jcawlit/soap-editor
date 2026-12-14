@@ -49,18 +49,19 @@ static void shift_chars(VTerm *vt, int n, int insert)
     }
 }
 
-/* 38;5;n and 38;2;r;g;b (also 48;...). Returns params consumed after `i`. */
-static int extended_color(const VTerm *vt, int i, unsigned char *out)
+/* 38;5;n and 38;2;r;g;b (also 48;...). Returns params consumed after `i`.
+ * 24-bit colours are kept exactly (a nested soap keeps its own theme). */
+static int extended_color(const VTerm *vt, int i, unsigned int *out)
 {
     if (i + 2 <= vt->nparams && vt->params[i + 1] == 5) {
-        *out = (unsigned char)vt_clamp(vt->params[i + 2], 0, 255);
+        *out = (unsigned int)vt_clamp(vt->params[i + 2], 0, 255);
         return 2;
     }
-    if (i + 4 <= vt->nparams && vt->params[i + 1] == 2) { /* nearest 6x6x6 cube colour */
-        int r = vt_clamp(vt->params[i + 2], 0, 255), g = vt_clamp(vt->params[i + 3], 0, 255),
-            b = vt_clamp(vt->params[i + 4], 0, 255);
-        *out = (unsigned char)(16 + 36 * ((r * 5 + 127) / 255) + 6 * ((g * 5 + 127) / 255) +
-                               (b * 5 + 127) / 255);
+    if (i + 4 <= vt->nparams && vt->params[i + 1] == 2) {
+        unsigned int r = (unsigned int)vt_clamp(vt->params[i + 2], 0, 255),
+                     g = (unsigned int)vt_clamp(vt->params[i + 3], 0, 255),
+                     b = (unsigned int)vt_clamp(vt->params[i + 4], 0, 255);
+        *out = VT_RGB | r << 16 | g << 8 | b;
         return 4;
     }
     return vt->nparams - i; /* malformed: ignore the rest */
@@ -79,10 +80,10 @@ static void sgr(VTerm *vt)
         else if (v == 22) p->attr &= (unsigned char)~VT_BOLD;
         else if (v == 24) p->attr &= (unsigned char)~VT_UNDERLINE;
         else if (v == 27) p->attr &= (unsigned char)~VT_REVERSE;
-        else if (v >= 30 && v <= 37) { p->fg = (unsigned char)(v - 30); p->attr |= VT_FG; }
-        else if (v >= 90 && v <= 97) { p->fg = (unsigned char)(v - 82); p->attr |= VT_FG; }
-        else if (v >= 40 && v <= 47) { p->bg = (unsigned char)(v - 40); p->attr |= VT_BG; }
-        else if (v >= 100 && v <= 107) { p->bg = (unsigned char)(v - 92); p->attr |= VT_BG; }
+        else if (v >= 30 && v <= 37) { p->fg = (unsigned int)(v - 30); p->attr |= VT_FG; }
+        else if (v >= 90 && v <= 97) { p->fg = (unsigned int)(v - 82); p->attr |= VT_FG; }
+        else if (v >= 40 && v <= 47) { p->bg = (unsigned int)(v - 40); p->attr |= VT_BG; }
+        else if (v >= 100 && v <= 107) { p->bg = (unsigned int)(v - 92); p->attr |= VT_BG; }
         else if (v == 39) p->attr &= (unsigned char)~VT_FG;
         else if (v == 49) p->attr &= (unsigned char)~VT_BG;
         else if (v == 38) { i += extended_color(vt, i, &p->fg); p->attr |= VT_FG; }

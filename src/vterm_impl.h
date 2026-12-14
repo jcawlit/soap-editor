@@ -1,6 +1,6 @@
 /* vterm_impl.h — helpers shared by vterm.c and vterm_csi.c. Not a public API. */
-#ifndef TRIM_VTERM_IMPL_H
-#define TRIM_VTERM_IMPL_H
+#ifndef SOAP_VTERM_IMPL_H
+#define SOAP_VTERM_IMPL_H
 
 #include "vterm.h"
 

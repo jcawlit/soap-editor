@@ -2,16 +2,19 @@
  * K (man), gd (definition), Enter (follow a :funcs / *output* line), q. */
 #include "actions.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "commands.h"
 #include "editor.h"
 #include "editor_term.h"
 #include "lookup.h"
 #include "runner.h"
+#include "wiki.h"
 
-static int word_under_cursor(TrimEditor *ed, char *word, size_t cap)
+static int word_under_cursor(SoapEditor *ed, char *word, size_t cap)
 {
     Buffer *b = editor_buf(ed);
     if (b && lookup_word_at(buffer_line(b, b->cur.row), b->cur.col, word, cap))
@@ -21,14 +24,14 @@ static int word_under_cursor(TrimEditor *ed, char *word, size_t cap)
 }
 
 /* Open `path` (relative to `base` unless absolute) at 1-based line/col. */
-static int jump_to(TrimEditor *ed, const char *base, const char *path, size_t line, size_t col)
+static int jump_to(SoapEditor *ed, const char *base, const char *path, size_t line, size_t col)
 {
     char full[4200];
     if (path[0] != '/' && base)
         snprintf(full, sizeof full, "%s/%s", base, path);
     else
         snprintf(full, sizeof full, "%s", path);
-    if (editor_open(ed, full) < 0)
+    if (editor_open(ed, full, 0) < 0)
         return -1;
     Buffer *b = editor_buf(ed);
     b->cur = (Pos){ line ? line - 1 : 0, col ? col - 1 : 0 };
@@ -37,7 +40,7 @@ static int jump_to(TrimEditor *ed, const char *base, const char *path, size_t li
     return 0;
 }
 
-void act_lookup_man(TrimEditor *ed)
+void act_lookup_man(SoapEditor *ed)
 {
     char word[128], name[160];
     char *text;
@@ -46,7 +49,7 @@ void act_lookup_man(TrimEditor *ed)
         return;
     Geometry g;
     editor_geometry(ed, &g);
-    if (lookup_man(word, g.pane_w[0] - 8, &text, &len) < 0) {
+    if (lookup_man(word, g.pane_w[layout_ws(&ed->layout)->active] - 8, &text, &len) < 0) {
         editor_error(ed, "No manual entry for %s", word);
         return;
     }
@@ -56,7 +59,7 @@ void act_lookup_man(TrimEditor *ed)
     free(text);
 }
 
-void act_goto_def(TrimEditor *ed)
+void act_goto_def(SoapEditor *ed)
 {
     char word[128], *path;
     size_t row, col;
@@ -73,15 +76,28 @@ void act_goto_def(TrimEditor *ed)
     free(path);
 }
 
-/* Use the other pane for jumps out of a tool tab, so the tool stays visible. */
-static void focus_code_pane(TrimEditor *ed)
+/* Use another pane for jumps out of a tool tab, so the tool stays visible:
+ * the first one showing a file, else any other. */
+static void focus_code_pane(SoapEditor *ed)
 {
     Workspace *w = layout_ws(&ed->layout);
-    if (w && w->npanes == 2)
-        layout_focus_pane(&ed->layout, 1 - w->active);
+    size_t other = SIZE_MAX;
+    for (size_t i = 0; w && i < w->npanes; i++) {
+        const Pane *p = &w->panes[i];
+        if (i == w->active)
+            continue;
+        if (p->view.buf && p->view.buf->kind == BUF_FILE) {
+            other = i;
+            break;
+        }
+        if (other == SIZE_MAX)
+            other = i;
+    }
+    if (other != SIZE_MAX)
+        layout_focus_pane(&ed->layout, other);
 }
 
-static void follow_output(TrimEditor *ed, const Buffer *b)
+static void follow_output(SoapEditor *ed, const Buffer *b)
 {
     const Line *l = buffer_line(b, b->cur.row);
     Diagnostic d;
@@ -95,7 +111,7 @@ static void follow_output(TrimEditor *ed, const Buffer *b)
     free(base);
 }
 
-static void follow_funcs(TrimEditor *ed, const Buffer *b)
+static void follow_funcs(SoapEditor *ed, const Buffer *b)
 {
     size_t line = strtoul(buffer_line(b, b->cur.row)->s, NULL, 10);
     if (line == 0 || !b->link)
@@ -107,8 +123,18 @@ static void follow_funcs(TrimEditor *ed, const Buffer *b)
     free(path);
 }
 
+/* Enter on a wiki line with a link opens it; returns 0 if there is none. */
+static int follow_wiki(SoapEditor *ed, const Buffer *b)
+{
+    const Line *l = buffer_line(b, b->cur.row);
+    int is_list = strcmp(b->path, "*wiki*") == 0 || strncmp(b->path, "*wiki search", 12) == 0;
+    size_t row;
+    const WikiPage *p = wiki_link(l->s, l->len, is_list, &row);
+    return p && wiki_show(ed, p->name, row, 1) == 0;
+}
+
 /* Enter: jump from a tool tab; in a normal file, go to the next line. */
-void act_follow(TrimEditor *ed)
+void act_follow(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);
     if (!b)
@@ -117,30 +143,36 @@ void act_follow(TrimEditor *ed)
         follow_output(ed, b);
     else if (b->kind == BUF_FUNCS)
         follow_funcs(ed, b);
+    else if (b->kind == BUF_WIKI && follow_wiki(ed, b))
+        return;
     else {
         act_down(ed);
         act_line_start(ed);
     }
 }
 
-void act_close_tool(TrimEditor *ed)
+void act_close_tool(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);
     const TermPane *tp = editor_term(ed);
+    if (b && b->kind == BUF_WIKI && wiki_go_back(ed))
+        return;
+    if (b && b->kind == BUF_WIKI)
+        ed->wiki_nback = 0;
     if ((b && b->readonly) || (tp && tp->exited))
-        editor_close_tab(ed, 1);
+        editor_close_view(ed, 1);
     else if (b || tp)
-        editor_msg(ed, "q closes read-only tabs; use :q for files and terminals");
+        editor_msg(ed, "q closes read-only windows (wiki, man, output); :q closes files and terminals");
 }
 
 /* Ctrl+t: a shell in a split (the same as :term). */
-void act_open_terminal(TrimEditor *ed)
+void act_open_terminal(SoapEditor *ed)
 {
-    editor_term_open(ed, 0);
+    editor_term_open(ed, TERM_AUTO);
 }
 
 /* TERM -> NORMAL: the terminal stays open; i re-enters, Ctrl+u/d scroll. */
-void act_term_leave(TrimEditor *ed)
+void act_term_leave(SoapEditor *ed)
 {
     editor_set_mode(ed, MODE_NORMAL);
     editor_msg(ed, "NORMAL  ·  i: back to the terminal, Ctrl+u/Ctrl+d: scroll, :q: close it");

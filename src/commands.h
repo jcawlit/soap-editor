@@ -1,12 +1,12 @@
 /* commands.h — the table-driven ':' command registry.
  *
- * Adding a command = write one `static int cmd_foo(TrimEditor *, const CmdArgs *)`
+ * Adding a command = write one `static int cmd_foo(SoapEditor *, const CmdArgs *)`
  * in commands.c and add one row to the `commands` table. See docs/HACKING.md.
  */
-#ifndef TRIM_COMMANDS_H
-#define TRIM_COMMANDS_H
+#ifndef SOAP_COMMANDS_H
+#define SOAP_COMMANDS_H
 
-#include "trim.h"
+#include "soap.h"
 
 typedef struct {
     const char *args;  /* text after the name, leading spaces trimmed */
@@ -14,7 +14,7 @@ typedef struct {
     int whole_file;    /* prefixed with '%', e.g. :%s */
 } CmdArgs;
 
-typedef int (*CmdFn)(TrimEditor *ed, const CmdArgs *a);
+typedef int (*CmdFn)(SoapEditor *ed, const CmdArgs *a);
 
 typedef struct {
     const char *name;
@@ -24,14 +24,19 @@ typedef struct {
 } Command;
 
 /* commands_tools.c */
-int cmd_funcs(TrimEditor *ed, const CmdArgs *a);
-int cmd_make(TrimEditor *ed, const CmdArgs *a);
-int cmd_run(TrimEditor *ed, const CmdArgs *a);
-int cmd_term(TrimEditor *ed, const CmdArgs *a);
-int cmd_tabterm(TrimEditor *ed, const CmdArgs *a);
+int cmd_funcs(SoapEditor *ed, const CmdArgs *a);
+int cmd_make(SoapEditor *ed, const CmdArgs *a);
+int cmd_run(SoapEditor *ed, const CmdArgs *a);
+int cmd_term(SoapEditor *ed, const CmdArgs *a);
+int cmd_tabterm(SoapEditor *ed, const CmdArgs *a);
+int cmd_wiki(SoapEditor *ed, const CmdArgs *a);
+/* commands_ws.c */
+int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
+int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */
+int wiki_go_back(SoapEditor *ed);  /* 1 if it went back, 0 if there was nothing */
 
 const Command *commands_table(size_t *count);
 const Command *commands_find(const char *name);
-int commands_execute(TrimEditor *ed, const char *line);  /* 0 ok, -1 error */
+int commands_execute(SoapEditor *ed, const char *line);  /* 0 ok, -1 error */
 
 #endif

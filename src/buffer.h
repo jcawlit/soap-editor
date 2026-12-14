@@ -5,8 +5,8 @@
  * always holds at least one (possibly empty) line, and every Line's text is
  * NUL-terminated.
  */
-#ifndef TRIM_BUFFER_H
-#define TRIM_BUFFER_H
+#ifndef SOAP_BUFFER_H
+#define SOAP_BUFFER_H
 
 #include <stddef.h>
 
@@ -35,7 +35,7 @@ typedef struct {
 
 /* What a buffer holds. Everything but BUF_FILE is a read-only scratch view
  * whose `path` is a display name like "*man:printf*". */
-typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT } BufKind;
+typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI } BufKind;
 
 struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
 

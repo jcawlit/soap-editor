@@ -11,7 +11,7 @@
 
 /* ---- search --------------------------------------------------------------------- */
 
-static void search(TrimEditor *ed, int forward)
+static void search(SoapEditor *ed, int forward)
 {
     Buffer *b = editor_buf(ed);
     if (!b)
@@ -34,12 +34,12 @@ static void search(TrimEditor *ed, int forward)
         editor_msg(ed, "/%s", ed->last_search);
 }
 
-void act_search_next(TrimEditor *ed) { search(ed, 1); }
-void act_search_prev(TrimEditor *ed) { search(ed, 0); }
+void act_search_next(SoapEditor *ed) { search(ed, 1); }
+void act_search_prev(SoapEditor *ed) { search(ed, 0); }
 
 /* ---- the ':' and '/' prompt --------------------------------------------------------- */
 
-static void open_prompt(TrimEditor *ed, Mode kind)
+static void open_prompt(SoapEditor *ed, Mode kind)
 {
     ed->prompt_return = ed->mode == MODE_TREE ? MODE_TREE : MODE_NORMAL;
     ed->prompt_len = 0;
@@ -48,17 +48,17 @@ static void open_prompt(TrimEditor *ed, Mode kind)
     editor_set_mode(ed, kind);
 }
 
-void act_search_prompt(TrimEditor *ed)
+void act_search_prompt(SoapEditor *ed)
 {
     if (editor_buf(ed))
         open_prompt(ed, MODE_SEARCH);
 }
 
-void act_command_prompt(TrimEditor *ed) { open_prompt(ed, MODE_COMMAND); }
+void act_command_prompt(SoapEditor *ed) { open_prompt(ed, MODE_COMMAND); }
 
-void act_prompt_cancel(TrimEditor *ed) { editor_set_mode(ed, ed->prompt_return); }
+void act_prompt_cancel(SoapEditor *ed) { editor_set_mode(ed, ed->prompt_return); }
 
-void act_prompt_submit(TrimEditor *ed)
+void act_prompt_submit(SoapEditor *ed)
 {
     Mode kind = ed->mode;
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
@@ -71,7 +71,7 @@ void act_prompt_submit(TrimEditor *ed)
     search(ed, 1);
 }
 
-void act_prompt_backspace(TrimEditor *ed)
+void act_prompt_backspace(SoapEditor *ed)
 {
     if (ed->prompt_len == 0) {
         act_prompt_cancel(ed);
@@ -83,7 +83,7 @@ void act_prompt_backspace(TrimEditor *ed)
     ed->prompt[ed->prompt_len] = '\0';
 }
 
-void act_prompt_key(TrimEditor *ed, int key)
+void act_prompt_key(SoapEditor *ed, int key)
 {
     if (key < 32 || key == 127 || key > 255 || ed->prompt_len + 1 >= sizeof ed->prompt)
         return;
@@ -91,51 +91,134 @@ void act_prompt_key(TrimEditor *ed, int key)
     ed->prompt[ed->prompt_len] = '\0';
 }
 
-void act_quit_hint(TrimEditor *ed)
+void act_quit_hint(SoapEditor *ed)
 {
-    editor_msg(ed, "Type :q to close a tab, :q! to discard changes");
+    editor_msg(ed, "Type :q to close a window, :qa to quit soap (add ! to discard changes)");
 }
 
 /* ---- focus, tabs, workspaces -------------------------------------------------------- */
 
-/* Ctrl+h: right pane → left pane → sidebar. */
-void act_focus_left(TrimEditor *ed)
+/* A window on screen: the sidebar (pane -1) or a pane. */
+typedef struct {
+    int x, y, w, h, pane;
+} Window;
+
+static size_t windows(const SoapEditor *ed, Window *out)
+{
+    Geometry g;
+    size_t n = 0;
+    editor_geometry(ed, &g);
+    if (g.sidebar_w)
+        out[n++] = (Window){ 1, g.body_top, g.sidebar_w, g.body_rows, -1 };
+    for (int p = 0; p < g.npanes; p++)
+        out[n++] = (Window){ g.pane_x[p], g.pane_y[p], g.pane_w[p], g.pane_h[p], p };
+    return n;
+}
+
+/* Nearest window wholly on the (dx, dy) side of `from` that overlaps it on
+ * the other axis; -1 if there is none. Works for any tiling of rectangles. */
+static int neighbor(const Window *w, size_t n, size_t from, int dx, int dy)
+{
+    const Window *f = &w[from];
+    int best = -1, best_gap = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Window *c = &w[i];
+        int gap = dx < 0 ? f->x - (c->x + c->w) : dx > 0 ? c->x - (f->x + f->w)
+                : dy < 0 ? f->y - (c->y + c->h) : c->y - (f->y + f->h);
+        int overlap = dx ? c->y < f->y + f->h && f->y < c->y + c->h
+                         : c->x < f->x + f->w && f->x < c->x + c->w;
+        if (i != from && gap >= 0 && overlap && (best < 0 || gap < best_gap)) {
+            best = (int)i;
+            best_gap = gap;
+        }
+    }
+    return best;
+}
+
+/* Ctrl+h/j/k/l: move focus to the window in that direction. The sidebar is
+ * a window too; landing on a terminal tab types into it (editor_term_sync). */
+static void focus_dir(SoapEditor *ed, int dx, int dy)
+{
+    Window w[1 + LAYOUT_MAX_PANES];
+    size_t n = windows(ed, w), from = n;
+    const Workspace *ws = layout_ws(&ed->layout);
+    for (size_t i = 0; i < n; i++)
+        if (w[i].pane == (ed->mode == MODE_TREE ? -1 : (int)(ws ? ws->active : 0)))
+            from = i;
+    int to = from < n ? neighbor(w, n, from, dx, dy) : -1;
+    if (to < 0)
+        return;
+    if (w[to].pane < 0) {
+        editor_set_mode(ed, MODE_TREE);
+        return;
+    }
+    layout_focus_pane(&ed->layout, (size_t)w[to].pane);
+    editor_set_mode(ed, MODE_NORMAL);
+}
+
+/* Alt+h/j/k/l: move the focused window; the others close up around it. */
+static void move_window(SoapEditor *ed, int dx, int dy)
+{
+    Workspace *w = layout_ws(&ed->layout);
+    if (ed->mode == MODE_TREE || !w || w->npanes < 2)
+        return;
+    layout_sync(&ed->layout);
+    if (tile_move(w, dx, dy) < 0)
+        editor_msg(ed, "The window cannot go further that way");
+}
+
+/* < > + - : resize the focused window; g= makes them all equal. */
+static void resize_window(SoapEditor *ed, int dx, int dy)
 {
     Workspace *w = layout_ws(&ed->layout);
     if (ed->mode == MODE_TREE || !w)
         return;
-    if (w->active > 0)
-        layout_focus_pane(&ed->layout, w->active - 1);
-    else if (ed->sidebar_visible)
-        editor_set_mode(ed, MODE_TREE);
-    if (ed->mode != MODE_TREE)
-        editor_set_mode(ed, MODE_NORMAL);
+    if (tile_resize(w, dx, dy) < 0)
+        editor_msg(ed, dx ? "No window beside this one to trade width with, or at the limit"
+                          : "No window above or below to trade height with, or at the limit");
 }
 
-/* Ctrl+l: sidebar → left pane → right pane. */
-void act_focus_right(TrimEditor *ed)
+void act_move_left(SoapEditor *ed)  { move_window(ed, -1, 0); }
+void act_move_right(SoapEditor *ed) { move_window(ed, 1, 0); }
+void act_move_up(SoapEditor *ed)    { move_window(ed, 0, -1); }
+void act_move_down(SoapEditor *ed)  { move_window(ed, 0, 1); }
+void act_wider(SoapEditor *ed)      { resize_window(ed, 1, 0); }
+void act_narrower(SoapEditor *ed)   { resize_window(ed, -1, 0); }
+void act_taller(SoapEditor *ed)     { resize_window(ed, 0, 1); }
+void act_shorter(SoapEditor *ed)    { resize_window(ed, 0, -1); }
+
+void act_equalize(SoapEditor *ed)
 {
     Workspace *w = layout_ws(&ed->layout);
-    if (!w)
-        return;
-    if (ed->mode == MODE_TREE)
-        layout_focus_pane(&ed->layout, 0);
-    else if (w->active + 1 < w->npanes)
-        layout_focus_pane(&ed->layout, w->active + 1);
-    editor_set_mode(ed, MODE_NORMAL);
+    if (w)
+        tile_equalize(w);
 }
 
-void act_toggle_sidebar(TrimEditor *ed)
+void act_focus_left(SoapEditor *ed)  { focus_dir(ed, -1, 0); }
+void act_focus_right(SoapEditor *ed) { focus_dir(ed, 1, 0); }
+void act_focus_up(SoapEditor *ed)    { focus_dir(ed, 0, -1); }
+void act_focus_down(SoapEditor *ed)  { focus_dir(ed, 0, 1); }
+
+void act_toggle_sidebar(SoapEditor *ed)
 {
     ed->sidebar_visible = !ed->sidebar_visible;
     if (!ed->sidebar_visible && ed->mode == MODE_TREE)
         editor_set_mode(ed, MODE_NORMAL);
 }
 
-void act_tab_next(TrimEditor *ed) { layout_cycle_tab(&ed->layout, 1); }
-void act_tab_prev(TrimEditor *ed) { layout_cycle_tab(&ed->layout, -1); }
+/* Tab / S-Tab: the next / previous window, in reading order. */
+static void cycle_window(SoapEditor *ed, int dir)
+{
+    if (ed->mode == MODE_TREE)
+        editor_set_mode(ed, MODE_NORMAL); /* from the sidebar: into the windows */
+    else
+        layout_cycle_pane(&ed->layout, dir);
+}
 
-static void cycle_ws(TrimEditor *ed, int dir)
+void act_window_next(SoapEditor *ed) { cycle_window(ed, 1); }
+void act_window_prev(SoapEditor *ed) { cycle_window(ed, -1); }
+
+static void cycle_ws(SoapEditor *ed, int dir)
 {
     layout_cycle_ws(&ed->layout, dir);
     if (ed->mode != MODE_TREE)
@@ -143,16 +226,16 @@ static void cycle_ws(TrimEditor *ed, int dir)
     editor_msg(ed, "Workspace %zu of %zu", ed->layout.active + 1, ed->layout.nws);
 }
 
-void act_ws_next(TrimEditor *ed) { cycle_ws(ed, 1); }
-void act_ws_prev(TrimEditor *ed) { cycle_ws(ed, -1); }
+void act_ws_next(SoapEditor *ed) { cycle_ws(ed, 1); }
+void act_ws_prev(SoapEditor *ed) { cycle_ws(ed, -1); }
 
 /* ---- sidebar tree --------------------------------------------------------------------- */
 
-void act_tree_down(TrimEditor *ed) { tree_move(&ed->tree, 1); }
-void act_tree_up(TrimEditor *ed) { tree_move(&ed->tree, -1); }
+void act_tree_down(SoapEditor *ed) { tree_move(&ed->tree, 1); }
+void act_tree_up(SoapEditor *ed) { tree_move(&ed->tree, -1); }
 
 /* Enter: expand/collapse a directory, or open a file and focus it. */
-void act_tree_open(TrimEditor *ed)
+void act_tree_open(SoapEditor *ed)
 {
     TreeNode *n = tree_selected(&ed->tree);
     if (!n)
@@ -162,11 +245,11 @@ void act_tree_open(TrimEditor *ed)
             editor_error(ed, "Cannot open %s: %s", n->name, strerror(errno));
         return;
     }
-    if (editor_open(ed, n->path) == 0)
+    if (editor_open(ed, n->path, 0) == 0)
         editor_set_mode(ed, MODE_NORMAL);
 }
 
-void act_tree_toggle_hidden(TrimEditor *ed)
+void act_tree_toggle_hidden(SoapEditor *ed)
 {
     tree_toggle_hidden(&ed->tree);
     editor_msg(ed, "Hidden files %s", ed->tree.show_hidden ? "shown" : "hidden");

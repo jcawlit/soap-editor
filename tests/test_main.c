@@ -1,4 +1,4 @@
-/* test_main.c — trim's zero-dependency unit tests. Run with `make test`
+/* test_main.c — soap's zero-dependency unit tests. Run with `make test`
  * (always under AddressSanitizer + UndefinedBehaviorSanitizer). */
 #include <dirent.h>
 #include <poll.h>
@@ -31,6 +31,7 @@
 #include "termpane.h"
 #include "vterm.h"
 #include "tree.h"
+#include "wiki.h"
 
 /* ---- tiny test harness ---------------------------------------------------------- */
 
@@ -72,7 +73,7 @@ static char g_home[600];  /* fake $HOME so tests never touch the real keys.conf 
 static void make_tmpdir(void)
 {
     const char *base = getenv("TMPDIR");
-    snprintf(g_tmp, sizeof g_tmp, "%s/trim-test-XXXXXX", base && *base ? base : "/tmp");
+    snprintf(g_tmp, sizeof g_tmp, "%s/soap-test-XXXXXX", base && *base ? base : "/tmp");
     if (!mkdtemp(g_tmp)) {
         perror("mkdtemp");
         exit(1);
@@ -154,9 +155,9 @@ static const char *text_of(const Buffer *b)
     return out;
 }
 
-static TrimEditor *editor_in(const char *dir)
+static SoapEditor *editor_in(const char *dir)
 {
-    TrimEditor *ed = editor_new();
+    SoapEditor *ed = editor_new();
     if (!ed || keymap_init(ed) < 0 || editor_start(ed, dir) < 0) {
         fprintf(stderr, "cannot start editor in %s\n", dir);
         exit(1);
@@ -167,13 +168,13 @@ static TrimEditor *editor_in(const char *dir)
 }
 
 /* Feed ordinary characters as keystrokes. */
-static void type(TrimEditor *ed, const char *keys)
+static void type(SoapEditor *ed, const char *keys)
 {
     for (; *keys; keys++)
         keymap_handle(ed, (unsigned char)*keys);
 }
 
-static void command(TrimEditor *ed, const char *line)
+static void command(SoapEditor *ed, const char *line)
 {
     keymap_handle(ed, ':');
     type(ed, line);
@@ -553,29 +554,36 @@ static void test_layout_lifecycle(void)
 {
     Layout L;
     layout_init(&L);
-    CHECK(layout_buf(&L) == NULL);
+    CHECK(layout_buf(&L) == NULL && layout_view(&L) == NULL);   /* one empty window */
     CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);
-    CHECK(layout_open(&L, tmp_path("README.md")) == 0);
-    CHECK(layout_pane(&L)->ntabs == 2 && layout_pane(&L)->active == 1);
-    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);   /* refocus, no dup */
-    CHECK(layout_pane(&L)->ntabs == 2 && layout_pane(&L)->active == 0);
-
-    layout_buf(&L)->cur = (Pos){ 2, 1 };              /* per-tab cursors */
-    layout_cycle_tab(&L, 1);
-    CHECK(layout_buf(&L)->cur.row == 0);
-    layout_cycle_tab(&L, -1);
-    CHECK(layout_buf(&L)->cur.row == 2 && layout_buf(&L)->cur.col == 1);
-
     Buffer *notes = layout_buf(&L);
-    CHECK(layout_vsplit(&L) == 0);                    /* shares the buffer */
-    CHECK(layout_ws(&L)->npanes == 2 && layout_ws(&L)->active == 1);
-    CHECK(layout_buf(&L) == notes && notes->refs == 2);
-    CHECK(layout_vsplit(&L) < 0);                     /* max two panes */
+    notes->cur = (Pos){ 2, 1 };
+    CHECK(layout_open(&L, tmp_path("README.md")) == 0);         /* replaces the view */
+    CHECK(layout_ws(&L)->npanes == 1 && strstr(layout_buf(&L)->path, "README.md"));
+    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);         /* a fresh buffer again */
+    notes = layout_buf(&L);
+    CHECK(notes->refs == 1 && notes->cur.row == 0);
+
+    CHECK(layout_split(&L, SPLIT_RIGHT) == 0);                  /* a new, empty window */
+    CHECK(layout_ws(&L)->npanes == 2 && layout_ws(&L)->active == 1 && !layout_view(&L));
+    notes->cur = (Pos){ 3, 0 };
+    layout_focus_pane(&L, 0);                                   /* per-view cursors */
+    CHECK(notes->cur.row == 0);
+    layout_focus_pane(&L, 1);
+    CHECK(layout_show_buffer(&L, notes) == 0 && notes->refs == 2);  /* shares the buffer */
+    for (int i = 2; i < LAYOUT_MAX_PANES; i++)
+        CHECK(layout_split(&L, SPLIT_AUTO) == 0);
+    CHECK(layout_split(&L, SPLIT_AUTO) < 0);                    /* at most 6 */
+    for (int i = 2; i < LAYOUT_MAX_PANES; i++)
+        CHECK(layout_close_view(&L, 0) == CLOSE_OK);            /* empty windows close */
+    CHECK(layout_ws(&L)->npanes == 2 && layout_buf(&L) == notes);
+    layout_cycle_pane(&L, 1);
+    CHECK(layout_ws(&L)->active == 0);
 
     notes->dirty = 1;                                 /* shown twice: closing one is fine */
-    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);
+    CHECK(layout_close_view(&L, 0) == CLOSE_OK);
     CHECK(layout_ws(&L)->npanes == 1 && notes->refs == 1);
-    CHECK(layout_close_tab(&L, 0) == CLOSE_DIRTY);    /* last view of a dirty buffer */
+    CHECK(layout_close_view(&L, 0) == CLOSE_DIRTY);   /* the last view of a dirty buffer */
     notes->dirty = 0;
 
     CHECK(layout_tabnew(&L) == 0);
@@ -585,11 +593,10 @@ static void test_layout_lifecycle(void)
     layout_cycle_ws(&L, -1);
     CHECK(L.active == 1);
 
-    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);       /* empty workspace closes */
+    CHECK(layout_close_view(&L, 0) == CLOSE_OK);      /* empty workspace closes */
     CHECK(L.nws == 1);
-    CHECK(layout_close_tab(&L, 0) == CLOSE_OK);       /* notes.txt */
-    CHECK(layout_close_tab(&L, 0) == CLOSE_QUIT);     /* README.md, the last tab */
-    CHECK(L.nws == 0 && layout_tab(&L) == NULL);
+    CHECK(layout_close_view(&L, 0) == CLOSE_QUIT);    /* notes.txt, the last window */
+    CHECK(L.nws == 0 && layout_view(&L) == NULL);
     layout_free(&L);
 }
 
@@ -603,7 +610,7 @@ static void test_layout_new_file_and_limits(void)
     CHECK(norm && strcmp(layout_buf(&L)->path, norm) == 0);
     free(norm);
     CHECK(layout_open(&L, g_tmp) < 0);                /* directories are refused */
-    CHECK(layout_pane(&L)->ntabs == 1);
+    CHECK(layout_buf(&L) && strstr(layout_buf(&L)->path, "brand-new.c"));
     for (int i = 1; i < LAYOUT_MAX_WORKSPACES; i++)
         CHECK(layout_tabnew(&L) == 0);
     CHECK(layout_tabnew(&L) < 0);
@@ -622,10 +629,11 @@ static void test_commands_table(void)
         for (size_t j = i + 1; j < n; j++)
             CHECK(strcmp(t[i].name, t[j].name) != 0);
     }
-    CHECK(commands_find("wq") && commands_find("vsplit") && commands_find("tabnew"));
+    CHECK(commands_find("wq") && commands_find("vs") && commands_find("hs") && commands_find("qa"));
+    CHECK(commands_find("sp") == NULL && commands_find("vsplit") == NULL);
     CHECK(commands_find("nope") == NULL);
 
-    TrimEditor *ed = editor_in(g_tmp);
+    SoapEditor *ed = editor_in(g_tmp);
     CHECK(commands_execute(ed, "frobnicate") < 0);
     CHECK(ed->msg_error && strstr(ed->msg, "frobnicate"));
     CHECK(commands_execute(ed, "%w") < 0);            /* range not allowed */
@@ -637,7 +645,7 @@ static void test_commands_table(void)
 
 static void test_command_edit_write_quit(void)
 {
-    TrimEditor *ed = editor_in(g_tmp);
+    SoapEditor *ed = editor_in(g_tmp);
     CHECK(ed->mode == MODE_TREE);
     char line[1100];
     snprintf(line, sizeof line, "e %s", tmp_path("notes.txt"));
@@ -653,21 +661,31 @@ static void test_command_edit_write_quit(void)
     CHECK(!ed->msg_error && !editor_buf(ed)->dirty);
     CHECK_STR(read_file(tmp_path("notes.txt")), "ne\ntwo\nthree\n");
 
+    type(ed, "x");                                    /* dirty again: :e refuses */
     snprintf(line, sizeof line, "e %s", tmp_path("README.md"));
     command(ed, line);
-    command(ed, "vsplit");
-    CHECK(layout_ws(&ed->layout)->npanes == 2);
+    CHECK(ed->msg_error && strstr(ed->msg, "No write") && strstr(editor_buf(ed)->path, "notes"));
+    snprintf(line, sizeof line, "e! %s", tmp_path("README.md"));
+    command(ed, line);                                /* :e! drops the changes */
+    CHECK(!ed->msg_error && strstr(editor_buf(ed)->path, "README.md"));
+    CHECK_STR(read_file(tmp_path("notes.txt")), "ne\ntwo\nthree\n");
+    snprintf(line, sizeof line, "hs %s", tmp_path("notes.txt"));
+    command(ed, line);                                /* notes.txt in a window below */
+    CHECK(layout_ws(&ed->layout)->npanes == 2 && tile_ncols(layout_ws(&ed->layout)) == 1);
+    CHECK(strstr(editor_buf(ed)->path, "notes.txt"));
     command(ed, "tabnew");
     CHECK(ed->layout.nws == 2);
     command(ed, "q");                                 /* closes empty workspace */
     CHECK(ed->layout.nws == 1 && !ed->quit);
-    command(ed, "wq");                                /* right pane */
-    command(ed, "wq");                                /* README.md */
-    CHECK(!ed->quit);
     type(ed, "x");
-    command(ed, "q!");                                /* force-close notes.txt */
-    CHECK(ed->quit);                                  /* last tab → exit */
-    CHECK_STR(read_file(tmp_path("notes.txt")), "ne\ntwo\nthree\n");
+    command(ed, "qa");                                /* unsaved: refused */
+    CHECK(!ed->quit && ed->msg_error && strstr(ed->msg, "notes.txt"));
+    command(ed, "wq");                                /* notes.txt's window */
+    CHECK(!ed->quit && layout_ws(&ed->layout)->npanes == 1);
+    type(ed, "x");                                    /* README.md */
+    command(ed, "qa!");                               /* quit all, discarding */
+    CHECK(ed->quit);
+    CHECK_STR(read_file(tmp_path("notes.txt")), "e\ntwo\nthree\n");
     editor_free(ed);
 
     write_file(tmp_path("notes.txt"), "one\ntwo\nthree\n");
@@ -675,7 +693,7 @@ static void test_command_edit_write_quit(void)
 
 static void test_command_substitute(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    SoapEditor *ed = editor_in(tmp_path("notes.txt"));
     CHECK(ed->mode == MODE_NORMAL && editor_buf(ed));
     CHECK_STR(tree_selected(&ed->tree)->name, "notes.txt"); /* parent dir in sidebar */
     command(ed, "%s/o/0/g");
@@ -702,18 +720,18 @@ static void test_command_substitute(void)
 
 /* ---- keymap & keystroke behaviour ------------------------------------------------------------------- */
 
-static KeyAction lookup(const TrimEditor *ed, Mode m, const char *keys)
+static KeyAction lookup(const SoapEditor *ed, Mode m, const char *keys)
 {
-    int k[TRIM_KEYSEQ_MAX] = { 0 };
+    int k[SOAP_KEYSEQ_MAX] = { 0 };
     size_t n = 0;
-    for (; keys[n] && n < TRIM_KEYSEQ_MAX; n++)
+    for (; keys[n] && n < SOAP_KEYSEQ_MAX; n++)
         k[n] = (unsigned char)keys[n];
     return keymap_lookup(ed, m, k, n);
 }
 
 static void test_keymap_tables(void)
 {
-    TrimEditor *ed = editor_in(g_tmp);
+    SoapEditor *ed = editor_in(g_tmp);
     CHECK(lookup(ed, MODE_NORMAL, "gg") == act_top);
     CHECK(lookup(ed, MODE_NORMAL, "gT") == act_ws_prev);
     CHECK(lookup(ed, MODE_NORMAL, "dd") == act_delete_line);
@@ -725,7 +743,7 @@ static void test_keymap_tables(void)
     CHECK(lookup(ed, MODE_INSERT, "j") == NULL);       /* typed as text */
     int ctrl_r[] = { CTRL_KEY('r') }, stab[] = { KEY_SHIFT_TAB }, esc[] = { KEY_ESC };
     CHECK(keymap_lookup(ed, MODE_NORMAL, ctrl_r, 1) == act_redo);
-    CHECK(keymap_lookup(ed, MODE_TREE, stab, 1) == act_tab_prev);
+    CHECK(keymap_lookup(ed, MODE_TREE, stab, 1) == act_ws_prev);
     CHECK(keymap_lookup(ed, MODE_INSERT, esc, 1) == act_insert_escape);
     CHECK(keymap_lookup(ed, MODE_COMMAND, esc, 1) == act_prompt_cancel);
 
@@ -788,7 +806,7 @@ static void test_keyconf_defaults_roundtrip(void)
     char *text = keyconf_serialize(keymap_schema(), a, notes, 2);
     CHECK(text != NULL);
     CHECK(strstr(text, "[normal]") && strstr(text, "[visual]") && strstr(text, "[tree]"));
-    CHECK(strstr(text, "tab_next         = Tab            # Next file tab"));
+    CHECK(strstr(text, "workspace_next   = Tab gt         # Next workspace"));
     CHECK(strstr(text, "[commands]") && strstr(text, "#   :wq"));
     CHECK(keyconf_load(keymap_schema(), text, b, &err) == 0);     /* reads back identically */
     for (int m = 0; m < KM_COUNT; m++) {
@@ -902,10 +920,10 @@ static void test_keyconf_ctrl_punct(void)
 static void test_keys_command(void)
 {
     char conf[1100];
-    snprintf(conf, sizeof conf, "%s/.config/trim/keys.conf", getenv("HOME"));
-    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    snprintf(conf, sizeof conf, "%s/.config/soap/keys.conf", getenv("HOME"));
+    SoapEditor *ed = editor_in(tmp_path("notes.txt"));
     command(ed, "keys");                               /* creates + opens the default file */
-    CHECK(strstr(editor_buf(ed)->path, "/.config/trim/keys.conf") != NULL);
+    CHECK(strstr(editor_buf(ed)->path, "/.config/soap/keys.conf") != NULL);
     CHECK(ed->mode == MODE_NORMAL && !ed->msg_error);
     const char *disk = read_file(conf);
     CHECK(disk && strstr(disk, "[normal]") && strstr(disk, "#   :keys"));
@@ -954,7 +972,7 @@ static void test_keys_command(void)
 
 static void test_keys_normal_editing(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    SoapEditor *ed = editor_in(tmp_path("notes.txt"));
     Buffer *b = editor_buf(ed);
     type(ed, "yyp");
     CHECK_STR(text_of(b), "one\none\ntwo\nthree");
@@ -1003,7 +1021,7 @@ static void test_keys_normal_editing(void)
 
 static void test_keys_visual(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    SoapEditor *ed = editor_in(tmp_path("notes.txt"));
     Buffer *b = editor_buf(ed);
     type(ed, "lvly");                                /* single-line yank */
     CHECK(ed->mode == MODE_NORMAL);
@@ -1038,7 +1056,7 @@ static void test_keys_visual(void)
 
 static void test_keys_search(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("notes.txt"));
+    SoapEditor *ed = editor_in(tmp_path("notes.txt"));
     Buffer *b = editor_buf(ed);
     type(ed, "/t");
     CHECK(ed->mode == MODE_SEARCH);
@@ -1064,7 +1082,7 @@ static void test_keys_search(void)
 
 static void test_keys_tree_and_focus(void)
 {
-    TrimEditor *ed = editor_in(g_tmp);
+    SoapEditor *ed = editor_in(g_tmp);
     CHECK(ed->mode == MODE_TREE);
     keymap_handle(ed, KEY_ENTER);                    /* expand src/ */
     type(ed, "j");
@@ -1074,14 +1092,13 @@ static void test_keys_tree_and_focus(void)
     keymap_handle(ed, CTRL_KEY('h'));
     CHECK(ed->mode == MODE_TREE);
     type(ed, "jj");
-    keymap_handle(ed, KEY_ENTER);                    /* README.md */
-    CHECK(layout_pane(&ed->layout)->ntabs == 2);
-    keymap_handle(ed, KEY_TAB);
-    CHECK(strstr(editor_buf(ed)->path, "main.c"));
-    keymap_handle(ed, KEY_SHIFT_TAB);
-    CHECK(strstr(editor_buf(ed)->path, "README.md"));
+    keymap_handle(ed, KEY_ENTER);                    /* README.md replaces main.c */
+    CHECK(layout_ws(&ed->layout)->npanes == 1 && strstr(editor_buf(ed)->path, "README.md"));
 
-    command(ed, "vsplit");
+    char vs[600];
+    snprintf(vs, sizeof vs, "vs %s", tmp_path("src/main.c"));
+    command(ed, vs);                                 /* main.c in a window to the right */
+    CHECK(layout_ws(&ed->layout)->active == 1 && strstr(editor_buf(ed)->path, "main.c"));
     keymap_handle(ed, CTRL_KEY('h'));                /* right pane → left pane */
     CHECK(layout_ws(&ed->layout)->active == 0 && ed->mode == MODE_NORMAL);
     keymap_handle(ed, CTRL_KEY('l'));
@@ -1102,6 +1119,10 @@ static void test_keys_tree_and_focus(void)
     CHECK(ed->layout.active == 0);
     type(ed, "gt");
     CHECK(ed->layout.active == 1);
+    keymap_handle(ed, KEY_TAB);                      /* Tab / S-Tab: workspaces too */
+    CHECK(ed->layout.active == 0);
+    keymap_handle(ed, KEY_SHIFT_TAB);
+    CHECK(ed->layout.active == 1);
     for (int i = 0; i < 6 && !ed->quit; i++)
         command(ed, "q");
     CHECK(ed->quit);
@@ -1115,7 +1136,7 @@ static void test_half_page_and_scroll(void)
     for (int i = 0; i < 100; i++)
         n += (size_t)snprintf(big + n, sizeof big - n, "line\n");
     write_file(tmp_path("big.txt"), big);
-    TrimEditor *ed = editor_in(tmp_path("big.txt"));
+    SoapEditor *ed = editor_in(tmp_path("big.txt"));
     Buffer *b = editor_buf(ed);
     keymap_handle(ed, CTRL_KEY('d'));
     CHECK(b->cur.row == 10);                          /* 24 rows → 20 text rows */
@@ -1124,10 +1145,10 @@ static void test_half_page_and_scroll(void)
     CHECK(b->cur.row == 0);
     type(ed, "G");
     editor_scroll(ed);
-    CHECK(layout_tab(&ed->layout)->rowoff == 100 - 20 + 0);
+    CHECK(layout_view(&ed->layout)->rowoff == 100 - 20 + 0);
     type(ed, "gg");
     editor_scroll(ed);
-    CHECK(layout_tab(&ed->layout)->rowoff == 0);
+    CHECK(layout_view(&ed->layout)->rowoff == 0);
     command(ed, "q");
     CHECK(ed->quit);
     editor_free(ed);
@@ -1226,7 +1247,7 @@ static void test_lookup_matchers(void)
 
 #define FN(line) lookup_func_name(line, strlen(line), name, sizeof name)
     CHECK(FN("int main(int argc, char **argv)") && !strcmp(name, "main"));
-    CHECK(FN("static TrimEditor *editor_new(void) {") && !strcmp(name, "editor_new"));
+    CHECK(FN("static SoapEditor *editor_new(void) {") && !strcmp(name, "editor_new"));
     CHECK(!FN("int main(void);"));                                /* prototype */
     CHECK(!FN("    foo(1);"));                                    /* indented call */
     CHECK(!FN("x = foo(1)"));
@@ -1273,7 +1294,7 @@ static void test_lookup_find_def(void)
 
 static void test_funcs_and_tools(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("defs/sub/b.c"));
+    SoapEditor *ed = editor_in(tmp_path("defs/sub/b.c"));
     Buffer *src = editor_buf(ed);
     CHECK(src->syntax != NULL);                                   /* picked from ".c" */
     command(ed, "funcs");
@@ -1290,10 +1311,10 @@ static void test_funcs_and_tools(void)
     CHECK(ed->msg_error && strstr(ed->msg, "not a file"));
     keymap_handle(ed, KEY_ENTER);                                 /* jump */
     CHECK(editor_buf(ed) == src && src->cur.row == 1);
-    keymap_handle(ed, KEY_TAB);                                   /* back to *funcs* */
+    keymap_handle(ed, CTRL_KEY('l'));                             /* back to *funcs* */
     CHECK(editor_buf(ed) == f);
     type(ed, "q");
-    CHECK(editor_buf(ed) == src && layout_pane(&ed->layout)->ntabs == 1);
+    CHECK(editor_buf(ed) == src && layout_ws(&ed->layout)->npanes == 1);
     type(ed, "q");                                                /* q never closes files */
     CHECK(!ed->quit && editor_buf(ed) == src);
 
@@ -1320,7 +1341,7 @@ static void test_man_lookup_live(void)
     CHECK(lookup_man("no_such_function_xyz", 80, &text, &len) < 0);
 
     write_file(tmp_path("defs/m.c"), "printf(\"x\");\n");
-    TrimEditor *ed = editor_in(tmp_path("defs/m.c"));
+    SoapEditor *ed = editor_in(tmp_path("defs/m.c"));
     type(ed, "K");
     CHECK(editor_buf(ed)->kind == BUF_MAN);
     CHECK_STR(editor_buf(ed)->path, "*man:printf*");
@@ -1369,7 +1390,7 @@ static void test_parse_diagnostic(void)
     CHECK(!strcmp(d.path, "/abs/path/t.c") && d.line == 40 && d.col == 0);
     CHECK(DIAG("  x.h:3:10: note: in expansion of macro"));       /* indented note */
     CHECK(!strcmp(d.path, "x.h") && d.col == 10);
-    CHECK(!DIAG("make: *** [Makefile:37: build/test_trim] Error 1"));
+    CHECK(!DIAG("make: *** [Makefile:37: build/test_soap] Error 1"));
     CHECK(!DIAG("In file included from src/a.c:3:"));
     CHECK(!DIAG("cc1: all warnings being treated as errors"));
     CHECK(!DIAG("   12 |     return 0"));
@@ -1395,7 +1416,7 @@ static void test_runner_capture(void)
     CHECK(strstr(out, g_tmp) != NULL);                            /* ran in cwd */
     free(out);
 
-    char nope[] = "trim-no-such-program";
+    char nope[] = "soap-no-such-program";
     char *bad[] = { nope, NULL };
     CHECK(runner_capture(bad, NULL, NULL, NULL, NULL, &out, &len, &code) == 0);
     CHECK(code == 127 && strstr(out, "cannot run"));
@@ -1430,7 +1451,7 @@ static void test_run_command(void)
     write_file(tmp_path("proj/b.c"), "int a;\nint b = ;\n");
     write_file(tmp_path("proj/Makefile"),
                "all:\n\t@echo 'b.c:2:9: error: expected expression'\n\t@exit 2\n");
-    TrimEditor *ed = editor_in(tmp_path("proj/b.c"));
+    SoapEditor *ed = editor_in(tmp_path("proj/b.c"));
     Buffer *code = editor_buf(ed);
     command(ed, "run sh -c 'echo hello; echo oops >&2'");
     Workspace *w = layout_ws(&ed->layout);
@@ -1442,7 +1463,7 @@ static void test_run_command(void)
 
     command(ed, "make");                                          /* reuses the pane */
     CHECK(w->npanes == 2 && editor_buf(ed) == out);
-    CHECK(layout_pane(&ed->layout)->ntabs == 1);
+    CHECK(layout_view(&ed->layout)->buf == out);
     CHECK_STR(out->path, "*output* [exit 2]");
     CHECK(ed->msg_error && strstr(ed->msg, "exit 2"));
     CHECK(strncmp(out->lines[out->cur.row].s, "b.c:2:9:", 8) == 0); /* first diagnostic */
@@ -1534,7 +1555,7 @@ static void test_vterm_colors(void)
     CHECK(c[3].fg == 208 && c[3].bg == 17 && (c[3].attr & VT_BG));
     CHECK((c[4].attr & VT_REVERSE) && c[4].fg == 12);
     CHECK(!(c[5].attr & (VT_FG | VT_BG | VT_REVERSE)));
-    CHECK(c[6].fg == 196);                                        /* RGB -> cube */
+    CHECK(c[6].fg == (VT_RGB | 0xff0000));                        /* RGB kept exactly */
     CHECK(vt.pen.attr == 0);
     vt_puts(&vt, "\x1b[44m\x1b[2K");                              /* erase keeps the bg */
     CHECK((vterm_cell(&vt, 0, 3)->attr & VT_BG) && vterm_cell(&vt, 0, 3)->bg == 4);
@@ -1666,7 +1687,7 @@ static void test_pty_keys_resize_hangup(void)
 static void test_term_tabs(void)
 {
     setenv("SHELL", "/bin/sh", 1);
-    TrimEditor *ed = editor_in(tmp_path("defs/a.c"));
+    SoapEditor *ed = editor_in(tmp_path("defs/a.c"));
     ed->screen_rows = 24;
     ed->screen_cols = 100;
     command(ed, "term");
@@ -1718,7 +1739,7 @@ static void test_term_tabs(void)
 static void test_counts(void)
 {
     write_file(tmp_path("count.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12");
-    TrimEditor *ed = editor_in(tmp_path("count.txt"));
+    SoapEditor *ed = editor_in(tmp_path("count.txt"));
     Buffer *b = editor_buf(ed);
     type(ed, "3dd");
     CHECK(b->nlines == 9 && strcmp(b->lines[0].s, "4") == 0);
@@ -1759,7 +1780,7 @@ static void test_counts(void)
 static void test_insert_sequence(void)
 {
     write_file(tmp_path("jj.txt"), "abc");
-    TrimEditor *ed = editor_in(tmp_path("jj.txt"));
+    SoapEditor *ed = editor_in(tmp_path("jj.txt"));
     KeyConfError err;
     CHECK(keymap_apply_text(ed, "[insert]\nescape = Esc jj\n", &err) == 0);
     Buffer *b = editor_buf(ed);
@@ -1836,7 +1857,7 @@ static void test_indent_logic(void)
 static void test_reindent_actions(void)
 {
     write_file(tmp_path("ind.c"), "int f(void)\n{\nint a;\n        if (a)\nreturn 1;\nreturn 0;\n}\n");
-    TrimEditor *ed = editor_in(tmp_path("ind.c"));
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
     Buffer *b = editor_buf(ed);
     type(ed, "jjVjjj=");                                          /* rows 2..5 */
     CHECK(ed->mode == MODE_NORMAL && strstr(ed->msg, "4 lines reindented"));
@@ -1856,7 +1877,7 @@ static void test_reindent_actions(void)
     CHECK(b->undo.len == depth);
     write_file(tmp_path("ind.py"), "def f():\n  pass\n");
     char eline[1100];
-    snprintf(eline, sizeof eline, "e %s", tmp_path("ind.py"));
+    snprintf(eline, sizeof eline, "e! %s", tmp_path("ind.py"));
     command(ed, eline);
     type(ed, "==");
     CHECK(ed->msg_error && strstr(ed->msg, "brace"));
@@ -1866,11 +1887,319 @@ static void test_reindent_actions(void)
 static void test_terminal_key(void)
 {
     setenv("SHELL", "/bin/sh", 1);
-    TrimEditor *ed = editor_in(tmp_path("ind.c"));
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
     keymap_handle(ed, CTRL_KEY('t'));
     CHECK(editor_term(ed) != NULL && ed->mode == MODE_TERM);
     editor_free(ed);
     CHECK(no_children());
+}
+
+/* Text of the active tab (static storage). */
+static const char *tab_text(SoapEditor *ed)
+{
+    static char out[65536];
+    size_t o = 0;
+    const Buffer *b = editor_buf(ed);
+    for (size_t r = 0; b && r < b->nlines && o + 1 < sizeof out; r++) {
+        int n = snprintf(out + o, sizeof out - o, "%.*s\n", (int)b->lines[r].len, b->lines[r].s);
+        o += n > 0 ? (size_t)n : 0;
+    }
+    out[o < sizeof out ? o : sizeof out - 1] = '\0';
+    return out;
+}
+
+/* :wiki: index, pages, live keys, search, Enter links, one reusable tab. */
+static void test_wiki(void)
+{
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    KeyConfError err;
+    CHECK(wiki_npages >= 5 && wiki_find("keybindings") && !wiki_find("nope"));
+    for (size_t i = 0; i < wiki_npages; i++)       /* every page has a title */
+        CHECK(strncmp(wiki_pages[i].lines[0], "# ", 2) == 0);
+    CHECK(keymap_apply_text(ed, "[insert]\nescape = Esc jj\n[normal]\ndelete_line = D\n", &err) == 0);
+
+    CHECK(commands_execute(ed, "wiki") == 0);
+    Buffer *b = editor_buf(ed);
+    CHECK(b && b->kind == BUF_WIKI && b->readonly && ed->mode == MODE_NORMAL);
+    CHECK(strstr(tab_text(ed), "  keybindings ") != NULL);
+    for (b->cur.row = 0; b->cur.row < b->nlines; b->cur.row++)   /* Enter on a page name */
+        if (strncmp(b->lines[b->cur.row].s, "  keys ", 7) == 0)
+            break;
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(strcmp(editor_buf(ed)->path, "*wiki:keys*") == 0);
+    CHECK(strstr(tab_text(ed), "escape           = Esc jj") != NULL);   /* live keys */
+    CHECK(strstr(tab_text(ed), "delete_line      = D ") != NULL);
+    CHECK(strstr(tab_text(ed), "{{") == NULL);
+
+    CHECK(commands_execute(ed, "wiki commands") == 0);           /* page by name */
+    CHECK(strstr(tab_text(ed), ":tabterm") && strstr(tab_text(ed), ":wiki"));
+
+    CHECK(commands_execute(ed, "wiki Escape JJ") == 0);          /* search, any case */
+    b = editor_buf(ed);
+    CHECK(strstr(tab_text(ed), "keybindings:") != NULL);
+    for (b->cur.row = 0; b->cur.row < b->nlines; b->cur.row++)
+        if (strncmp(b->lines[b->cur.row].s, "  keybindings:", 14) == 0)
+            break;
+    size_t want = strtoul(b->lines[b->cur.row].s + 14, NULL, 10);
+    keymap_handle(ed, KEY_ENTER);                                /* opens at that line */
+    b = editor_buf(ed);
+    CHECK(strcmp(b->path, "*wiki:keybindings*") == 0 && b->cur.row + 1 == want);
+    CHECK(commands_execute(ed, "wiki zzqqxx") < 0);              /* no match */
+
+    size_t row;                                                  /* links inside pages */
+    const char *l = "see `:wiki terminal` and";
+    CHECK(wiki_link(l, strlen(l), 0, &row) == wiki_find("terminal") && row == 0);
+    CHECK(wiki_link(l, strlen(l), 1, &row) == wiki_find("terminal"));  /* lists too */
+    CHECK(wiki_link("  nosuch:3 x", 12, 1, &row) == NULL);
+    CHECK(wiki_link("  start:7  x", 11, 1, &row) == wiki_find("start") && row == 6);
+
+    size_t wiki_tabs = 0;                                        /* one reusable tab */
+    const Pane *p = layout_ws(&ed->layout)->panes;
+    for (size_t i = 0; i < layout_ws(&ed->layout)->npanes; i++)
+        wiki_tabs += p[i].view.buf && p[i].view.buf->kind == BUF_WIKI;
+    CHECK(wiki_tabs == 1);
+    CHECK(ed->wiki_nback == 4);              /* index, keys, commands, search */
+    keymap_handle(ed, 'q');                                      /* q goes back... */
+    CHECK(strcmp(editor_buf(ed)->path, "*wiki search: Escape JJ*") == 0);
+    CHECK(strncmp(editor_buf(ed)->lines[editor_buf(ed)->cur.row].s, "  keybindings:", 14) == 0);
+    keymap_handle(ed, 'q');
+    CHECK(strcmp(editor_buf(ed)->path, "*wiki:commands*") == 0);
+    keymap_handle(ed, 'q');
+    keymap_handle(ed, 'q');
+    CHECK(strcmp(editor_buf(ed)->path, "*wiki*") == 0 && ed->wiki_nback == 0);
+    keymap_handle(ed, 'q');                                      /* ...then closes */
+    CHECK(!editor_buf(ed) || editor_buf(ed)->kind != BUF_WIKI);
+    editor_free(ed);
+}
+
+/* Columns of stacked panes: placement, moves, resizing, rectangles. */
+static void test_tiling(void)
+{
+    Workspace w;
+    memset(&w, 0, sizeof w);
+    tile_init(&w);
+    CHECK(tile_ncols(&w) == 1);
+    CHECK(tile_insert(&w, SPLIT_AUTO) == 1 && tile_ncols(&w) == 2);   /* 2nd: beside */
+    CHECK(tile_insert(&w, SPLIT_AUTO) == 2 && tile_ncols(&w) == 2);   /* 3rd: below */
+    CHECK(w.panes[1].col == 1 && w.panes[2].col == 1 && w.active == 2);
+    w.panes[0].view.cur.row = 10; /* tag panes to follow them: 10, 11, 12 */
+    w.panes[1].view.cur.row = 11;
+    w.panes[2].view.cur.row = 12;
+
+    Rect r[LAYOUT_MAX_PANES];
+    tile_rects(&w, (Rect){ 1, 2, 81, 40 }, r);
+    CHECK(r[0].x == 1 && r[0].w == 40 && r[0].h == 40);                 /* left: full height */
+    CHECK(r[1].x == 42 && r[1].w == 40 && r[1].y == 2 && r[1].h == 20);
+    CHECK(r[2].y == 22 && r[2].h == 20);
+
+    CHECK(tile_move(&w, 0, -1) == 0 && w.active == 1);                  /* swap up */
+    CHECK(w.panes[1].view.cur.row == 12 && w.panes[2].view.cur.row == 11);
+    CHECK(tile_move(&w, 0, -1) < 0);                                    /* top already */
+    CHECK(tile_move(&w, -1, 0) == 0 && tile_ncols(&w) == 2);            /* into the left stack */
+    CHECK(w.active == 0 && w.panes[0].view.cur.row == 12 && w.panes[0].col == 0);
+    CHECK(w.panes[1].view.cur.row == 10 && w.panes[2].col == 1);
+    CHECK(tile_move(&w, -1, 0) == 0 && tile_ncols(&w) == 3);            /* a new left column */
+    CHECK(w.panes[0].view.cur.row == 12 && w.panes[1].col == 1 && w.panes[2].col == 2);
+    CHECK(tile_move(&w, -1, 0) < 0);                                    /* alone at the edge */
+    CHECK(tile_move(&w, 1, 0) == 0 && tile_ncols(&w) == 2);             /* its column closes */
+    CHECK(w.panes[w.active].col == 0 && w.panes[w.active].view.cur.row == 12);
+
+    size_t a = w.active;                                                /* resize */
+    int before = w.width[0];
+    CHECK(tile_resize(&w, 1, 0) == 0 && w.width[0] > before && w.width[1] < LAYOUT_WEIGHT);
+    CHECK(tile_resize(&w, 0, 1) == 0 && w.panes[a].weight > LAYOUT_WEIGHT);
+    for (int i = 0; i < 30; i++)
+        tile_resize(&w, 1, 0);
+    CHECK(tile_resize(&w, 1, 0) < 0 && w.width[1] >= (w.width[0] + w.width[1]) / 8);
+    tile_equalize(&w);
+    CHECK(w.width[0] == LAYOUT_WEIGHT && w.panes[a].weight == LAYOUT_WEIGHT);
+
+    while (w.npanes < LAYOUT_MAX_PANES)
+        CHECK(tile_insert(&w, SPLIT_RIGHT) != SIZE_MAX);
+    CHECK(tile_ncols(&w) == 3 && tile_insert(&w, SPLIT_AUTO) == SIZE_MAX);   /* 6 max */
+    tile_rects(&w, (Rect){ 1, 1, 100, 30 }, r);
+    for (size_t i = 0; i < w.npanes; i++)                               /* all on screen */
+        CHECK(r[i].w > 0 && r[i].h > 0 && r[i].x + r[i].w <= 101 && r[i].y + r[i].h <= 31);
+    while (w.npanes > 1)
+        tile_remove(&w, w.active);
+    CHECK(tile_ncols(&w) == 1 && w.active == 0 && w.panes[0].col == 0);
+}
+
+/* Alt keys: names in keys.conf, and the window bindings. */
+static void test_alt_keys(void)
+{
+    int k[KEYCONF_SEQ_MAX];
+    char name[16];
+    CHECK(keyconf_parse_key("M-h", k) == 0 && k[0] == KEY_ALT('h') && k[1] == 0);
+    CHECK(keyconf_parse_key("M-<", k) == 0 && k[0] == KEY_ALT('<'));
+    CHECK(keyconf_format_key(k, name, sizeof name) == 0 && strcmp(name, "M-<") == 0);
+    CHECK(keyconf_parse_key("M-ab", k) < 0);
+
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    char vs[600];
+    snprintf(vs, sizeof vs, "vs %s", tmp_path("ind.c"));
+    command(ed, vs);
+    CHECK(layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, KEY_ALT('h'));                     /* move the window left */
+    CHECK(layout_ws(&ed->layout)->active == 0 && tile_ncols(layout_ws(&ed->layout)) == 1);
+    CHECK(layout_ws(&ed->layout)->npanes == 2);          /* now stacked */
+    type(ed, "i");                                       /* unbound Alt = Esc + key */
+    keymap_handle(ed, KEY_ALT('x'));
+    CHECK(ed->mode == MODE_NORMAL);
+    editor_free(ed);
+}
+
+/* Markdown colours: headings, code, links (wiki and [text](url)), fences. */
+static const char *strip_ansi(const char *s);
+
+static void test_markdown_syntax(void)
+{
+    const SyntaxDef *md = syntax_for_path("/x/README.md");
+    const SyntaxDef *list = syntax_named("wiki-list");
+    unsigned char t[128];
+    CHECK(md && md == syntax_named("markdown") && list && list != md);
+    const char *h = "## Title";
+    CHECK(syntax_md_line(md, h, strlen(h), 0, t) == 0 && t[0] == TOK_HEADING && t[7] == TOK_HEADING);
+    const char *l = "see `:wiki keys` or [x](y) and `a`";
+    syntax_md_line(md, l, strlen(l), 0, t);
+    CHECK(t[0] == TOK_NORMAL && t[4] == TOK_CODE && t[5] == TOK_LINK && t[14] == TOK_LINK);
+    CHECK(t[15] == TOK_CODE && t[20] == TOK_LINK && t[25] == TOK_LINK && t[31] == TOK_CODE);
+    const char *k = "    C-h C-l    focus";                      /* key tables */
+    syntax_md_line(md, k, strlen(k), 0, t);
+    CHECK(t[4] == TOK_CODE && t[10] == TOK_CODE && t[16] == TOK_NORMAL);
+    CHECK(syntax_md_line(md, "```c", 4, 0, t) == 1 && t[0] == TOK_CODE);   /* fences */
+    CHECK(syntax_md_line(md, "# not a heading", 15, 1, t) == 1 && t[0] == TOK_CODE);
+    CHECK(syntax_md_line(md, "```", 3, 1, t) == 0);
+    const char *e = "  keys:12  escape = Esc";                  /* wiki list rows */
+    syntax_md_line(list, e, strlen(e), 0, t);
+    CHECK(t[2] == TOK_LINK && t[8] == TOK_LINK && t[12] == TOK_NORMAL);
+    syntax_md_line(md, e, strlen(e), 0, t);                    /* not in plain .md */
+    CHECK(t[2] == TOK_NORMAL);
+}
+
+/* :ws: rename shows in the bar, new, go to N, close (guarded). */
+static void test_workspaces(void)
+{
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    CHECK(commands_execute(ed, "ws rename  api server ") == 0);
+    CHECK(strcmp(layout_ws(&ed->layout)->name, "api server") == 0);
+    ABuf ab = { 0 };
+    ed->screen_rows = 30;
+    ed->screen_cols = 120;
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    CHECK(!ab.oom && strstr(strip_ansi(ab.data), "[1: api server]") != NULL);
+    free(ab.data);
+    CHECK(commands_execute(ed, "workspace new logs") == 0 && ed->layout.nws == 2);
+    CHECK(ed->layout.active == 1 && strcmp(layout_ws(&ed->layout)->name, "logs") == 0);
+    CHECK(commands_execute(ed, "ws 1") == 0 && ed->layout.active == 0);
+    CHECK(commands_execute(ed, "ws 7") < 0 && commands_execute(ed, "ws bogus") < 0);
+    CHECK(commands_execute(ed, "ws rn") == 0 && layout_ws(&ed->layout)->name[0] == '\0');
+    editor_edit_buf(ed)->dirty = 1;                            /* unsaved: refuse */
+    CHECK(commands_execute(ed, "ws close") < 0 && ed->layout.nws == 2);
+    editor_edit_buf(ed)->dirty = 0;
+    CHECK(commands_execute(ed, "ws close") == 0 && ed->layout.nws == 1);
+    CHECK(strcmp(layout_ws(&ed->layout)->name, "logs") == 0);
+    CHECK(commands_execute(ed, "ws close") < 0);               /* the only one */
+    editor_free(ed);
+}
+
+/* One view per window: :vs / :hs open terminals without a file, Ctrl+t
+ * moves to a new workspace when the workspace is full, files never replace
+ * a running terminal, and tab_next (an old name) still loads. */
+static void test_window_views(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    Workspace *w = layout_ws(&ed->layout);
+    command(ed, "vs");                                   /* no file: a terminal, right */
+    CHECK(w->npanes == 2 && tile_ncols(w) == 2 && editor_term(ed) && ed->mode == MODE_TERM);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "hs");                                   /* and one below it */
+    CHECK(w->npanes == 3 && tile_ncols(w) == 2 && editor_term(ed));
+    keymap_handle(ed, CTRL_KEY('\\'));
+    TermPane *tp = editor_term(ed);
+    char line[600];
+    snprintf(line, sizeof line, "e %s", tmp_path("notes.txt"));
+    command(ed, line);                                   /* not over the terminal */
+    CHECK(w->npanes == 4 && strstr(editor_buf(ed)->path, "notes.txt"));
+    CHECK(w->panes[2].view.term == tp || w->panes[1].view.term == tp);
+    for (int i = 0; i < 5 && w->npanes < LAYOUT_MAX_PANES; i++) {
+        command(ed, "hs");                               /* TERM after each: leave it */
+        keymap_handle(ed, CTRL_KEY('\\'));
+    }
+    CHECK(w->npanes == LAYOUT_MAX_PANES);
+    keymap_handle(ed, CTRL_KEY('t'));                    /* full: a new workspace */
+    CHECK(ed->layout.nws == 2 && ed->layout.active == 1 && editor_term(ed));
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "tabterm");                              /* always a new workspace */
+    CHECK(ed->layout.nws == 3 && editor_term(ed));
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "qa!");
+    CHECK(ed->quit);
+    editor_free(ed);
+    CHECK(no_children());
+
+    ed = editor_in(tmp_path("ind.c"));
+    KeyConfError err;
+    CHECK(keymap_apply_text(ed, "[normal]\ntab_next = C-n\n", &err) == 0);
+    int cn[] = { CTRL_KEY('n') };
+    CHECK(keymap_lookup(ed, MODE_NORMAL, cn, 1) == act_window_next);
+    editor_free(ed);
+}
+
+/* Ctrl+h/j/k/l move focus between windows, the sidebar included, and
+ * work from a terminal tab. */
+static void test_focus_dirs(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    CHECK(ed->mode == MODE_NORMAL && ed->sidebar_visible);
+    keymap_handle(ed, CTRL_KEY('h'));
+    CHECK(ed->mode == MODE_TREE);
+    keymap_handle(ed, CTRL_KEY('h'));                            /* nothing further left */
+    CHECK(ed->mode == MODE_TREE);
+    keymap_handle(ed, CTRL_KEY('l'));
+    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
+    keymap_handle(ed, CTRL_KEY('j'));                            /* no window below */
+    keymap_handle(ed, CTRL_KEY('k'));
+    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
+
+    keymap_handle(ed, CTRL_KEY('t'));                            /* terminal on the right */
+    CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('h'));                            /* out of the terminal */
+    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
+    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: types again */
+    CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
+    editor_free(ed);
+    CHECK(no_children());
+}
+
+/* An old keys.conf (no [insert]/[term]) gains them on :keys, keeping edits. */
+static void test_keys_upgrade(void)
+{
+    char path[1024];
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    CHECK(keymap_config_path(path, sizeof path) == 0);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    fputs("# old header\n# INSERT-mode keys are fixed.\n\n[normal]\ndelete_line = D\n"
+          "\n[commands]\n#   :w   Save\n", f);
+    fclose(f);
+    CHECK(commands_execute(ed, "keys") == 0);
+    CHECK(strstr(ed->msg, "Added new sections") != NULL);
+    const char *t = tab_text(ed);
+    CHECK(strstr(t, "delete_line = D") && strstr(t, "[insert]") && strstr(t, "[term]"));
+    CHECK(strstr(t, "INSERT-mode keys are fixed") == NULL && strstr(t, "[normal]") != NULL);
+    KeyConfError err;
+    CHECK(keymap_apply_text(ed, t, &err) == 0);
+    int changed = 1;
+    CHECK(keymap_upgrade_file(path, &changed) == 0 && changed == 0);   /* idempotent */
+    CHECK(commands_execute(ed, "keys reset") == 0);
+    editor_free(ed);
 }
 
 /* ---- renderer (smoke) -------------------------------------------------------------------------------- */
@@ -1898,7 +2227,7 @@ static const char *strip_ansi(const char *s)
 
 static void test_render_smoke(void)
 {
-    TrimEditor *ed = editor_in(tmp_path("src/main.c"));
+    SoapEditor *ed = editor_in(tmp_path("src/main.c"));
     ABuf ab = { 0 };
     editor_scroll(ed);
     render_frame(ed, &ab);
@@ -1942,7 +2271,7 @@ int main(void)
         perror(g_home);
         return 1;
     }
-    printf("trim tests (tmp: %s)\n", g_tmp);
+    printf("soap tests (tmp: %s)\n", g_tmp);
     RUN(test_buffer_insert_delete);
     RUN(test_buffer_lines_and_ranges);
     RUN(test_buffer_utf8);
@@ -1993,6 +2322,14 @@ int main(void)
     RUN(test_indent_logic);
     RUN(test_reindent_actions);
     RUN(test_terminal_key);
+    RUN(test_wiki);
+    RUN(test_focus_dirs);
+    RUN(test_tiling);
+    RUN(test_alt_keys);
+    RUN(test_markdown_syntax);
+    RUN(test_workspaces);
+    RUN(test_window_views);
+    RUN(test_keys_upgrade);
     RUN(test_vterm_cursor_and_erase);
     RUN(test_vterm_colors);
     RUN(test_vterm_wrap_scroll);

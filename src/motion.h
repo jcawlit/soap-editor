@@ -4,8 +4,8 @@
  * cursor rest one past the last character (INSERT mode); NORMAL and VISUAL
  * pass 0 so the cursor always sits on a character.
  */
-#ifndef TRIM_MOTION_H
-#define TRIM_MOTION_H
+#ifndef SOAP_MOTION_H
+#define SOAP_MOTION_H
 
 #include "buffer.h"
 

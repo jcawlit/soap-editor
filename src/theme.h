@@ -1,12 +1,12 @@
-/* theme.h — every colour trim draws, in one place.
+/* theme.h — every colour soap draws, in one place.
  *
  * Each token is a complete SGR escape sequence that starts with a reset
  * ("\x1b[0;...m"), so the renderer can emit tokens in any order without
  * leaking attributes. To add a theme: copy theme_warm(), change the values,
  * and return it from theme_select(). See docs/HACKING.md.
  */
-#ifndef TRIM_THEME_H
-#define TRIM_THEME_H
+#ifndef SOAP_THEME_H
+#define SOAP_THEME_H
 
 #include <stdlib.h>
 
@@ -21,7 +21,7 @@ typedef struct {
     const char *hint;          /* placeholder text in empty panes */
     const char *border;        /* │ separators */
     const char *header;        /* top workspace bar */
-    const char *header_brand;  /* "trim" label in the header */
+    const char *header_brand;  /* "soap" label in the header */
     const char *ws_active;     /* active workspace label */
     const char *tab;           /* inactive file tab */
     const char *tab_active;    /* active tab in the focused pane */
@@ -48,6 +48,9 @@ typedef struct {
     const char *syn_number;
     const char *syn_comment;
     const char *syn_preproc;
+    const char *syn_heading;   /* Markdown / wiki headings */
+    const char *syn_link;      /* links: :wiki page, [text](url) */
+    const char *syn_code;      /* `code`, fenced blocks, key columns */
 } Theme;
 
 /* 24-bit colour helpers: SGR(FG(..) ";" BG(..)) */
@@ -95,6 +98,9 @@ static inline const Theme *theme_warm(void)
         .syn_number    = SGR(FG(190, 150, 180) ";" BG(31, 29, 27)),
         .syn_comment   = SGR("3;" FG(112, 104, 96) ";" BG(31, 29, 27)),
         .syn_preproc   = SGR(FG(122, 156, 184) ";" BG(31, 29, 27)),
+        .syn_heading   = SGR("1;" FG(230, 192, 123) ";" BG(31, 29, 27)),
+        .syn_link      = SGR("4;" FG(122, 170, 200) ";" BG(31, 29, 27)),
+        .syn_code      = SGR(FG(176, 184, 124) ";" BG(31, 29, 27)),
     };
     return &t;
 }
@@ -115,7 +121,8 @@ static inline const Theme *theme_plain(void)
         .mode_command = SGR("1"), .mode_term = SGR("1"), .msg = SGR(""),
         .msg_error = SGR("1"), .syn_keyword = SGR("1"), .syn_type = SGR(""),
         .syn_string = SGR(""), .syn_number = SGR(""), .syn_comment = SGR(""),
-        .syn_preproc = SGR(""),
+        .syn_preproc = SGR(""), .syn_heading = SGR("1"), .syn_link = SGR("4"),
+        .syn_code = SGR(""),
     };
     return &t;
 }

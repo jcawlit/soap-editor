@@ -45,6 +45,10 @@ int keyconf_parse_key(const char *t, int keys[KEYCONF_SEQ_MAX])
             return 0;
         }
     }
+    if (len == 3 && t[0] == 'M' && t[1] == '-' && t[2] > ' ' && t[2] < 127) { /* Alt */
+        keys[0] = KEY_ALT(t[2]);
+        return 0;
+    }
     if (len >= 2 && (t[0] == 'C' || t[0] == 'S') && t[1] == '-') { /* modifier syntax */
         if (t[0] == 'C' && len == 3 && isalpha((unsigned char)t[2])) {
             keys[0] = CTRL_KEY(tolower((unsigned char)t[2]));
@@ -82,6 +86,8 @@ int keyconf_format_key(const int keys[KEYCONF_SEQ_MAX], char *out, size_t cap)
             return (size_t)snprintf(out, cap, "C-%c", 'a' + keys[0] - 1) < cap ? 0 : -1;
         if (keys[0] >= 28 && keys[0] <= 31)
             return (size_t)snprintf(out, cap, "C-%c", ctrl_punct[keys[0] - 28]) < cap ? 0 : -1;
+        if (KEY_IS_ALT(keys[0]))
+            return (size_t)snprintf(out, cap, "M-%c", keys[0] - KEY_ALT_BASE) < cap ? 0 : -1;
     }
     for (size_t i = 0; i < KEYCONF_SEQ_MAX && keys[i]; i++) {
         if (keys[i] <= ' ' || keys[i] >= 127)
@@ -112,8 +118,19 @@ static int fail(KeyConfError *err, int line, const char *fmt, ...)
     return -1;
 }
 
+/* Old action names still accepted in keys.conf files written before a rename. */
+static const struct {
+    const char *old, *now;
+} renamed[] = {
+    { "tab_next", "window_next" }, /* windows hold one view; Tab cycles windows */
+    { "tab_prev", "window_prev" },
+};
+
 static int find_action(const KeySchema *s, const char *name)
 {
+    for (size_t i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
+        if (strcmp(name, renamed[i].old) == 0)
+            name = renamed[i].now;
     for (size_t i = 0; i < s->nactions; i++)
         if (strcmp(s->actions[i].name, name) == 0)
             return (int)i;
@@ -153,7 +170,7 @@ static int bind_keys(Loader *L, int mode, int action, const char *value, int lin
     }
 }
 
-static char *trim(char *s)
+static char *strip_space(char *s)
 {
     while (isspace((unsigned char)*s))
         s++;
@@ -180,7 +197,7 @@ static int parse_section(Loader *L, char *p, int line)
     if (!end || end[1])
         return fail(L->err, line, "bad section header (expected [name])");
     *end = '\0';
-    p = trim(p + 1);
+    p = strip_space(p + 1);
     for (int m = 0; m < KM_COUNT; m++) {
         if (strcmp(p, mode_names[m]) == 0) {
             L->section = m;
@@ -191,13 +208,13 @@ static int parse_section(Loader *L, char *p, int line)
         L->section = SECTION_COMMANDS;
         return 0;
     }
-    return fail(L->err, line, "unknown section [%s] (use normal, visual or tree)", p);
+    return fail(L->err, line, "unknown section [%s] (use normal, insert, visual, tree or term)", p);
 }
 
 static int parse_line(Loader *L, char *raw, int line)
 {
     strip_comment(raw);
-    char *p = trim(raw);
+    char *p = strip_space(raw);
     if (!*p)
         return 0;
     if (*p == '[')
@@ -210,7 +227,7 @@ static int parse_line(Loader *L, char *raw, int line)
     if (!eq)
         return fail(L->err, line, "expected 'action = keys'");
     *eq = '\0';
-    const char *name = trim(p);
+    const char *name = strip_space(p);
     int mode = L->section, a = find_action(L->s, name);
     if (a < 0 || !(L->s->actions[a].modes & KM_BIT(mode)))
         return fail(L->err, line, "unknown action '%s' in [%s]", name, mode_names[mode]);
@@ -218,7 +235,7 @@ static int parse_line(Loader *L, char *raw, int line)
         return fail(L->err, line, "%s is already set on line %d", name, L->seen[mode][a]);
     L->seen[mode][a] = line;
     unbind_action(L->kc, mode, a);
-    return bind_keys(L, mode, a, trim(eq + 1), line);
+    return bind_keys(L, mode, a, strip_space(eq + 1), line);
 }
 
 /* ---- validation ---------------------------------------------------------------------- */

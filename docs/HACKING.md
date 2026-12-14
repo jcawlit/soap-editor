@@ -1,7 +1,7 @@
-# Hacking on trim
+# Hacking on soap
 
-trim keeps all of its runtime state in one `TrimEditor` struct (`src/trim.h`) and
-passes it to every function as `TrimEditor *ed`. Each module has one job, and
+soap keeps all of its runtime state in one `SoapEditor` struct (`src/soap.h`) and
+passes it to every function as `SoapEditor *ed`. Each module has one job, and
 dependencies run in one direction only:
 
 ```
@@ -10,7 +10,7 @@ main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─�
    │          └─► keyconf.c ◄────────────┘ (via keymap.h)  │   motion.c, search.c
    │                       ├─► lookup.c ─► runner.c        │   tree.c, syntax.c (standalone)
    │                       └─► editor_term.c ──────────────┴─► termpane.c ─► vterm.c
-   ├─► render.c, render_text.c, render_term.c ─► editor.c, syntax.c, vterm.c
+   ├─► render.c, render_text.c, render_term.c, render_status.c ─► editor.c, syntax.c, vterm.c
    └─► term.c
 ```
 
@@ -20,22 +20,27 @@ main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─�
 | `motion.c` | `h j k l w b 0 $ gg G` on a Buffer | Modes, screen |
 | `search.c` | Literal `/` search, `:s` parsing and replacing | Editor state |
 | `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list | Editing, terminal |
-| `layout.c` | Workspaces → panes → tabs, ref-counted buffers, per-tab cursors. A tab holds a `Buffer` or a `TermPane` and owns its terminal | ANSI, drawing |
-| `editor.c` | Editor lifecycle, open/save/close, messages, geometry, scrolling | Key decoding |
-| `commands.c`, `commands_tools.c` | The `:` command table. `commands_tools.c` holds `:funcs`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
+| `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns. `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
+| `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
+| `editor.c` | Editor lifecycle, messages, geometry, scrolling | Key decoding |
+| `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
+| `commands.c`, `commands_tools.c` | The `:` command table. `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
 | `keymap.c`, `keymap_conf.c` | The remappable action table, fixed prompt keys, dispatch (counts, INSERT sequences); `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
 | `actions_motion.c`, `actions_edit.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
 | `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |
 | `syntax.c` | Highlighting: one `SyntaxDef` table per language, a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
+| `wiki.c` | `:wiki` text: page index, pages (with live `{{keys}}` / `{{commands}}` tables), search, links. Pages are `docs/wiki/*.md`, compiled in by `tools/wikigen.c` | Editor state, I/O |
+| `syntax_md.c` | Markdown colours (headings, code, links) for `.md` files and the wiki. Pure | Editor state |
+| `commands_ws.c` | `:workspace` / `:ws` and its subcommands | Drawing |
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output, splits argv, parses `file:line:col:` | Editor state, terminal |
 | `vterm.c`, `vterm_csi.c` | The VT100/xterm emulator: byte parser, cell grid, scrollback ring, resize (pure, no I/O) | Processes, files, drawing |
 | `termpane.c` | A shell on a pty: `forkpty`, non-blocking reads, key encoding, `TIOCSWINSZ`, SIGHUP + reaping | Editor state |
-| `editor_term.c` | Terminal tabs in the editor: where `:term` opens, TERM-mode switching on focus, scrollback | Drawing, the pty |
+| `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), TERM-mode switching on focus, scrollback | Drawing, the pty |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
-| `render.c`, `render_text.c`, `render_term.c` | Turns state into one ANSI string per frame (read-only). `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells | Mutating state |
+| `render.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars, sidebar and windows; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
 The rules: use bounded `snprintf` (never `strcpy`, `sprintf` or `strcat`), check
@@ -43,83 +48,67 @@ every allocation and syscall, and keep functions short. Every build uses
 `-Wall -Wextra -Werror -Wpedantic`, and `make test` must pass cleanly under
 ASan and UBSan.
 
-## How to add a `:` command
+## How to add a command, a keybinding, or a wiki page
 
-Say you want `:upper`, which upper-cases the current line.
+The step-by-step guides are wiki pages, so they can be read offline inside
+soap and are kept in one place:
 
-1. In `src/commands.c`, write the handler:
+| Task | In soap | File |
+|---|---|---|
+| Add a `:` command | `:wiki commands` | [docs/wiki/commands.md](wiki/commands.md) |
+| Add or change a keybinding | `:wiki keybindings` | [docs/wiki/keybindings.md](wiki/keybindings.md) |
+| Add a wiki page | `:wiki wiki` | [docs/wiki/wiki.md](wiki/wiki.md) |
+| Build, test, house rules | `:wiki hacking` | [docs/wiki/hacking.md](wiki/hacking.md) |
 
-   ```c
-   static int cmd_upper(TrimEditor *ed, const CmdArgs *a)
-   {
-       (void)a;
-       Buffer *b = editor_buf(ed);
-       if (!b || buffer_snapshot(b) < 0)   /* snapshot first = undoable */
-           return -1;
-       Line *l = &b->lines[b->cur.row];
-       for (size_t i = 0; i < l->len; i++)
-           l->s[i] = (char)toupper((unsigned char)l->s[i]);
-       b->dirty = 1;
-       editor_msg(ed, "Upper-cased line %zu", b->cur.row + 1);
-       return 0;
-   }
-   ```
+Every new feature gets a line in the right wiki page. A test asserts that
+every action row has a unique name, a function, modes and help text, and that
+the defaults pass the same validation as user files (duplicates, keys that
+block a longer sequence, lockout). Only the `:`/`/` prompt keys are not
+remappable; they live in the fixed `prompt_keys` table in `keymap.c`.
 
-2. Add one row to the `commands[]` table:
+## How windows tile
 
-   ```c
-   { "upper", cmd_upper, "Upper-case the current line", 0 },
-   ```
+A workspace holds up to `LAYOUT_MAX_PANES` (6) panes in up to
+`LAYOUT_MAX_COLS` (3) columns. Each `Pane` has a `col`, and `panes[]` is
+kept in column order, top to bottom, so a pane's index is also its reading
+order. Sizes are weights: `Workspace.width[col]` per column and
+`Pane.weight` within a column, so they scale when the terminal is resized.
 
-`CmdArgs` already gives you `args` (the text after the name), `bang` (set for
-`:upper!`) and `whole_file` (set for `:%upper`, but only if the row's last
-field is `1`).
+`layout_tile.c` is pure and does all the arranging: `tile_insert()` (where
+a new pane goes; `SPLIT_AUTO` = beside while there is one column, else
+below), `tile_move()` (Alt+h/j/k/l), `tile_resize()` (`< > + -`, one step
+= 1/20, nothing below 1/8), `tile_remove()` and `tile_rects()`.
+`editor_geometry()` turns the rectangles into `Geometry.pane_x/y/w/h`; the
+renderer draws row by row, and on each row every column shows the pane
+whose rectangle covers it, so a stacked pane's title bar is the divider.
+`focus_dir()` (Ctrl+h/j/k/l) only looks at rectangles, so it needs no
+knowledge of columns.
 
-## How to add a keybinding
+Alt keys: `term.c` reports ESC+key as `KEY_ALT(key)` only when both bytes
+arrive together (a person typing Esc then a key leaves a gap). An Alt key
+with no binding in the current mode is replayed as Esc + key.
 
-Say you want `J` to join the next line onto the current one.
+## How the wiki is built
 
-1. Declare `void act_join(TrimEditor *ed);` in `src/actions.h`, then implement
-   it in `src/actions_edit.c`:
-
-   ```c
-   void act_join(TrimEditor *ed)
-   {
-       Buffer *b = editor_buf(ed);
-       if (!b || b->cur.row + 1 >= b->nlines || buffer_snapshot(b) < 0)
-           return;
-       b->cur.col = buffer_line(b, b->cur.row)->len;
-       buffer_delete_char(b, 1);          /* deleting at EOL joins */
-   }
-   ```
-
-2. Add one row to the `actions[]` table in `src/keymap.c`:
-
-   ```c
-   /* name     function   modes  keys  help */
-   { "join",   act_join,  N,     "J",  "Join lines" },
-   ```
-
-`modes` is any combination of `N` (NORMAL), `V` (VISUAL) and `T` (sidebar).
-`keys` uses the same names as `keys.conf` (`"gg"`, `"C-r"`, `"S-Tab"`,
-`"h Left"` for two keys). Dispatch waits while the keys typed so far are a
-prefix of some binding, so sequences like `"gx"` work automatically.
-
-That's all. The action shows up in newly generated `keys.conf` files (`:keys`,
-`:keys reset`). Existing user files pick it up too, because actions missing
-from the file keep their default keys. A test asserts that every row has a
-unique name, a function, modes and help text, and that the defaults pass the
-same validation as user files (duplicates, keys that block a longer sequence,
-lockout).
-
-INSERT-mode and `:`/`/` prompt keys are not remappable. They live in the
-fixed `insert_keys` and `prompt_keys` tables in the same file.
+`docs/wiki/NAME.md` files are the pages. During `make`, `tools/wikigen.c`
+(built first, as `build/wikigen`) turns them into NULL-terminated arrays of
+line strings in `build/wiki_pages.c`, which is linked like any other source,
+so the binary needs no files at run time. `src/wiki.c` is pure: it builds the
+index, a page (expanding `{{keys}}` from the live `ed->keys` and
+`{{commands}}` from the command table) and search results.
+`wiki_show()` in `commands_tools.c` puts the text in the workspace's
+`BUF_WIKI` window, coloured by `syntax_md.c`, and `Enter` (`act_follow`) uses
+`wiki_link()` to open the page or `page:line` under the cursor. Each jump
+pushes the previous page onto `ed->wiki_back`; `q` (`act_close_tool`)
+pops it, and closes the window when the history is empty.
 
 ## How keys.conf is wired
 
 - `keyconf.c` is pure. `keyconf_load(schema, text, &out, &err)` binds the
   defaults from the action table, applies `text` on top, then validates.
-  `keyconf_serialize()` writes the file back out. Both can be unit-tested with
+  `keyconf_serialize()` writes the file back out, and `keyconf_upgrade()`
+  adds sections that are new since an older file was written (`:keys` runs
+  it, so e.g. `[insert]` appears without a reset). All are unit-tested with
   plain strings.
 - `keymap.c` owns the schema (the action table plus the lockout `required[]`
   rules), the live `ed->keys`, and the file I/O. `keymap_apply_text()` loads into a
@@ -145,13 +134,14 @@ fixed `insert_keys` and `prompt_keys` tables in the same file.
 To add a language, add a keyword list and a `SyntaxDef` row in `syntax.c`
 (`match` holds file names or `.ext` suffixes), then a `test_syntax_*` case.
 
-## Read-only tool tabs
+## Read-only tool windows
 
 `editor_scratch(ed, kind, name, text, len, link)` shows text in a read-only
-buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`), reusing a tab with the
-same name. `link` stores context for `Enter`: the source file for `:funcs`, the
+buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`, `BUF_WIKI`) in a window of its
+own: the workspace's window of that kind if there is one, else the active window if it is
+empty, else a new split. `link` stores context for `Enter`: the source file for `:funcs`, the
 working directory for `*output*`. Editing actions get their buffer from
-`editor_edit_buf()`, which returns NULL and shows "read-only" for these tabs.
+`editor_edit_buf()`, which returns NULL and shows "read-only" for these.
 `:w` refuses any buffer that isn't `BUF_FILE`.
 
 ## How :make and :run work
@@ -186,30 +176,36 @@ and call `run_tool()`.
   restores the dirty flag and drops the undo snapshot they caused. If it
   breaks (`jk`), the typed keys stay and the last key is dispatched alone.
 
-## How terminal tabs work
+## How terminal windows work
 
 ```
-keys ─► keymap_handle ─► MODE_TERM? ─ [term] binding? ─► action (term_leave)
+keys ─► keymap_handle ─► MODE_TERM? ─ [term] binding? ─► action (term_leave, focus_*)
                                      └ otherwise ──────► termpane_send_key ─► pty
 pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► grid ─► render_term.c
 ```
 
 - **Event loop.** `main.c` blocks in `poll()` on stdin, the SIGWINCH
   self-pipe (`term_resize_fd()`) and every live terminal's pty master, with
-  no timeout, so idle trim uses no CPU. `term_key_pending()` covers a byte
+  no timeout, so idle soap uses no CPU. `term_key_pending()` covers a byte
   that `term.c` pushed back after a lone `Esc`.
-- **Ownership.** `layout.c` owns each `TermPane`. `layout_close_tab()` and
+- **Ownership.** `layout.c` owns each `TermPane`. `layout_close_view()` and
   `layout_free()` call `termpane_free()`, which sends SIGHUP to the session,
   closes the master and reaps the child, escalating to SIGKILL after ~1 s.
 - **Modes.** `editor_term_sync()` runs after every key and every pty event.
-  When focus lands on a different tab (or comes back from the sidebar) and
-  that tab is a live terminal, it enters TERM. If the terminal's program
+  When focus lands on a different window (or comes back from the sidebar)
+  and it shows a live terminal, it enters TERM. If the terminal's program
   exits, it drops back to NORMAL.
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
   (`termpane_resize()` → `vterm_resize()` + `TIOCSWINSZ`, and the kernel
   signals the program).
 - **Keys.** The `[term]` section holds single keys only (enforced in
-  `keyconf.c`), and `term_leave` is a lockout requirement. The status bar
+  `keyconf.c`), and `term_leave` is a lockout requirement. `focus_left` /
+  `_down` / `_up` / `_right` (Ctrl+h/j/k/l) are bound in `[term]` too, so
+  focus can always leave a terminal.
+- **Window focus.** `focus_dir()` in `actions_ui.c` treats the sidebar and
+  every pane as a screen rectangle (from `editor_geometry()`) and picks the
+  nearest one wholly on that side that overlaps on the other axis, so it
+  keeps working if panes ever stack vertically. The status bar
   reads the live binding with `keymap_key_for()`, so a remap shows up there
   automatically.
 - **Extending the emulator.** Add a case to `vt_csi()` in `vterm_csi.c`
@@ -225,7 +221,7 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
 2. Return it from `theme_select()`, for example based on an environment variable:
 
    ```c
-   const char *t = getenv("TRIM_THEME");
+   const char *t = getenv("SOAP_THEME");
    if (t && strcmp(t, "dusk") == 0)
        return theme_dusk();
    ```

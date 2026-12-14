@@ -1,51 +1,58 @@
-/* editor.h — TrimEditor lifecycle and the shared operations that commands,
+/* editor.h — SoapEditor lifecycle and the shared operations that commands,
  * key actions and the renderer all build on (open, save, close, messages,
  * screen geometry, scrolling, the register and visual selection).
  */
-#ifndef TRIM_EDITOR_H
-#define TRIM_EDITOR_H
+#ifndef SOAP_EDITOR_H
+#define SOAP_EDITOR_H
 
-#include "trim.h"
+#include "soap.h"
 
 #if defined(__GNUC__)
-#define TRIM_PRINTF(a, b) __attribute__((format(printf, a, b)))
+#define SOAP_PRINTF(a, b) __attribute__((format(printf, a, b)))
 #else
-#define TRIM_PRINTF(a, b)
+#define SOAP_PRINTF(a, b)
 #endif
 
-/* Screen regions, in 1-based terminal coordinates. */
+/* Screen regions, in 1-based terminal coordinates. A pane's rectangle
+ * includes its tab bar (its first row); its text starts one row lower. */
 typedef struct {
     int body_top;    /* first row below the workspace bar */
-    int body_rows;   /* rows for the sidebar and panes (tab bar included) */
-    int text_rows;   /* rows of text per pane (body_rows - tab bar) */
+    int body_rows;   /* rows for the sidebar and panes */
+    int text_rows;   /* text rows of the active pane (its height - tab bar) */
     int sidebar_w;   /* 0 when the sidebar is hidden */
     int npanes;
     int pane_x[LAYOUT_MAX_PANES];
+    int pane_y[LAYOUT_MAX_PANES];
     int pane_w[LAYOUT_MAX_PANES];
+    int pane_h[LAYOUT_MAX_PANES];
 } Geometry;
 
-TrimEditor *editor_new(void);
-int editor_start(TrimEditor *ed, const char *arg);  /* file or directory */
-void editor_free(TrimEditor *ed);
+SoapEditor *editor_new(void);
+int editor_start(SoapEditor *ed, const char *arg);  /* file or directory */
+void editor_free(SoapEditor *ed);
 
-Buffer *editor_buf(const TrimEditor *ed);           /* NULL in an empty pane */
-Buffer *editor_edit_buf(TrimEditor *ed);            /* NULL (+ message) if read-only */
-Buffer *editor_scratch(TrimEditor *ed, BufKind kind, const char *name, const char *text,
+Buffer *editor_buf(const SoapEditor *ed);           /* NULL in an empty pane */
+Buffer *editor_edit_buf(SoapEditor *ed);            /* NULL (+ message) if read-only */
+Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const char *text,
                        size_t len, const char *link);
-void editor_set_mode(TrimEditor *ed, Mode m);
-void editor_msg(TrimEditor *ed, const char *fmt, ...) TRIM_PRINTF(2, 3);
-void editor_error(TrimEditor *ed, const char *fmt, ...) TRIM_PRINTF(2, 3);
+void editor_set_mode(SoapEditor *ed, Mode m);
+void editor_msg(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
+void editor_error(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
 
-int editor_open(TrimEditor *ed, const char *path);
-int editor_save(TrimEditor *ed);
-int editor_close_tab(TrimEditor *ed, int force);
+/* Show a file in the active window. Refuses to drop unsaved changes shown
+ * nowhere else (unless `force`); a running terminal is never replaced: the
+ * file goes to another window instead. */
+int editor_open(SoapEditor *ed, const char *path, int force);
+int editor_save(SoapEditor *ed);
+int editor_close_view(SoapEditor *ed, int force);   /* :q: the window's view, then it */
+int editor_quit_all(SoapEditor *ed, int force);     /* :qa, :qa! */
 
-void editor_set_register(TrimEditor *ed, char *text, size_t len, int linewise);
-int editor_visual_bounds(const TrimEditor *ed, Pos *start, Pos *end);
+void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise);
+int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end);
 
-void editor_geometry(const TrimEditor *ed, Geometry *g);
+void editor_geometry(const SoapEditor *ed, Geometry *g);
 int editor_gutter_width(const Buffer *b);
-void editor_scroll(TrimEditor *ed);
-const char *editor_display_path(const TrimEditor *ed, const char *path);
+void editor_scroll(SoapEditor *ed);
+const char *editor_display_path(const SoapEditor *ed, const char *path);
 
 #endif

@@ -5,11 +5,11 @@
  * does the file I/O.
  *
  *   [normal]
- *   tab_next = Tab        # Next file tab
+ *   workspace_next = Tab gt   # Next workspace
  *   left     = h Left     # several keys per action; empty value = unbound
  */
-#ifndef TRIM_KEYCONF_H
-#define TRIM_KEYCONF_H
+#ifndef SOAP_KEYCONF_H
+#define SOAP_KEYCONF_H
 
 #include <stddef.h>
 
@@ -21,8 +21,8 @@
 enum { KM_NORMAL, KM_INSERT, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };
 #define KM_BIT(m) (1u << (m))
 
-struct TrimEditor;
-typedef void (*KeyAction)(struct TrimEditor *ed);
+struct SoapEditor;
+typedef void (*KeyAction)(struct SoapEditor *ed);
 
 /* One row of keymap.c's action table. */
 typedef struct {
@@ -82,5 +82,11 @@ int keyconf_load(const KeySchema *s, const char *text, KeyConf *out, KeyConfErro
  * Returns a malloc'd NUL-terminated string the caller frees, or NULL. */
 char *keyconf_serialize(const KeySchema *s, const KeyConf *kc,
                         const KeyConfNote *notes, size_t nnotes);
+
+/* Bring an older keys.conf up to date without touching the user's lines:
+ * refresh the generated comment header and append any missing mode section
+ * (e.g. [insert]) with its default keys. Returns malloc'd text (caller frees)
+ * or NULL; *changed says whether it differs from `old`. */
+char *keyconf_upgrade(const KeySchema *s, const KeyConf *defaults, const char *old, int *changed);
 
 #endif

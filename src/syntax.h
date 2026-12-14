@@ -6,8 +6,8 @@
  * with one byte of state per line (Line.in_comment), recomputed lazily from
  * the first edited row by syntax_update().
  */
-#ifndef TRIM_SYNTAX_H
-#define TRIM_SYNTAX_H
+#ifndef SOAP_SYNTAX_H
+#define SOAP_SYNTAX_H
 
 #include "buffer.h"
 
@@ -19,6 +19,9 @@ typedef enum {
     TOK_NUMBER,
     TOK_COMMENT,
     TOK_PREPROC,
+    TOK_HEADING,  /* Markdown */
+    TOK_LINK,
+    TOK_CODE,
     TOK_COUNT
 } TokType;
 
@@ -31,9 +34,17 @@ typedef struct SyntaxDef {
     const char *block_open;       /* "/" "*" pair, or NULL */
     const char *block_close;
     int c_preproc;                /* lines starting with '#' are preprocessor */
+    int markdown;                 /* SYN_MD_*: use the Markdown rules instead */
 } SyntaxDef;
 
+enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2 };
+
 const SyntaxDef *syntax_for_path(const char *path);
+const SyntaxDef *syntax_named(const char *name);   /* "markdown", "wiki-list", ... */
+
+/* syntax_md.c: one Markdown line; `in_fence` is the ``` state, like in_comment. */
+int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int in_fence,
+                   unsigned char *out);
 
 /* Classify s[0..len) into out[0..len) (out may be NULL to only track state).
  * `in_comment` is the state at line start; returns the state at line end. */

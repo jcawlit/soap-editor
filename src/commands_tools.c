@@ -1,4 +1,4 @@
-/* commands_tools.c — ':' commands that run tools: :funcs, :make, :run.
+/* commands_tools.c — ':' commands that open tools: :funcs, :wiki, :make, :run.
  *
  * :make and :run block while the program runs (Ctrl+C cancels it). The
  * output appears in a read-only "*output*" tab in the right-hand pane.
@@ -14,15 +14,17 @@
 #include "editor_term.h"
 #include "lookup.h"
 #include "runner.h"
+#include "syntax.h"
+#include "wiki.h"
 
-int cmd_funcs(TrimEditor *ed, const CmdArgs *a)
+int cmd_funcs(SoapEditor *ed, const CmdArgs *a)
 {
     (void)a;
     Buffer *b = editor_buf(ed);
     size_t len, count;
     char name[300];
     if (!b || b->kind != BUF_FILE) {
-        editor_error(ed, ":funcs needs a C file in the active tab");
+        editor_error(ed, ":funcs needs a C file in the active window");
         return -1;
     }
     char *text = lookup_funcs_text(b, &len, &count); /* owned here */
@@ -42,29 +44,94 @@ int cmd_funcs(TrimEditor *ed, const CmdArgs *a)
     return 0;
 }
 
-static int poll_cancel(void *ctx)
+/* Remember the page on screen so q can come back to it. */
+static void push_back(SoapEditor *ed)
 {
-    TrimEditor *ed = ctx;
-    return ed->cancelled && ed->cancelled(ed);
+    const Buffer *b = editor_buf(ed);
+    if (!b || b->kind != BUF_WIKI)
+        return;
+    if (ed->wiki_nback == SOAP_WIKI_BACK) { /* full: forget the oldest */
+        memmove(&ed->wiki_back[0], &ed->wiki_back[1],
+                (SOAP_WIKI_BACK - 1) * sizeof ed->wiki_back[0]);
+        ed->wiki_nback--;
+    }
+    snprintf(ed->wiki_back[ed->wiki_nback].topic, SOAP_WIKI_TOPIC, "%s", ed->wiki_topic);
+    ed->wiki_back[ed->wiki_nback++].row = b->cur.row;
 }
 
-/* Focus the pane that should hold *output*: the one already showing it in
- * this workspace, else the right pane (created if there is only one). */
-static int focus_output_pane(TrimEditor *ed)
+/* Show the wiki index (topic ""), a page by name, or search results in the
+ * one read-only wiki tab, with the cursor on `row`. With `push`, the page
+ * on screen is remembered for q (back). */
+int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push)
 {
-    Workspace *w = layout_ws(&ed->layout);
-    for (size_t p = 0; p < w->npanes; p++)
-        for (size_t t = 0; t < w->panes[p].ntabs; t++) {
-            const Buffer *b = w->panes[p].tabs[t].buf;
-            if (b && b->kind == BUF_OUTPUT) {
-                layout_focus_pane(&ed->layout, p);
-                return 0;
-            }
-        }
-    if (w->npanes == 1)
-        return layout_split_empty(&ed->layout);
-    layout_focus_pane(&ed->layout, 1);
+    char name[300];
+    size_t len, hits = 1;
+    const WikiPage *p = *topic ? wiki_find(topic) : NULL;
+    char *text; /* owned here */
+    if (!*topic) {
+        text = wiki_index_text(&len);
+        snprintf(name, sizeof name, "*wiki*");
+    } else if (p) {
+        text = wiki_page_text(ed, p, &len);
+        snprintf(name, sizeof name, "*wiki:%s*", p->name);
+    } else {
+        text = wiki_search_text(ed, topic, &len, &hits);
+        snprintf(name, sizeof name, "*wiki search: %.200s*", topic);
+    }
+    if (!text) {
+        editor_error(ed, "Out of memory");
+        return -1;
+    }
+    if (!hits) {
+        free(text);
+        editor_error(ed, "Nothing in the wiki matches \"%s\"  ·  :wiki lists the pages", topic);
+        return -1;
+    }
+    if (push)
+        push_back(ed);
+    Buffer *b = editor_scratch(ed, BUF_WIKI, name, text, len, NULL);
+    free(text);
+    if (!b)
+        return -1;
+    snprintf(ed->wiki_topic, sizeof ed->wiki_topic, "%s", topic);
+    b->syntax = syntax_named(p ? "markdown" : "wiki-list");
+    b->hl_valid = 0;
+    b->cur = (Pos){ row < b->nlines ? row : 0, 0 };
+    editor_set_mode(ed, MODE_NORMAL);
+    editor_msg(ed, "Enter follows a link  ·  q goes %s", ed->wiki_nback ? "back" : "back / closes");
     return 0;
+}
+
+/* q in the wiki: the previous page, or 0 if there is none (close it). */
+int wiki_go_back(SoapEditor *ed)
+{
+    if (ed->wiki_nback == 0)
+        return 0;
+    ed->wiki_nback--;
+    char topic[SOAP_WIKI_TOPIC];
+    snprintf(topic, sizeof topic, "%s", ed->wiki_back[ed->wiki_nback].topic);
+    return wiki_show(ed, topic, ed->wiki_back[ed->wiki_nback].row, 0) == 0;
+}
+
+/* :wiki [page | words] */
+int cmd_wiki(SoapEditor *ed, const CmdArgs *a)
+{
+    char topic[256];
+    size_t n = strlen(a->args);
+    while (n && a->args[n - 1] == ' ')
+        n--;
+    snprintf(topic, sizeof topic, "%.*s", (int)n, a->args);
+    const Buffer *cur = editor_buf(ed);
+    int from_wiki = cur && cur->kind == BUF_WIKI;
+    if (!from_wiki)
+        ed->wiki_nback = 0; /* a fresh visit starts a fresh history */
+    return wiki_show(ed, topic, 0, from_wiki);
+}
+
+static int poll_cancel(void *ctx)
+{
+    SoapEditor *ed = ctx;
+    return ed->cancelled && ed->cancelled(ed);
 }
 
 /* Header line, captured output, footer: one malloc'd string (caller frees). */
@@ -106,7 +173,7 @@ static void cursor_to_first_diagnostic(Buffer *b)
     }
 }
 
-static int show_output(TrimEditor *ed, char *const argv[], const char *out, size_t len,
+static int show_output(SoapEditor *ed, char *const argv[], const char *out, size_t len,
                        int code)
 {
     size_t total;
@@ -115,14 +182,13 @@ static int show_output(TrimEditor *ed, char *const argv[], const char *out, size
         snprintf(name, sizeof name, "*output* [ok]");
     else
         snprintf(name, sizeof name, "*output* [exit %d]", code);
-    Buffer *b = NULL;
-    if (text && focus_output_pane(ed) == 0)
-        b = editor_scratch(ed, BUF_OUTPUT, name, text, total, ed->tree.root.path);
+    Buffer *b = text ? editor_scratch(ed, BUF_OUTPUT, name, text, total, ed->tree.root.path)
+                     : NULL; /* the output window: reused, or a new one */
+    if (!text)
+        editor_error(ed, "Out of memory");
     free(text);
-    if (!b) {
-        editor_error(ed, "Cannot show output");
+    if (!b)
         return -1;
-    }
     cursor_to_first_diagnostic(b);
     layout_sync(&ed->layout);
     editor_set_mode(ed, MODE_NORMAL);
@@ -130,7 +196,7 @@ static int show_output(TrimEditor *ed, char *const argv[], const char *out, size
 }
 
 /* Run argv in the workspace root and show its output. */
-static int run_tool(TrimEditor *ed, char *const argv[])
+static int run_tool(SoapEditor *ed, char *const argv[])
 {
     char *out;
     size_t len;
@@ -153,16 +219,16 @@ static int run_tool(TrimEditor *ed, char *const argv[])
 }
 
 /* ":make args" == ":run make args" */
-int cmd_make(TrimEditor *ed, const CmdArgs *a)
+int cmd_make(SoapEditor *ed, const CmdArgs *a)
 {
-    char line[TRIM_PROMPT_MAX + 8];
+    char line[SOAP_PROMPT_MAX + 8];
     snprintf(line, sizeof line, "make %s", a->args);
     CmdArgs run = *a;
     run.args = line;
     return cmd_run(ed, &run);
 }
 
-int cmd_run(TrimEditor *ed, const CmdArgs *a)
+int cmd_run(SoapEditor *ed, const CmdArgs *a)
 {
     char **argv;
     size_t argc;
@@ -180,14 +246,14 @@ int cmd_run(TrimEditor *ed, const CmdArgs *a)
     return rc;
 }
 
-int cmd_term(TrimEditor *ed, const CmdArgs *a)
+int cmd_term(SoapEditor *ed, const CmdArgs *a)
 {
     (void)a;
-    return editor_term_open(ed, 0);
+    return editor_term_open(ed, TERM_AUTO);
 }
 
-int cmd_tabterm(TrimEditor *ed, const CmdArgs *a)
+int cmd_tabterm(SoapEditor *ed, const CmdArgs *a)
 {
     (void)a;
-    return editor_term_open(ed, 1);
+    return editor_term_open(ed, TERM_WORKSPACE);
 }

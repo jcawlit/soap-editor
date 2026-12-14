@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -152,14 +153,25 @@ static int read_byte(unsigned char *c)
     return read(STDIN_FILENO, c, 1) == 1;
 }
 
-/* Decode "ESC [ ..." and "ESC O ..." sequences; a lone ESC is KEY_ESC. */
+/* Is a byte already waiting? Alt+c arrives as ESC c in one burst, while a
+ * person typing Esc then c leaves a gap; this tells them apart. */
+static int byte_ready(void)
+{
+    struct pollfd p = { STDIN_FILENO, POLLIN, 0 };
+    return poll(&p, 1, 0) == 1 && (p.revents & POLLIN);
+}
+
+/* Decode "ESC [ ...", "ESC O ..." and Alt+c; a lone ESC is KEY_ESC. */
 static int read_escape(void)
 {
     unsigned char a, b, c;
+    int burst = byte_ready();
     if (!read_byte(&a))
         return KEY_ESC;
+    if (burst && a > ' ' && a < 127 && a != '[' && a != 'O')
+        return KEY_ALT(a);
     if (a != '[' && a != 'O') {
-        g_unread = a; /* Esc then a key typed quickly (or Alt+key) */
+        g_unread = a; /* Esc, then a key typed separately */
         return KEY_ESC;
     }
     if (!read_byte(&b))

@@ -24,12 +24,12 @@ static void child(char *const argv[], const char *cwd)
     if (!argv)
         argv = def;
     if (cwd && chdir(cwd) < 0)
-        dprintf(STDERR_FILENO, "trim: cannot cd to %s: %s\r\n", cwd, strerror(errno));
+        dprintf(STDERR_FILENO, "soap: cannot cd to %s: %s\r\n", cwd, strerror(errno));
     setenv("TERM", "xterm-256color", 1);
     unsetenv("COLUMNS");
     unsetenv("LINES");
     execvp(argv[0], argv);
-    dprintf(STDERR_FILENO, "trim: cannot run %s: %s\r\n", argv[0], strerror(errno));
+    dprintf(STDERR_FILENO, "soap: cannot run %s: %s\r\n", argv[0], strerror(errno));
     _exit(127);
 }
 
@@ -148,6 +148,11 @@ int termpane_send_key(TermPane *tp, int key)
             const char *s = tp->vt.app_cursor && special[i].app ? special[i].app : special[i].seq;
             return write_all(tp->fd, s, strlen(s));
         }
+    }
+    if (KEY_IS_ALT(key)) { /* Alt+c is ESC c to programs */
+        char alt[2] = { 27, (char)(key - KEY_ALT_BASE) };
+        tp->back = 0;
+        return write_all(tp->fd, alt, 2);
     }
     if (key < 0 || key > 255)
         return -1;

@@ -1,4 +1,4 @@
-# trim — a lean modal terminal editor. Zero dependencies: just a C11 compiler and make.
+# soap — a lean modal terminal editor. Zero dependencies: just a C11 compiler and make.
 
 CC      ?= cc
 PREFIX  ?= /usr/local
@@ -10,41 +10,53 @@ LDLIBS  := -lutil   # forkpty() for :term (part of glibc / musl, not a dependenc
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 
 SRC     := $(wildcard src/*.c)
-LIB_SRC := $(filter-out src/main.c,$(SRC))
-OBJ     := $(SRC:src/%.c=build/%.o)
+WIKI    := $(sort $(wildcard docs/wiki/*.md))
+GEN     := build/wiki_pages.c   # the :wiki pages, generated from $(WIKI)
+LIB_SRC := $(filter-out src/main.c,$(SRC)) $(GEN)
+OBJ     := $(SRC:src/%.c=build/%.o) build/wiki_pages.o
 
 .PHONY: all debug test install uninstall clean
 
-all: trim
+all: soap
 
-trim: $(OBJ)
+soap: $(OBJ)
 	$(CC) $(CSTD) $(WARN) $(CFLAGS) -o $@ $(OBJ) $(LDLIBS)
 
 build/%.o: src/%.c | build
 	$(CC) $(CSTD) $(WARN) $(CFLAGS) -MMD -MP -c $< -o $@
 
+build/wiki_pages.o: $(GEN) src/wiki.h
+	$(CC) $(CSTD) $(WARN) $(CFLAGS) -Isrc -c $(GEN) -o $@
+
 build:
 	mkdir -p build
 
+# docs/wiki/*.md -> C string tables, so the wiki works offline from the binary.
+build/wikigen: tools/wikigen.c | build
+	$(CC) $(CSTD) $(WARN) -O1 -o $@ $<
+
+$(GEN): build/wikigen $(WIKI)
+	./build/wikigen $(WIKI) > $@.tmp && mv $@.tmp $@
+
 # Unoptimised binary with ASan + UBSan, for poking at crashes by hand.
-debug: $(SRC) | build
-	$(CC) $(CSTD) $(WARN) -O0 -g $(SAN) -o trim-debug $(SRC) $(LDLIBS)
+debug: $(SRC) $(GEN) | build
+	$(CC) $(CSTD) $(WARN) -O0 -g $(SAN) -Isrc -o soap-debug $(SRC) $(GEN) $(LDLIBS)
 
 # Unit tests always run under ASan + UBSan (leak checking included).
-test: build/test_trim
-	ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1 ./build/test_trim
+test: build/test_soap
+	ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1 ./build/test_soap
 
-build/test_trim: tests/test_main.c $(LIB_SRC) $(wildcard src/*.h) | build
+build/test_soap: tests/test_main.c $(LIB_SRC) $(wildcard src/*.h) | build
 	$(CC) $(CSTD) $(WARN) -O1 -g $(SAN) -Isrc -o $@ tests/test_main.c $(LIB_SRC) $(LDLIBS)
 
-install: trim
+install: soap
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 trim $(DESTDIR)$(PREFIX)/bin/trim
+	install -m 755 soap $(DESTDIR)$(PREFIX)/bin/soap
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/trim
+	rm -f $(DESTDIR)$(PREFIX)/bin/soap
 
 clean:
-	rm -rf build trim trim-debug
+	rm -rf build soap soap-debug
 
 -include $(OBJ:.o=.d)

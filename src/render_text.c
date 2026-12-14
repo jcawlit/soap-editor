@@ -32,6 +32,9 @@ static const char *token_color(const Theme *th, int tok)
     case TOK_NUMBER:  return th->syn_number;
     case TOK_COMMENT: return th->syn_comment;
     case TOK_PREPROC: return th->syn_preproc;
+    case TOK_HEADING: return th->syn_heading;
+    case TOK_LINK:    return th->syn_link;
+    case TOK_CODE:    return th->syn_code;
     default:          return th->text;
     }
 }
@@ -55,7 +58,7 @@ static void draw_text(ABuf *ab, const Theme *th, const Line *l, size_t row, size
                                                  : th->text;
         if (want != color)
             ab_puts(ab, color = want);
-        size_t cells = c == '\t' ? TRIM_TAB_WIDTH - x % TRIM_TAB_WIDTH : 1;
+        size_t cells = c == '\t' ? SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH : 1;
         for (size_t k = 0; k < cells && used < width; k++, x++) {
             if (x < coloff)
                 continue;
@@ -79,7 +82,7 @@ static void draw_text(ABuf *ab, const Theme *th, const Line *l, size_t row, size
     ab_pad(ab, width - used);
 }
 
-void render_buffer_row(const TrimEditor *ed, ABuf *ab, size_t pane, const FileTab *t, int r,
+void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *t, int r,
                        int w)
 {
     const Theme *th = ed->theme;

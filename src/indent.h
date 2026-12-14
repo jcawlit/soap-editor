@@ -5,8 +5,8 @@
  * if/for/while/else/do. Strings, chars and comments are skipped; lines in a
  * block comment keep " * " alignment; preprocessor lines go to column 0.
  */
-#ifndef TRIM_INDENT_H
-#define TRIM_INDENT_H
+#ifndef SOAP_INDENT_H
+#define SOAP_INDENT_H
 
 #include <stddef.h>
 

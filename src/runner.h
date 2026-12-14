@@ -3,8 +3,8 @@
  * Programs run via fork() + pipe() + execvp() with an argument array, never
  * through a shell. Nothing here touches the editor or the terminal.
  */
-#ifndef TRIM_RUNNER_H
-#define TRIM_RUNNER_H
+#ifndef SOAP_RUNNER_H
+#define SOAP_RUNNER_H
 
 #include <stddef.h>
 

@@ -9,12 +9,13 @@
 #include <sys/stat.h>
 
 #include "editor.h"
+#include "editor_term.h"
 #include "keymap.h"
 #include "search.h"
 
 /* ---- keys.conf glue: :keys, :keys reset, reload on save ------------------------------ */
 
-static int keys_path(TrimEditor *ed, char *out, size_t cap)
+static int keys_path(SoapEditor *ed, char *out, size_t cap)
 {
     if (keymap_config_path(out, cap) < 0) {
         editor_error(ed, "Cannot locate keys.conf: %s", strerror(errno));
@@ -36,7 +37,7 @@ static int is_keys_file(const Buffer *b)
 }
 
 /* Hot-reload: validate the saved text into a temporary keymap, then swap. */
-static int reload_keys(TrimEditor *ed, const Buffer *b)
+static int reload_keys(SoapEditor *ed, const Buffer *b)
 {
     KeyConfError err;
     size_t len;
@@ -54,7 +55,7 @@ static int reload_keys(TrimEditor *ed, const Buffer *b)
 }
 
 /* Save the current file; saving keys.conf also applies it. */
-static int save_current(TrimEditor *ed)
+static int save_current(SoapEditor *ed)
 {
     if (editor_save(ed) < 0)
         return -1;
@@ -62,9 +63,9 @@ static int save_current(TrimEditor *ed)
     return is_keys_file(b) ? reload_keys(ed, b) : 0;
 }
 
-static int write_default_keys(TrimEditor *ed, const char *path);
+static int write_default_keys(SoapEditor *ed, const char *path);
 
-static int keys_reset(TrimEditor *ed, const char *path)
+static int keys_reset(SoapEditor *ed, const char *path)
 {
     if (write_default_keys(ed, path) < 0)
         return -1;
@@ -80,7 +81,7 @@ static int keys_reset(TrimEditor *ed, const char *path)
     return 0;
 }
 
-static int cmd_keys(TrimEditor *ed, const CmdArgs *a)
+static int cmd_keys(SoapEditor *ed, const CmdArgs *a)
 {
     char path[1024];
     struct stat st;
@@ -95,18 +96,28 @@ static int cmd_keys(TrimEditor *ed, const CmdArgs *a)
         editor_error(ed, "Usage: :keys  or  :keys reset");
         return -1;
     }
-    if (stat(path, &st) < 0 && write_default_keys(ed, path) < 0)
+    int upgraded = 0;
+    if (stat(path, &st) < 0 ? write_default_keys(ed, path) < 0
+                            : keymap_upgrade_file(path, &upgraded) < 0) {
+        editor_error(ed, "Cannot update %s: %s", path, strerror(errno));
         return -1;
-    if (editor_open(ed, path) < 0)
+    }
+    Buffer *open = layout_find_buffer(&ed->layout, path);
+    if (upgraded && open && !open->dirty)
+        buffer_load(open, open->path);           /* show the added sections */
+    if (editor_open(ed, path, 0) < 0)
         return -1;
     editor_set_mode(ed, MODE_NORMAL);
-    editor_msg(ed, "Edit, then :w to apply  ·  :keys reset restores the defaults");
+    if (upgraded)
+        editor_msg(ed, "Added new sections (e.g. [insert]) to keys.conf  ·  :w applies edits");
+    else
+        editor_msg(ed, "Edit, then :w to apply  ·  :keys reset restores the defaults");
     return 0;
 }
 
 /* ---- file commands ------------------------------------------------------------------- */
 
-static int cmd_write(TrimEditor *ed, const CmdArgs *a)
+static int cmd_write(SoapEditor *ed, const CmdArgs *a)
 {
     if (*a->args) {
         editor_error(ed, "Usage: :w  (writing to another path is not supported yet)");
@@ -115,22 +126,27 @@ static int cmd_write(TrimEditor *ed, const CmdArgs *a)
     return save_current(ed);
 }
 
-static int cmd_quit(TrimEditor *ed, const CmdArgs *a)
+static int cmd_quit(SoapEditor *ed, const CmdArgs *a)
 {
-    return editor_close_tab(ed, a->bang);
+    return editor_close_view(ed, a->bang);
+}
+
+static int cmd_quit_all(SoapEditor *ed, const CmdArgs *a)
+{
+    return editor_quit_all(ed, a->bang);
 }
 
 /* A keys.conf that fails to apply stays open so the error can be fixed. */
-static int cmd_write_quit(TrimEditor *ed, const CmdArgs *a)
+static int cmd_write_quit(SoapEditor *ed, const CmdArgs *a)
 {
     if (editor_buf(ed) && save_current(ed) < 0)
         return -1;
-    return editor_close_tab(ed, a->bang);
+    return editor_close_view(ed, a->bang);
 }
 
-static int cmd_edit(TrimEditor *ed, const CmdArgs *a)
+static int cmd_edit(SoapEditor *ed, const CmdArgs *a)
 {
-    char path[TRIM_PROMPT_MAX];
+    char path[SOAP_PROMPT_MAX];
     size_t n = strlen(a->args);
     while (n && a->args[n - 1] == ' ')
         n--;
@@ -140,23 +156,36 @@ static int cmd_edit(TrimEditor *ed, const CmdArgs *a)
     }
     memcpy(path, a->args, n);
     path[n] = '\0';
-    if (editor_open(ed, path) < 0)
+    if (editor_open(ed, path, a->bang) < 0)
         return -1;
     editor_set_mode(ed, MODE_NORMAL);
     return 0;
 }
 
-static int cmd_vsplit(TrimEditor *ed, const CmdArgs *a)
+/* :vs / :hs [path] — a new window to the right / below showing path, or a
+ * terminal when no path is given. */
+static int split(SoapEditor *ed, const CmdArgs *a, SplitDir dir)
 {
-    if (layout_vsplit(&ed->layout) < 0) {
-        editor_error(ed, "This workspace already has %d panes", LAYOUT_MAX_PANES);
+    if (!*a->args)
+        return editor_term_open(ed, dir == SPLIT_RIGHT ? TERM_RIGHT : TERM_BELOW);
+    if (layout_split(&ed->layout, dir) < 0) {
+        editor_error(ed, "%d windows is the most: :q one first", LAYOUT_MAX_PANES);
         return -1;
     }
     editor_set_mode(ed, MODE_NORMAL);
-    return *a->args ? cmd_edit(ed, a) : 0;
+    if (cmd_edit(ed, a) == 0)
+        return 0;
+    char err[sizeof ed->msg];
+    snprintf(err, sizeof err, "%s", ed->msg); /* keep the reason, drop the new window */
+    editor_close_view(ed, 1);
+    editor_error(ed, "%s", err);
+    return -1;
 }
 
-static int cmd_tabnew(TrimEditor *ed, const CmdArgs *a)
+static int cmd_vsplit(SoapEditor *ed, const CmdArgs *a) { return split(ed, a, SPLIT_RIGHT); }
+static int cmd_hsplit(SoapEditor *ed, const CmdArgs *a) { return split(ed, a, SPLIT_BELOW); }
+
+static int cmd_tabnew(SoapEditor *ed, const CmdArgs *a)
 {
     if (layout_tabnew(&ed->layout) < 0) {
         editor_error(ed, "At most %d workspaces", LAYOUT_MAX_WORKSPACES);
@@ -170,7 +199,7 @@ static int cmd_tabnew(TrimEditor *ed, const CmdArgs *a)
     return 0;
 }
 
-static int cmd_substitute(TrimEditor *ed, const CmdArgs *a)
+static int cmd_substitute(SoapEditor *ed, const CmdArgs *a)
 {
     Buffer *b = editor_buf(ed);
     SubSpec spec;
@@ -200,23 +229,27 @@ static int cmd_substitute(TrimEditor *ed, const CmdArgs *a)
 /* name, handler, help, accepts '%' */
 static const Command commands[] = {
     { "w",      cmd_write,      "Save the current file",                      0 },
-    { "q",      cmd_quit,       "Close the file tab (:q! discards changes)",  0 },
-    { "wq",     cmd_write_quit, "Save and close the file tab",                0 },
-    { "e",      cmd_edit,       "Open a file in the active pane: :e <path>",  0 },
-    { "vsplit", cmd_vsplit,     "Split the workspace into two panes",         0 },
-    { "vs",     cmd_vsplit,     "Short for :vsplit",                          0 },
-    { "tabnew", cmd_tabnew,     "Open a new workspace tab",                   0 },
+    { "q",      cmd_quit,       "Close the window (:q! discards changes)",    0 },
+    { "qa",     cmd_quit_all,   "Quit soap (:qa! discards unsaved changes)",  0 },
+    { "wq",     cmd_write_quit, "Save and close the window",                  0 },
+    { "e",      cmd_edit,       "Show a file in this window: :e path (:e! discards)", 0 },
+    { "vs",     cmd_vsplit,     "Vertical split: window to the right, :vs [path]", 0 },
+    { "hs",     cmd_hsplit,     "Horizontal split: window below, :hs [path]", 0 },
+    { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },
+    { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
+    { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
     { "s",      cmd_substitute, "Replace: :s/old/new/g, :%s/old/new/g",        1 },
     { "funcs",  cmd_funcs,      "List C functions in the file; Enter jumps",  0 },
     { "make",   cmd_make,       "Run make [args] in the workspace root",      0 },
-    { "run",    cmd_run,        "Run a program, output in a split",           0 },
-    { "term",   cmd_term,       "Open a terminal ($SHELL) in a split",        0 },
+    { "run",    cmd_run,        "Run a program, output in a window",          0 },
+    { "term",   cmd_term,       "Open a terminal ($SHELL) in a new window",   0 },
     { "tabterm", cmd_tabterm,   "Open a terminal in a new workspace",         0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
+    { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };
 
 /* Write default keys.conf, with this table as its [commands] reference. */
-static int write_default_keys(TrimEditor *ed, const char *path)
+static int write_default_keys(SoapEditor *ed, const char *path)
 {
     KeyConfNote notes[sizeof commands / sizeof commands[0]];
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++)
@@ -243,7 +276,7 @@ const Command *commands_find(const char *name)
 }
 
 /* Parse "[%]name[!] [args]" and dispatch through the table. */
-int commands_execute(TrimEditor *ed, const char *line)
+int commands_execute(SoapEditor *ed, const char *line)
 {
     CmdArgs a = { 0 };
     char name[32];

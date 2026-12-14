@@ -6,25 +6,25 @@
 #include "editor_term.h"
 #include "motion.h"
 
-static int allow_eol(const TrimEditor *ed) { return ed->mode == MODE_INSERT; }
+static int allow_eol(const SoapEditor *ed) { return ed->mode == MODE_INSERT; }
 
 /* ---- motions ---------------------------------------------------------------- */
 
-void act_left(TrimEditor *ed)
+void act_left(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_left(b);
 }
 
-void act_right(TrimEditor *ed)
+void act_right(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_right(b, allow_eol(ed));
 }
 
-void act_up(TrimEditor *ed)
+void act_up(SoapEditor *ed)
 {
     if (editor_term_scroll(ed, 1))
         return;
@@ -33,7 +33,7 @@ void act_up(TrimEditor *ed)
         motion_vertical(b, -1, allow_eol(ed));
 }
 
-void act_down(TrimEditor *ed)
+void act_down(SoapEditor *ed)
 {
     if (editor_term_scroll(ed, -1))
         return;
@@ -42,35 +42,35 @@ void act_down(TrimEditor *ed)
         motion_vertical(b, 1, allow_eol(ed));
 }
 
-void act_word_next(TrimEditor *ed)
+void act_word_next(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_word_next(b);
 }
 
-void act_word_prev(TrimEditor *ed)
+void act_word_prev(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_word_prev(b);
 }
 
-void act_line_start(TrimEditor *ed)
+void act_line_start(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_line_start(b);
 }
 
-void act_line_end(TrimEditor *ed)
+void act_line_end(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     if (b)
         motion_line_end(b, allow_eol(ed));
 }
 
-void act_top(TrimEditor *ed)
+void act_top(SoapEditor *ed)
 {
     if (editor_term_scroll(ed, TERM_SCROLL_TOP))
         return;
@@ -81,7 +81,7 @@ void act_top(TrimEditor *ed)
         motion_vertical(b, (long)(ed->count - 1), 0);
 }
 
-void act_bottom(TrimEditor *ed)
+void act_bottom(SoapEditor *ed)
 {
     if (editor_term_scroll(ed, TERM_SCROLL_LIVE))
         return;
@@ -95,9 +95,9 @@ void act_bottom(TrimEditor *ed)
 }
 
 /* Ctrl+d / Ctrl+u: move the cursor and the view by half a screen. */
-static void half_page(TrimEditor *ed, int dir)
+static void half_page(SoapEditor *ed, int dir)
 {
-    FileTab *t = layout_tab(&ed->layout);
+    View *t = layout_view(&ed->layout);
     Geometry g;
     editor_geometry(ed, &g);
     size_t half = g.text_rows > 1 ? (size_t)g.text_rows / 2 : 1;
@@ -110,5 +110,5 @@ static void half_page(TrimEditor *ed, int dir)
         t->rowoff = t->rowoff > half ? t->rowoff - half : 0;
 }
 
-void act_half_down(TrimEditor *ed) { half_page(ed, 1); }
-void act_half_up(TrimEditor *ed) { half_page(ed, -1); }
+void act_half_down(SoapEditor *ed) { half_page(ed, 1); }
+void act_half_up(SoapEditor *ed) { half_page(ed, -1); }

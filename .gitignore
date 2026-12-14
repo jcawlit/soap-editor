@@ -1,5 +1,5 @@
 build/
-/trim
-/trim-debug
+/soap
+/soap-debug
 *.o
 *.d

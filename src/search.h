@@ -3,8 +3,8 @@
  * Patterns are literal strings (no regex in v0.1). Nothing here knows about
  * the screen or the editor; results come back as positions and counts.
  */
-#ifndef TRIM_SEARCH_H
-#define TRIM_SEARCH_H
+#ifndef SOAP_SEARCH_H
+#define SOAP_SEARCH_H
 
 #include "buffer.h"
 

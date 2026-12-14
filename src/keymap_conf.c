@@ -1,4 +1,4 @@
-/* keymap_conf.c — ~/.config/trim/keys.conf: load it at startup, apply it on
+/* keymap_conf.c — ~/.config/soap/keys.conf: load it at startup, apply it on
  * :w, and write the defaults for :keys. (The format itself: keyconf.c.) */
 #include "keymap.h"
 
@@ -12,13 +12,13 @@
 
 /* ---- keys.conf ---------------------------------------------------------------------- */
 
-int keymap_init(TrimEditor *ed)
+int keymap_init(SoapEditor *ed)
 {
     KeyConfError err;
     return keyconf_load(keymap_schema(), NULL, &ed->keys, &err);
 }
 
-int keymap_apply_text(TrimEditor *ed, const char *text, KeyConfError *err)
+int keymap_apply_text(SoapEditor *ed, const char *text, KeyConfError *err)
 {
     KeyConf *next = malloc(sizeof *next); /* temporary; freed below */
     if (!next) {
@@ -32,7 +32,7 @@ int keymap_apply_text(TrimEditor *ed, const char *text, KeyConfError *err)
     return rc;
 }
 
-void keymap_report_error(TrimEditor *ed, const KeyConfError *err)
+void keymap_report_error(SoapEditor *ed, const KeyConfError *err)
 {
     if (err->line > 0)
         editor_error(ed, "keys.conf line %d: %s (previous keys kept)", err->line, err->msg);
@@ -47,7 +47,7 @@ int keymap_config_path(char *out, size_t cap)
         errno = ENOENT;
         return -1;
     }
-    int n = snprintf(out, cap, "%s/.config/trim/keys.conf", home);
+    int n = snprintf(out, cap, "%s/.config/soap/keys.conf", home);
     if (n < 0 || (size_t)n >= cap) {
         errno = ENAMETOOLONG;
         return -1;
@@ -86,7 +86,7 @@ static char *read_text(const char *path)
     return s;
 }
 
-int keymap_load_user_config(TrimEditor *ed)
+int keymap_load_user_config(SoapEditor *ed)
 {
     char path[1024];
     KeyConfError err;
@@ -143,6 +143,51 @@ int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nno
         if (fclose(f) != 0)
             rc = -1;
     }
+    free(text);
+    return rc;
+}
+
+/* Write `text` to path via a temporary file + rename, so a failed write
+ * never leaves a half-written keys.conf. */
+static int replace_file(const char *path, const char *text)
+{
+    char tmp[1100];
+    if ((size_t)snprintf(tmp, sizeof tmp, "%s.tmp", path) >= sizeof tmp) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    size_t len = strlen(text);
+    int rc = fwrite(text, 1, len, f) == len ? 0 : -1;
+    if (fclose(f) != 0)
+        rc = -1;
+    if (rc == 0 && rename(tmp, path) < 0)
+        rc = -1;
+    if (rc < 0)
+        remove(tmp);
+    return rc;
+}
+
+int keymap_upgrade_file(const char *path, int *changed)
+{
+    *changed = 0;
+    char *old = read_text(path);                  /* owned here; sets errno */
+    if (!old)
+        return -1;
+    KeyConf *defaults = malloc(sizeof *defaults); /* temporary; freed below */
+    KeyConfError err;
+    char *text = NULL;
+    if (defaults && keyconf_load(keymap_schema(), NULL, defaults, &err) == 0)
+        text = keyconf_upgrade(keymap_schema(), defaults, old, changed);
+    int rc = -1;
+    if (!text)
+        errno = ENOMEM;
+    else
+        rc = *changed ? replace_file(path, text) : 0;
+    free(old);
+    free(defaults);
     free(text);
     return rc;
 }

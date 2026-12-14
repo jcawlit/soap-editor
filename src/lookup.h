@@ -5,8 +5,8 @@
  * are line-based and deliberately simple: they find typical C definitions
  * (function bodies at column 0, struct/enum/union, typedefs, #define).
  */
-#ifndef TRIM_LOOKUP_H
-#define TRIM_LOOKUP_H
+#ifndef SOAP_LOOKUP_H
+#define SOAP_LOOKUP_H
 
 #include <stddef.h>
 

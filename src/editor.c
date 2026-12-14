@@ -1,4 +1,4 @@
-/* editor.c — TrimEditor lifecycle and shared operations. See editor.h. */
+/* editor.c — SoapEditor lifecycle and shared operations. See editor.h. */
 #include "editor.h"
 
 #include <errno.h>
@@ -12,9 +12,9 @@
 #include "syntax.h"
 #include "termpane.h"
 
-TrimEditor *editor_new(void)
+SoapEditor *editor_new(void)
 {
-    TrimEditor *ed = calloc(1, sizeof *ed);
+    SoapEditor *ed = calloc(1, sizeof *ed);
     if (!ed)
         return NULL;
     layout_init(&ed->layout);
@@ -27,17 +27,17 @@ TrimEditor *editor_new(void)
     return ed;
 }
 
-/* `trim <dir>` shows <dir> in the sidebar; `trim <file>` opens the file and
+/* `soap <dir>` shows <dir> in the sidebar; `soap <file>` opens the file and
  * shows its parent directory. */
-int editor_start(TrimEditor *ed, const char *arg)
+int editor_start(SoapEditor *ed, const char *arg)
 {
     struct stat st;
     if (stat(arg, &st) == 0 && S_ISDIR(st.st_mode)) {
         if (tree_open(&ed->tree, arg) < 0)
             return -1;
         editor_set_mode(ed, MODE_TREE);
-        editor_msg(ed, "trim %s  ·  Enter opens a file  ·  Ctrl+l focuses the editor  ·  :q quits",
-                   TRIM_VERSION);
+        editor_msg(ed, "soap %s  ·  Enter opens a file  ·  Ctrl+l focuses the editor  ·  :q quits",
+                   SOAP_VERSION);
         return 0;
     }
     char *full = layout_normalize_path(arg);
@@ -50,10 +50,10 @@ int editor_start(TrimEditor *ed, const char *arg)
     free(full);
     if (rc < 0)
         return -1;
-    return editor_open(ed, arg);
+    return editor_open(ed, arg, 0);
 }
 
-void editor_free(TrimEditor *ed)
+void editor_free(SoapEditor *ed)
 {
     if (!ed)
         return;
@@ -64,24 +64,24 @@ void editor_free(TrimEditor *ed)
     free(ed);
 }
 
-Buffer *editor_buf(const TrimEditor *ed)
+Buffer *editor_buf(const SoapEditor *ed)
 {
     return layout_buf(&ed->layout);
 }
 
-void editor_set_mode(TrimEditor *ed, Mode m)
+void editor_set_mode(SoapEditor *ed, Mode m)
 {
     ed->mode = m;
     ed->npending = 0;
 }
 
-static void vmsg(TrimEditor *ed, int error, const char *fmt, va_list ap)
+static void vmsg(SoapEditor *ed, int error, const char *fmt, va_list ap)
 {
     vsnprintf(ed->msg, sizeof ed->msg, fmt, ap);
     ed->msg_error = error;
 }
 
-void editor_msg(TrimEditor *ed, const char *fmt, ...)
+void editor_msg(SoapEditor *ed, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -89,7 +89,7 @@ void editor_msg(TrimEditor *ed, const char *fmt, ...)
     va_end(ap);
 }
 
-void editor_error(TrimEditor *ed, const char *fmt, ...)
+void editor_error(SoapEditor *ed, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -97,119 +97,16 @@ void editor_error(TrimEditor *ed, const char *fmt, ...)
     va_end(ap);
 }
 
-/* ---- files and tabs ------------------------------------------------------- */
-
-int editor_open(TrimEditor *ed, const char *path)
-{
-    if (layout_open(&ed->layout, path) < 0) {
-        editor_error(ed, "Cannot open %s: %s", path, strerror(errno));
-        return -1;
-    }
-    Buffer *b = editor_buf(ed);
-    if (!b->syntax)
-        b->syntax = syntax_for_path(b->path);
-    tree_select_path(&ed->tree, b->path);
-    editor_msg(ed, "\"%s\" %zu lines", editor_display_path(ed, b->path), b->nlines);
-    return 0;
-}
-
-Buffer *editor_edit_buf(TrimEditor *ed)
-{
-    Buffer *b = editor_buf(ed);
-    if (b && b->readonly) {
-        editor_error(ed, "%s is read-only (q closes it)", b->path);
-        return NULL;
-    }
-    return b;
-}
-
-static Buffer *find_scratch(const TrimEditor *ed, BufKind kind, const char *name)
-{
-    const Layout *L = &ed->layout;
-    for (size_t w = 0; w < L->nws; w++)
-        for (size_t p = 0; p < L->ws[w].npanes; p++)
-            for (size_t t = 0; t < L->ws[w].panes[p].ntabs; t++) {
-                Buffer *b = L->ws[w].panes[p].tabs[t].buf;
-                if (b && b->kind == kind && (kind == BUF_OUTPUT || !strcmp(b->path, name)))
-                    return b;
-            }
-    return NULL;
-}
-
-/* Show `text` in a read-only scratch tab named `name` in the active pane,
- * reusing an existing one (there is only ever one *output* buffer). */
-Buffer *editor_scratch(TrimEditor *ed, BufKind kind, const char *name, const char *text,
-                       size_t len, const char *link)
-{
-    Buffer *b = find_scratch(ed, kind, name);
-    int fresh = b == NULL;
-    char *link_copy = link ? strdup(link) : NULL; /* owned by the buffer below */
-    if ((fresh && !(b = buffer_new())) || (link && !link_copy) ||
-        buffer_set_text(b, text, len) < 0 || buffer_set_path(b, name) < 0) {
-        free(link_copy);
-        goto fail;
-    }
-    free(b->link);
-    b->link = link_copy;
-    b->kind = kind;
-    b->readonly = 1;
-    if (layout_open_buffer(&ed->layout, b) == 0)
-        return b;
-fail:
-    if (fresh)
-        buffer_free(b);
-    editor_error(ed, "Cannot open %s: out of memory or too many tabs", name);
-    return NULL;
-}
-
-int editor_save(TrimEditor *ed)
-{
-    Buffer *b = editor_buf(ed);
-    if (!b) {
-        editor_error(ed, "No file to write");
-        return -1;
-    }
-    if (b->kind != BUF_FILE) {
-        editor_error(ed, "%s is not a file; nothing to write", b->path);
-        return -1;
-    }
-    long bytes = buffer_save(b);
-    if (bytes < 0) {
-        editor_error(ed, "Cannot write %s: %s", b->path, strerror(errno));
-        return -1;
-    }
-    editor_msg(ed, "\"%s\" %zuL, %ldB written", editor_display_path(ed, b->path), b->nlines,
-               bytes);
-    return 0;
-}
-
-int editor_close_tab(TrimEditor *ed, int force)
-{
-    switch (layout_close_tab(&ed->layout, force)) {
-    case CLOSE_DIRTY:
-        editor_error(ed, "No write since last change (add ! to override)");
-        return -1;
-    case CLOSE_QUIT:
-        ed->quit = 1;
-        return 0;
-    case CLOSE_OK:
-        break;
-    }
-    if (ed->mode != MODE_TREE)
-        editor_set_mode(ed, MODE_NORMAL);
-    return 0;
-}
-
 /* ---- register & visual selection ------------------------------------------ */
 
-void editor_set_register(TrimEditor *ed, char *text, size_t len, int linewise)
+void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise)
 {
     free(ed->reg.text);
     ed->reg = (Register){ text, len, linewise };
 }
 
 /* Ordered, inclusive ends of the visual selection (anchor and cursor). */
-int editor_visual_bounds(const TrimEditor *ed, Pos *start, Pos *end)
+int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end)
 {
     const Buffer *b = editor_buf(ed);
     if (!b || (ed->mode != MODE_VISUAL && ed->mode != MODE_VLINE))
@@ -224,32 +121,32 @@ int editor_visual_bounds(const TrimEditor *ed, Pos *start, Pos *end)
 
 /* ---- geometry & scrolling --------------------------------------------------- */
 
-void editor_geometry(const TrimEditor *ed, Geometry *g)
+void editor_geometry(const SoapEditor *ed, Geometry *g)
 {
     memset(g, 0, sizeof *g);
     g->body_top = 2;                               /* row 1: workspace bar */
     g->body_rows = ed->screen_rows - 3;            /* minus status + message */
     if (g->body_rows < 1)
         g->body_rows = 1;
-    g->text_rows = g->body_rows - 1;               /* minus the file tab bar */
 
     int x = 1, avail = ed->screen_cols;
     if (ed->sidebar_visible) {
-        g->sidebar_w = avail >= 3 * TRIM_SIDEBAR_WIDTH ? TRIM_SIDEBAR_WIDTH : avail / 3;
+        g->sidebar_w = avail >= 3 * SOAP_SIDEBAR_WIDTH ? SOAP_SIDEBAR_WIDTH : avail / 3;
         x += g->sidebar_w + 1;                     /* + border */
         avail -= g->sidebar_w + 1;
     }
     const Workspace *w = layout_ws(&ed->layout);
+    Rect r[LAYOUT_MAX_PANES] = { { x, g->body_top, avail, g->body_rows } };
     g->npanes = w ? (int)w->npanes : 1;
-    if (g->npanes == 2) {
-        g->pane_w[0] = (avail - 1) / 2;
-        g->pane_w[1] = avail - 1 - g->pane_w[0];
-        g->pane_x[0] = x;
-        g->pane_x[1] = x + g->pane_w[0] + 1;
-    } else {
-        g->pane_w[0] = avail;
-        g->pane_x[0] = x;
+    if (w)
+        tile_rects(w, r[0], r);
+    for (int i = 0; i < g->npanes; i++) {
+        g->pane_x[i] = r[i].x;
+        g->pane_y[i] = r[i].y;
+        g->pane_w[i] = r[i].w;
+        g->pane_h[i] = r[i].h;
     }
+    g->text_rows = g->pane_h[w ? w->active : 0] - 1; /* minus the file tab bar */
 }
 
 int editor_gutter_width(const Buffer *b)
@@ -260,7 +157,7 @@ int editor_gutter_width(const Buffer *b)
     return (digits < 3 ? 3 : digits) + 2; /* " 123 " */
 }
 
-static void scroll_tab(FileTab *t, size_t rows, size_t cols)
+static void scroll_tab(View *t, size_t rows, size_t cols)
 {
     const Buffer *b = t->buf;
     if (t->cur.row >= b->nlines)
@@ -269,7 +166,7 @@ static void scroll_tab(FileTab *t, size_t rows, size_t cols)
         t->rowoff = t->cur.row;
     if (rows && t->cur.row >= t->rowoff + rows)
         t->rowoff = t->cur.row - rows + 1;
-    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, TRIM_TAB_WIDTH);
+    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, SOAP_TAB_WIDTH);
     if (x < t->coloff)
         t->coloff = x;
     if (cols && x >= t->coloff + cols)
@@ -277,20 +174,20 @@ static void scroll_tab(FileTab *t, size_t rows, size_t cols)
 }
 
 /* Keep every visible cursor (and the tree selection) on screen. */
-void editor_scroll(TrimEditor *ed)
+void editor_scroll(SoapEditor *ed)
 {
     Geometry g;
     layout_sync(&ed->layout);
     editor_geometry(ed, &g);
-    size_t rows = g.text_rows > 0 ? (size_t)g.text_rows : 0;
     Workspace *w = layout_ws(&ed->layout);
     for (size_t i = 0; w && i < w->npanes; i++) {
         Pane *p = &w->panes[i];
-        if (!p->ntabs)
+        size_t rows = g.pane_h[i] > 1 ? (size_t)g.pane_h[i] - 1 : 0;
+        if (view_empty(&p->view))
             continue;
-        FileTab *t = &p->tabs[p->active];
+        View *t = &p->view;
         if (t->term) { /* terminals follow their pane's size (TIOCSWINSZ) */
-            termpane_resize(t->term, g.text_rows, g.pane_w[i]);
+            termpane_resize(t->term, (int)rows, g.pane_w[i]);
             continue;
         }
         int cols = g.pane_w[i] - editor_gutter_width(t->buf);
@@ -298,13 +195,14 @@ void editor_scroll(TrimEditor *ed)
         syntax_update(t->buf, t->rowoff + rows); /* highlighter state for visible rows */
     }
     Tree *tr = &ed->tree;
+    size_t rows = g.body_rows > 1 ? (size_t)g.body_rows - 1 : 0; /* minus its title */
     if (tr->sel < tr->scroll)
         tr->scroll = tr->sel;
     if (rows && tr->sel >= tr->scroll + rows)
         tr->scroll = tr->sel - rows + 1;
 }
 
-const char *editor_display_path(const TrimEditor *ed, const char *path)
+const char *editor_display_path(const SoapEditor *ed, const char *path)
 {
     size_t n = ed->cwd ? strlen(ed->cwd) : 0;
     if (n > 1 && strncmp(path, ed->cwd, n) == 0 && path[n] == '/')

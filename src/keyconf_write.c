@@ -40,18 +40,19 @@ static void str_printf(Str *st, const char *fmt, ...)
 }
 
 static const char header[] =
-    "# trim keybindings. Edit, then :w inside trim to apply them immediately.\n"
+    "# soap keybindings. Edit, then :w inside soap to apply them immediately.\n"
     "#\n"
     "#   action = key [key ...]    # description\n"
     "#\n"
     "# Keys: single characters (j, $, /), sequences of up to 3 (dd, gg, gT),\n"
     "#       Tab S-Tab Enter Esc Space BS Del Up Down Left Right Home End PgUp PgDn,\n"
-    "#       and Ctrl combos C-a .. C-z (C-i is Tab, C-m is Enter), C-\\ C-] C-^ C-_.\n"
+    "#       Ctrl combos C-a .. C-z (C-i is Tab, C-m is Enter), C-\\ C-] C-^ C-_,\n"
+    "#       and Alt combos M-h, M-<, ... (Alt+key; Ctrl+Shift+key cannot be told apart).\n"
     "# An empty right-hand side unbinds an action. Actions missing from this file\n"
     "# keep their built-in keys. The ':' prompt keys are fixed.\n"
     "# [insert] sequences like 'escape = Esc jj' type the first key, then take\n"
     "# it back if the sequence completes.\n"
-    "# [term] keys are caught in a terminal tab; all other keys go to the shell.\n"
+    "# [term] keys are caught in a terminal window; all other keys go to the shell.\n"
     "# ':keys reset' rewrites this file with the defaults.\n";
 
 /* "h Left" for one action in one mode. */
@@ -71,22 +72,26 @@ static void keys_of(const KeyConf *kc, int mode, int action, char *out, size_t c
     }
 }
 
+/* "\n[mode]\n" and one "action = keys # help" line per action of that mode. */
+static void section(Str *st, const KeySchema *s, const KeyConf *kc, int m)
+{
+    str_printf(st, "\n[%s]\n", keyconf_mode_name(m));
+    for (size_t a = 0; a < s->nactions; a++) {
+        if (!(s->actions[a].modes & KM_BIT(m)))
+            continue;
+        char keys[128];
+        keys_of(kc, m, (int)a, keys, sizeof keys);
+        str_printf(st, "%-16s = %-14s # %s\n", s->actions[a].name, keys, s->actions[a].help);
+    }
+}
+
 char *keyconf_serialize(const KeySchema *s, const KeyConf *kc,
                         const KeyConfNote *notes, size_t nnotes)
 {
     Str st = { 0 };
     str_printf(&st, "%s", header);
-    for (int m = 0; m < KM_COUNT; m++) {
-        str_printf(&st, "\n[%s]\n", keyconf_mode_name(m));
-        for (size_t a = 0; a < s->nactions; a++) {
-            if (!(s->actions[a].modes & KM_BIT(m)))
-                continue;
-            char keys[128];
-            keys_of(kc, m, (int)a, keys, sizeof keys);
-            str_printf(&st, "%-16s = %-14s # %s\n", s->actions[a].name, keys,
-                       s->actions[a].help);
-        }
-    }
+    for (int m = 0; m < KM_COUNT; m++)
+        section(&st, s, kc, m);
     str_printf(&st, "\n[commands]\n# Reference only: ':' commands cannot be remapped.\n");
     for (size_t i = 0; i < nnotes; i++)
         str_printf(&st, "#   :%-14s %s\n", notes[i].name, notes[i].help);
@@ -94,5 +99,60 @@ char *keyconf_serialize(const KeySchema *s, const KeyConf *kc,
         free(st.s);
         return NULL;
     }
+    return st.s; /* ownership passes to the caller */
+}
+
+/* Does `text` have a "[name]" section line? */
+static int has_section(const char *text, const char *name)
+{
+    size_t n = strlen(name);
+    for (const char *l = text; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : NULL) {
+        while (*l == ' ' || *l == '\t')
+            l++;
+        if (*l == '[' && strncmp(l + 1, name, n) == 0 && l[n + 1] == ']')
+            return 1;
+    }
+    return 0;
+}
+
+/* Offset of the first section line, if everything before it is comments or
+ * blank (the generated header); else 0, meaning "keep the top as it is". */
+static size_t header_end(const char *text)
+{
+    const char *l = text;
+    while (*l) {
+        const char *p = l;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == '[')
+            return (size_t)(l - text);
+        if (*p != '#' && *p != '\n' && *p != '\r')
+            return 0;
+        const char *nl = strchr(l, '\n');
+        if (!nl)
+            return 0;
+        l = nl + 1;
+    }
+    return 0;
+}
+
+char *keyconf_upgrade(const KeySchema *s, const KeyConf *defaults, const char *old, int *changed)
+{
+    Str st = { 0 };
+    size_t top = header_end(old);
+    if (top)
+        str_printf(&st, "%s\n%s", header, old + top);
+    else
+        str_printf(&st, "%s", old);
+    if (st.len && st.s[st.len - 1] != '\n')
+        str_printf(&st, "\n");
+    for (int m = 0; m < KM_COUNT; m++)
+        if (!has_section(old, keyconf_mode_name(m)))
+            section(&st, s, defaults, m);
+    if (st.oom || !st.s) {
+        free(st.s);
+        return NULL;
+    }
+    *changed = strcmp(st.s, old) != 0;
     return st.s; /* ownership passes to the caller */
 }

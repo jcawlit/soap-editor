@@ -31,14 +31,26 @@ static const char *const sh_keywords[] = {
     "esac", "in", "function", "return", "local", "export", "exit", "set", NULL,
 };
 
+static const char *const md_match[] = { ".md", ".markdown", NULL };
+
 static const char *const none[] = { NULL };
 
 static const SyntaxDef languages[] = {
-    /* name   match       keywords       types    line  block open/close  preproc */
-    { "c",    c_match,    c_keywords,    c_types, "//", "/*", "*/",       1 },
-    { "make", make_match, make_keywords, none,    "#",  NULL, NULL,       0 },
-    { "sh",   sh_match,   sh_keywords,   none,    "#",  NULL, NULL,       0 },
+    /* name        match       keywords       types    line  block open/close  preproc md */
+    { "c",         c_match,    c_keywords,    c_types, "//", "/*", "*/",       1,      0 },
+    { "make",      make_match, make_keywords, none,    "#",  NULL, NULL,       0,      0 },
+    { "sh",        sh_match,   sh_keywords,   none,    "#",  NULL, NULL,       0,      0 },
+    { "markdown",  md_match,   none,          none,    NULL, NULL, NULL,       0,      SYN_MD_FILE },
+    { "wiki-list", none,       none,          none,    NULL, NULL, NULL,       0,      SYN_MD_WIKI_LIST },
 };
+
+const SyntaxDef *syntax_named(const char *name)
+{
+    for (size_t i = 0; i < sizeof languages / sizeof languages[0]; i++)
+        if (strcmp(languages[i].name, name) == 0)
+            return &languages[i];
+    return NULL;
+}
 
 const SyntaxDef *syntax_for_path(const char *path)
 {
@@ -108,6 +120,8 @@ static size_t scan_string(const char *s, size_t len, size_t i)
 int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_comment,
                          unsigned char *out)
 {
+    if (d->markdown)
+        return syntax_md_line(d, s, len, in_comment, out);
     size_t i = 0;
     while (i < len && (s[i] == ' ' || s[i] == '\t'))
         i++;

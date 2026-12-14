@@ -1,4 +1,4 @@
-/* editor_term.c — terminal tabs: placement, focus and modes. See editor_term.h. */
+/* editor_term.c — terminal windows: placement, focus and modes. See editor_term.h. */
 #include "editor_term.h"
 
 #include <errno.h>
@@ -7,43 +7,58 @@
 #include "editor.h"
 #include "keymap.h"
 
-TermPane *editor_term(const TrimEditor *ed)
+TermPane *editor_term(const SoapEditor *ed)
 {
-    const FileTab *t = layout_tab(&ed->layout);
+    const View *t = layout_view(&ed->layout);
     return t ? t->term : NULL;
 }
 
-size_t editor_terms(const TrimEditor *ed, TermPane **out, size_t cap)
+size_t editor_terms(const SoapEditor *ed, TermPane **out, size_t cap)
 {
     const Layout *L = &ed->layout;
     size_t n = 0;
     for (size_t w = 0; w < L->nws; w++)
-        for (size_t p = 0; p < L->ws[w].npanes; p++)
-            for (size_t t = 0; t < L->ws[w].panes[p].ntabs; t++) {
-                TermPane *tp = L->ws[w].panes[p].tabs[t].term;
-                if (tp && tp->fd >= 0 && n < cap)
-                    out[n++] = tp;
-            }
+        for (size_t p = 0; p < L->ws[w].npanes; p++) {
+            TermPane *tp = L->ws[w].panes[p].view.term;
+            if (tp && tp->fd >= 0 && n < cap)
+                out[n++] = tp;
+        }
     return n;
 }
 
-static void announce(TrimEditor *ed)
+static void announce(SoapEditor *ed)
 {
     char key[32];
     if (keymap_key_for(ed, KM_TERM, "term_leave", key, sizeof key) == 0)
         editor_msg(ed, "Terminal  ·  %s returns to NORMAL (then :q closes it)", key);
 }
 
-int editor_term_open(TrimEditor *ed, int new_workspace)
+/* Make the active pane the place for a new terminal; see editor_term_open. */
+static int make_room(SoapEditor *ed, TermWhere where)
 {
     Layout *L = &ed->layout;
-    int rc = new_workspace ? layout_tabnew(L)
-             : layout_ws(L)->npanes == 1 ? layout_split_empty(L)
-                                         : layout_focus_pane(L, 1);
-    if (rc < 0) {
-        editor_error(ed, new_workspace ? "Too many workspaces" : "Cannot split");
+    int full = layout_ws(L)->npanes >= LAYOUT_MAX_PANES;
+    if (where == TERM_WORKSPACE || (where == TERM_AUTO && full)) {
+        if (layout_tabnew(L) == 0)
+            return 0;
+        editor_error(ed, "%d workspaces is the most: close one with :ws close",
+                     LAYOUT_MAX_WORKSPACES);
         return -1;
     }
+    if (where == TERM_AUTO && !layout_view(L))
+        return 0; /* an empty window: use it */
+    if (layout_split(L, where == TERM_RIGHT ? SPLIT_RIGHT
+                        : where == TERM_BELOW ? SPLIT_BELOW : SPLIT_AUTO) == 0)
+        return 0;
+    editor_error(ed, "%d windows is the most: :q one first, or :tabterm", LAYOUT_MAX_PANES);
+    return -1;
+}
+
+int editor_term_open(SoapEditor *ed, TermWhere where)
+{
+    Layout *L = &ed->layout;
+    if (make_room(ed, where) < 0)
+        return -1;
     Geometry g;
     editor_geometry(ed, &g);
     int rows = g.text_rows > 0 ? g.text_rows : 24;
@@ -53,24 +68,20 @@ int editor_term_open(TrimEditor *ed, int new_workspace)
         editor_error(ed, "Cannot start a terminal: %s", strerror(errno));
         return -1;
     }
-    if (layout_add_term(L, tp) < 0) {
-        termpane_free(tp);
-        editor_error(ed, "Too many tabs");
-        return -1;
-    }
+    layout_show_term(L, tp);
     ed->last_focus = tp;
     editor_set_mode(ed, MODE_TERM);
     announce(ed);
     return 0;
 }
 
-int editor_term_enter(TrimEditor *ed)
+int editor_term_enter(SoapEditor *ed)
 {
     TermPane *tp = editor_term(ed);
     if (!tp)
         return 0;
     if (tp->exited) {
-        editor_msg(ed, "The program has exited  ·  :q closes the tab");
+        editor_msg(ed, "The program has exited  ·  :q closes the window");
         return 1;
     }
     tp->back = 0;
@@ -79,9 +90,9 @@ int editor_term_enter(TrimEditor *ed)
     return 1;
 }
 
-void editor_term_sync(TrimEditor *ed)
+void editor_term_sync(SoapEditor *ed)
 {
-    const FileTab *t = layout_tab(&ed->layout);
+    const View *t = layout_view(&ed->layout);
     const void *focus = ed->mode == MODE_TREE ? (const void *)&ed->tree
                         : !t                  ? NULL
                         : t->term             ? (const void *)t->term
@@ -91,13 +102,13 @@ void editor_term_sync(TrimEditor *ed)
     if (ed->mode == MODE_TERM && (!t || !t->term || t->term->exited)) {
         editor_set_mode(ed, MODE_NORMAL);
         if (t && t->term)
-            editor_msg(ed, "The program has exited  ·  :q closes the tab");
+            editor_msg(ed, "The program has exited  ·  :q closes the window");
     } else if (changed && t && t->term && !t->term->exited && ed->mode == MODE_NORMAL) {
         editor_term_enter(ed);
     }
 }
 
-int editor_term_scroll(TrimEditor *ed, long lines)
+int editor_term_scroll(SoapEditor *ed, long lines)
 {
     TermPane *tp = editor_term(ed);
     if (!tp)
@@ -111,7 +122,7 @@ int editor_term_scroll(TrimEditor *ed, long lines)
     return 1;
 }
 
-void editor_term_key(TrimEditor *ed, int key)
+void editor_term_key(SoapEditor *ed, int key)
 {
     TermPane *tp = editor_term(ed);
     if (tp && termpane_send_key(tp, key) < 0 && tp->fd >= 0)

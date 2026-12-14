@@ -1,10 +1,11 @@
 /* term.h — raw mode, the alternate screen, key decoding and signal cleanup.
  *
  * Keys are ints: plain bytes (including Ctrl combinations, see CTRL_KEY)
- * keep their byte value; special keys get codes from 1000 up.
+ * keep their byte value; special keys get codes from 1000 up, and Alt+c
+ * (printable c) is KEY_ALT(c).
  */
-#ifndef TRIM_TERM_H
-#define TRIM_TERM_H
+#ifndef SOAP_TERM_H
+#define SOAP_TERM_H
 
 #include <stddef.h>
 
@@ -27,7 +28,11 @@ enum {
     KEY_PAGE_DOWN,
     KEY_DELETE,
     KEY_SHIFT_TAB,
+    KEY_ALT_BASE = 1100,   /* Alt+c (the terminal sends ESC c) is KEY_ALT(c) */
 };
+
+#define KEY_ALT(c) (KEY_ALT_BASE + (c))
+#define KEY_IS_ALT(k) ((k) > KEY_ALT_BASE + ' ' && (k) < KEY_ALT_BASE + 127)
 
 int term_enable_raw(void);        /* raw mode + alternate screen; 0 or -1 */
 void term_restore(void);          /* idempotent; safe to call from atexit */

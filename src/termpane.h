@@ -4,8 +4,8 @@
  * the VTerm emulator, key encoding, resize (TIOCSWINSZ), and SIGHUP + reaping
  * on close. It knows nothing about the editor or how the grid is drawn.
  */
-#ifndef TRIM_TERMPANE_H
-#define TRIM_TERMPANE_H
+#ifndef SOAP_TERMPANE_H
+#define SOAP_TERMPANE_H
 
 #include <stddef.h>
 #include <sys/types.h>
@@ -30,7 +30,7 @@ TermPane *termpane_spawn(char *const argv[], const char *cwd, int rows, int cols
  * child has gone away (tp->exited set). Never blocks. */
 int termpane_pump(TermPane *tp);
 
-int termpane_send_key(TermPane *tp, int key);  /* trim key code -> bytes */
+int termpane_send_key(TermPane *tp, int key);  /* soap key code -> bytes */
 int termpane_resize(TermPane *tp, int rows, int cols);
 void termpane_title(const TermPane *tp, char *out, size_t cap);
 

@@ -1,11 +1,11 @@
-/* trim.h — core types: the one TrimEditor struct that holds all runtime state.
+/* soap.h — core types: the one SoapEditor struct that holds all runtime state.
  *
- * Every subsystem receives `TrimEditor *ed` explicitly; there are no global
- * editor variables. (The only file-static state in trim is term.c's terminal
+ * Every subsystem receives `SoapEditor *ed` explicitly; there are no global
+ * editor variables. (The only file-static state in soap is term.c's terminal
  * state, which signal handlers need in order to restore the terminal.)
  */
-#ifndef TRIM_H
-#define TRIM_H
+#ifndef SOAP_H
+#define SOAP_H
 
 #include "buffer.h"
 #include "keyconf.h"
@@ -13,12 +13,14 @@
 #include "theme.h"
 #include "tree.h"
 
-#define TRIM_VERSION "0.1.0"
-#define TRIM_TAB_WIDTH 4       /* display width of '\t'; Tab inserts spaces */
-#define TRIM_SIDEBAR_WIDTH 26
-#define TRIM_PROMPT_MAX 256
-#define TRIM_MSG_MAX 256
-#define TRIM_KEYSEQ_MAX KEYCONF_SEQ_MAX /* longest key sequence, e.g. "gg" */
+#define SOAP_VERSION "0.1.0"
+#define SOAP_TAB_WIDTH 4       /* display width of '\t'; Tab inserts spaces */
+#define SOAP_SIDEBAR_WIDTH 26
+#define SOAP_WIKI_TOPIC 128    /* a wiki page name or search */
+#define SOAP_WIKI_BACK 16      /* wiki pages remembered for q (back) */
+#define SOAP_PROMPT_MAX 256
+#define SOAP_MSG_MAX 256
+#define SOAP_KEYSEQ_MAX KEYCONF_SEQ_MAX /* longest key sequence, e.g. "gg" */
 
 typedef enum {
     MODE_NORMAL,
@@ -39,7 +41,7 @@ typedef struct {
     int linewise;  /* paste as whole lines below the cursor */
 } Register;
 
-typedef struct TrimEditor {
+typedef struct SoapEditor {
     Layout layout;
     Tree tree;
     const Theme *theme;
@@ -55,14 +57,14 @@ typedef struct TrimEditor {
     Pos vanchor;                       /* fixed end of a visual selection */
     int snap_pending;                  /* undo snapshot due before next insert edit */
 
-    char prompt[TRIM_PROMPT_MAX];      /* ':' / '/' input, NUL-terminated */
+    char prompt[SOAP_PROMPT_MAX];      /* ':' / '/' input, NUL-terminated */
     size_t prompt_len;
-    char last_search[TRIM_PROMPT_MAX];
-    char msg[TRIM_MSG_MAX];            /* bottom message line */
+    char last_search[SOAP_PROMPT_MAX];
+    char msg[SOAP_MSG_MAX];            /* bottom message line */
     int msg_error;
 
     KeyConf keys;                      /* live NORMAL/VISUAL/TREE bindings */
-    int pending[TRIM_KEYSEQ_MAX];      /* multi-key sequence in progress */
+    int pending[SOAP_KEYSEQ_MAX];      /* multi-key sequence in progress */
     size_t npending;
     size_t count;                      /* NORMAL/VISUAL count prefix (10dd); 0 = none */
     size_t ins_typed;                  /* INSERT: keys of a pending sequence already typed */
@@ -71,9 +73,17 @@ typedef struct TrimEditor {
 
     const void *last_focus;            /* tab content focused last (see editor_term_sync) */
 
+    /* :wiki: what the wiki tab shows, and the pages to go back to with q */
+    char wiki_topic[SOAP_WIKI_TOPIC];
+    struct {
+        char topic[SOAP_WIKI_TOPIC];
+        size_t row;
+    } wiki_back[SOAP_WIKI_BACK];
+    size_t wiki_nback;
+
     /* Set by main.c; NULL in tests. Used while :make / :run block. */
-    void (*redraw)(struct TrimEditor *ed);     /* draw a frame right now */
-    int (*cancelled)(struct TrimEditor *ed);   /* 1 if the user pressed Ctrl+C */
-} TrimEditor;
+    void (*redraw)(struct SoapEditor *ed);     /* draw a frame right now */
+    int (*cancelled)(struct SoapEditor *ed);   /* 1 if the user pressed Ctrl+C */
+} SoapEditor;
 
 #endif
