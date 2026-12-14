@@ -89,39 +89,6 @@ An Alt key that is not bound in a mode acts like Esc and then the key.
 
 ## Add a new action (C)
 
-Example: J joins the next line onto this one.
-
-1. Declare it in src/actions.h:
-
-       void act_join(TrimEditor *ed);
-
-2. Write it in src/actions_edit.c (actions_motion.c for moves,
-   actions_ui.c for windows, actions_tools.c for tools):
-
-       void act_join(TrimEditor *ed)
-       {
-           Buffer *b = editor_edit_buf(ed);   /* NULL if read-only */
-           if (!b || b->cur.row + 1 >= b->nlines || buffer_snapshot(b) < 0)
-               return;                        /* snapshot = one undo step */
-           b->cur.col = buffer_line(b, b->cur.row)->len;
-           buffer_delete_char(b, 1);          /* deleting at end of line joins */
-       }
-
-3. Add one row to the `actions[]` table in src/keymap.c:
-
-       /* name     function   modes  default keys  help */
-       { "join",   act_join,  N,     "J",          "Join lines" },
-
-   Modes, combine with |: N normal, I insert, V visual (both kinds),
-   T sidebar, TM terminal. Keys use the names above, several split by
-   spaces: "J C-j".
-
-4. `make`. J now works, `join` appears in `:wiki keys`, in new keys.conf
-   files, and can be remapped like any other action.
-
-Counts: `act_count(ed)` is the number typed before the key (1 if none).
-To make a count simply repeat your action, add it to `repeats()` in
-keymap.c. Messages: `editor_msg(ed, "...")`, errors: `editor_error()`.
-
-Then add a test (`:wiki hacking`) and a line in the right wiki page
-(`:wiki wiki`).
+A key that does something new needs a few lines of C: a function, and
+one row in the action table. The step-by-step recipe, with a complete
+example (J joins lines), is in :wiki hacking, "Recipe: a new key".

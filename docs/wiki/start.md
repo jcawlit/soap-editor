@@ -67,4 +67,5 @@ Ctrl+c only reminds you how to quit.
 
 `:wiki windows` (windows, moving and resizing them, workspaces),
 `:wiki terminal` (run code),
-`:wiki keybindings` (change keys, e.g. jj for Esc).
+`:wiki keybindings` (change keys, e.g. jj for Esc),
+`:wiki hacking` (change soap itself: build, debug, recipes).

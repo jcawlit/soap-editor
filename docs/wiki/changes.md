@@ -3,6 +3,22 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-13 — Tab completion; copy and paste with terminals
+
+- :wiki hacking is now a full developer guide: debugging, how a key
+  press flows, the core types, an API cheat sheet, recipes (keys,
+  commands, tool windows, programs, languages, colours, drawing,
+  windows, terminals, wiki pages, tests) and gotchas
+
+- Tab in the : prompt completes command names, file names (:e :vs :hs
+  :tabnew :run) and wiki pages; several matches are listed in the status
+  bar and Tab steps through them. See :wiki commands
+- In NORMAL a terminal's output works like a read-only file: move, /
+  search, v / V / yy to yank, and the view scrolls back with the cursor.
+  p types the yanked text into the program, and yanks paste into file
+  windows, so copying works across windows. See :wiki terminal
+- Enter on a "file:line:" error in a terminal opens that spot
+
 ## 2026-12-13 — jj leaves a terminal
 
 - [term] keys can be sequences: `term_leave = C-\ jj` leaves a terminal
