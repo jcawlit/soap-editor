@@ -46,8 +46,10 @@ debug: $(SRC) $(GEN) | build
 test: build/test_soap
 	ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1 ./build/test_soap
 
-build/test_soap: tests/test_main.c $(LIB_SRC) $(wildcard src/*.h) | build
-	$(CC) $(CSTD) $(WARN) -O1 -g $(SAN) -Isrc -o $@ tests/test_main.c $(LIB_SRC) $(LDLIBS)
+TEST_SRC := $(wildcard tests/*.c)
+
+build/test_soap: $(TEST_SRC) tests/test.h $(LIB_SRC) $(wildcard src/*.h) | build
+	$(CC) $(CSTD) $(WARN) -O1 -g $(SAN) -Isrc -o $@ $(TEST_SRC) $(LIB_SRC) $(LDLIBS)
 
 install: soap
 	install -d $(DESTDIR)$(PREFIX)/bin

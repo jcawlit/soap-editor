@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "actions.h"
+#include "clipboard.h"
 #include "editor.h"
 #include "editor_term.h"
 #include "keymap.h"
@@ -50,6 +52,27 @@ static int ctrl_c_pressed(SoapEditor *ed)
         if (term_read_key() == CTRL_KEY('c'))
             return 1;
     return 0;
+}
+
+/* Hook for yanks: the system clipboard. */
+static void copy_to_clipboard(SoapEditor *ed, const char *text, size_t len)
+{
+    (void)ed;
+    clipboard_copy(text, len);
+}
+
+/* A key, or (KEY_PASTE) everything the terminal pasted. */
+static void handle_key(SoapEditor *ed, int key)
+{
+    if (key != KEY_PASTE) {
+        keymap_handle(ed, key);
+        return;
+    }
+    size_t len;
+    char *text = term_read_paste(&len); /* owned here */
+    if (text)
+        act_paste_text(ed, text, len);
+    free(text);
 }
 
 #define MAX_POLL (2 + 64)
@@ -100,7 +123,7 @@ static void run(SoapEditor *ed)
         if ((fds[0].revents & POLLIN) || term_key_pending()) {
             int key = term_read_key();
             if (key != KEY_NONE) {
-                keymap_handle(ed, key);
+                handle_key(ed, key);
                 dirty = 1;
             }
         }
@@ -145,6 +168,7 @@ int main(int argc, char **argv)
     atexit(term_restore);
     ed->redraw = redraw_now;
     ed->cancelled = ctrl_c_pressed;
+    ed->clip_copy = copy_to_clipboard;
     update_size(ed);
     run(ed);
     term_restore();

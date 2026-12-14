@@ -48,6 +48,7 @@ int editor_close_view(SoapEditor *ed, int force);   /* :q: the window's view, th
 int editor_quit_all(SoapEditor *ed, int force);     /* :qa, :qa! */
 
 void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise);
+void editor_clip_register(SoapEditor *ed);  /* yanks: copy to the system clipboard too */
 int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end);
 
 void editor_geometry(const SoapEditor *ed, Geometry *g);

@@ -5,4 +5,8 @@ The left column is the name to use in keys.conf (`:wiki keybindings`).
 
 {{keys}}
 PROMPT  (after : or /, fixed)
-  Enter runs, Esc cancels, BS or Ctrl+h deletes a character.
+  Enter runs, Esc cancels, BS or Ctrl+h deletes a character,
+  Up / Down recall earlier commands or searches, Tab completes.
+WAITING FOR A CHARACTER (fixed)
+  after r f t F T: the character; after d c y (or in VISUAL):
+  i or a, then w " ' ` ( ) b { } B [ ]. Esc cancels.

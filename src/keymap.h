@@ -1,7 +1,7 @@
 /* keymap.h — key dispatch, the remappable action table, and keys.conf loading.
  *
- * Adding a keybinding = one row in keymap.c's `actions` table, e.g.
- *     { "join", act_join, N, "J", "Join lines" },
+ * Adding a keybinding = one row in keymap_table.c's `actions` table, e.g.
+ *     { "toggle_case", act_toggle_case, N, "~", "Toggle case" },
  * The row's name and default keys show up in keys.conf (:keys) automatically.
  * Live bindings are stored in ed->keys; users override them in
  * ~/.config/soap/keys.conf.
@@ -20,6 +20,8 @@ typedef struct {
 
 int keymap_init(SoapEditor *ed);                 /* load the built-in keys */
 void keymap_handle(SoapEditor *ed, int key);
+/* Run an action as if its keys were typed (repeats it for a count). */
+void keymap_run(SoapEditor *ed, KeyAction fn);
 KeyAction keymap_lookup(const SoapEditor *ed, Mode mode, const int *keys, size_t n);
 const KeySchema *keymap_schema(void);
 /* First key bound to `action` in mode km (KM_*), e.g. "C-\\". 0 or -1. */

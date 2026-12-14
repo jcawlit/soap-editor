@@ -156,6 +156,7 @@ void act_yank_line(SoapEditor *ed)
     if (!text)
         return;
     editor_set_register(ed, text, len, 1);
+    editor_clip_register(ed);
     editor_msg(ed, "%zu line%s yanked", n, n == 1 ? "" : "s");
 }
 
@@ -258,6 +259,7 @@ void act_visual_yank(SoapEditor *ed)
     Pos s, e;
     if (!b || yank_selection(ed, b, &s, &e) < 0)
         return;
+    editor_clip_register(ed);
     b->cur = s;
     buffer_clamp(b, 0);
     editor_set_mode(ed, MODE_NORMAL);
@@ -304,7 +306,9 @@ void act_insert_escape(SoapEditor *ed)
 void act_insert_backspace(SoapEditor *ed)
 {
     Buffer *b = insert_target(ed);
-    if (b)
+    if (b && ed->replacing) /* R: just step back over what was typed */
+        motion_left(b);
+    else if (b)
         buffer_backspace(b);
 }
 
@@ -350,6 +354,10 @@ void act_insert_key(SoapEditor *ed, int key)
     if (key < 32 || key == 127 || key > 255)
         return; /* unbound control or special key */
     Buffer *b = insert_target(ed);
-    if (b)
-        buffer_insert_char(b, (char)key);
+    if (!b)
+        return;
+    /* R: a character's first byte replaces the one under the cursor */
+    if (ed->replacing && !utf8_cont((char)key) && b->cur.col < buffer_line(b, b->cur.row)->len)
+        buffer_delete_char(b, 0);
+    buffer_insert_char(b, (char)key);
 }

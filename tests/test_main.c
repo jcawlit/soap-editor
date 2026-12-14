@@ -34,37 +34,11 @@
 #include "tree.h"
 #include "wiki.h"
 
-/* ---- tiny test harness ---------------------------------------------------------- */
+#include "test.h"
 
-static int g_checks, g_failures;
+/* ---- tiny test harness (CHECK, CHECK_STR, RUN: tests/test.h) ----------------------- */
 
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        g_checks++;                                                              \
-        if (!(cond)) {                                                           \
-            g_failures++;                                                        \
-            fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                        \
-    } while (0)
-
-#define CHECK_STR(got, want)                                                     \
-    do {                                                                         \
-        const char *g_ = (got), *w_ = (want);                                    \
-        g_checks++;                                                              \
-        if (!g_ || strcmp(g_, w_) != 0) {                                        \
-            g_failures++;                                                        \
-            fprintf(stderr, "  FAIL %s:%d: got \"%s\", want \"%s\"\n", __FILE__, \
-                    __LINE__, g_ ? g_ : "(null)", w_);                           \
-        }                                                                        \
-    } while (0)
-
-#define RUN(test)                    \
-    do {                             \
-        printf("  %-34s", #test);    \
-        int before_ = g_failures;    \
-        test();                      \
-        puts(g_failures == before_ ? "ok" : "FAILED"); \
-    } while (0)
+int g_checks, g_failures;
 
 /* ---- helpers --------------------------------------------------------------------- */
 
@@ -104,7 +78,7 @@ static void rm_rf(const char *path)
     }
 }
 
-static const char *tmp_path(const char *name)
+const char *tmp_path(const char *name)
 {
     static char buf[4][1024];
     static int i;
@@ -113,7 +87,7 @@ static const char *tmp_path(const char *name)
     return buf[i];
 }
 
-static void write_file(const char *path, const char *text)
+void write_file(const char *path, const char *text)
 {
     FILE *f = fopen(path, "w");
     if (!f) {
@@ -124,7 +98,7 @@ static void write_file(const char *path, const char *text)
     fclose(f);
 }
 
-static char *read_file(const char *path)
+char *read_file(const char *path)
 {
     FILE *f = fopen(path, "r");
     if (!f)
@@ -136,7 +110,7 @@ static char *read_file(const char *path)
     return buf;
 }
 
-static Buffer *buf_from(const char *text)
+Buffer *buf_from(const char *text)
 {
     Buffer *b = buffer_new();
     buffer_insert_text(b, (Pos){ 0, 0 }, text, strlen(text), NULL);
@@ -146,7 +120,7 @@ static Buffer *buf_from(const char *text)
 }
 
 /* Whole buffer as one string, lines joined by '\n' (static storage). */
-static const char *text_of(const Buffer *b)
+const char *text_of(const Buffer *b)
 {
     static char out[4096];
     size_t len;
@@ -156,7 +130,7 @@ static const char *text_of(const Buffer *b)
     return out;
 }
 
-static SoapEditor *editor_in(const char *dir)
+SoapEditor *editor_in(const char *dir)
 {
     SoapEditor *ed = editor_new();
     if (!ed || keymap_init(ed) < 0 || editor_start(ed, dir) < 0) {
@@ -169,13 +143,13 @@ static SoapEditor *editor_in(const char *dir)
 }
 
 /* Feed ordinary characters as keystrokes. */
-static void type(SoapEditor *ed, const char *keys)
+void type(SoapEditor *ed, const char *keys)
 {
     for (; *keys; keys++)
         keymap_handle(ed, (unsigned char)*keys);
 }
 
-static void command(SoapEditor *ed, const char *line)
+void command(SoapEditor *ed, const char *line)
 {
     keymap_handle(ed, ':');
     type(ed, line);
@@ -879,8 +853,8 @@ static void test_keyconf_lockout(void)
     KeyConfError err;
     CHECK(keyconf_load(keymap_schema(), "[normal]\n\ncommand =\n", kc, &err) < 0);
     CHECK(err.line == 3 && strstr(err.msg, "lockout protection: [normal] must keep command"));
-    CHECK(keyconf_load(keymap_schema(), "[normal]\ncommand = ;\n", kc, &err) == 0);
-    CHECK_STR(bound_to(kc, KM_NORMAL, ";"), "command");     /* moving ':' is fine */
+    CHECK(keyconf_load(keymap_schema(), "[normal]\ncommand = Q\n", kc, &err) == 0);
+    CHECK_STR(bound_to(kc, KM_NORMAL, "Q"), "command");     /* moving ':' is fine */
     CHECK(bound_to(kc, KM_NORMAL, ":") == NULL);
     CHECK(keyconf_load(keymap_schema(), "[tree]\ncommand =\nleave_tree =\n", kc, &err) == 0);
     CHECK(keyconf_load(keymap_schema(), "[tree]\ncommand =\nfocus_right =\nleave_tree =\n",
@@ -1710,8 +1684,10 @@ static void test_term_tabs(void)
     keymap_handle(ed, CTRL_KEY('\\'));
     keymap_handle(ed, CTRL_KEY('h'));                             /* focus the code pane */
     CHECK(w->active == 0 && ed->mode == MODE_NORMAL);
-    keymap_handle(ed, CTRL_KEY('l'));                             /* back: auto TERM */
-    CHECK(w->active == 1 && ed->mode == MODE_TERM);
+    keymap_handle(ed, CTRL_KEY('l'));                             /* back: still NORMAL */
+    CHECK(w->active == 1 && ed->mode == MODE_NORMAL);
+    type(ed, "i");                                                /* i types into it */
+    CHECK(ed->mode == MODE_TERM);
 
     ABuf ab = { 0 };                                              /* renders */
     editor_scroll(ed);
@@ -1916,7 +1892,7 @@ static void test_wiki(void)
     CHECK(wiki_npages >= 5 && wiki_find("keybindings") && !wiki_find("nope"));
     for (size_t i = 0; i < wiki_npages; i++)       /* every page has a title */
         CHECK(strncmp(wiki_pages[i].lines[0], "# ", 2) == 0);
-    CHECK(keymap_apply_text(ed, "[insert]\nescape = Esc jj\n[normal]\ndelete_line = D\n", &err) == 0);
+    CHECK(keymap_apply_text(ed, "[insert]\nescape = Esc jj\n[normal]\ndelete_line = Q\n", &err) == 0);
 
     CHECK(commands_execute(ed, "wiki") == 0);
     Buffer *b = editor_buf(ed);
@@ -1928,7 +1904,7 @@ static void test_wiki(void)
     keymap_handle(ed, KEY_ENTER);
     CHECK(strcmp(editor_buf(ed)->path, "*wiki:keys*") == 0);
     CHECK(strstr(tab_text(ed), "escape           = Esc jj") != NULL);   /* live keys */
-    CHECK(strstr(tab_text(ed), "delete_line      = D ") != NULL);
+    CHECK(strstr(tab_text(ed), "delete_line      = Q ") != NULL);
     CHECK(strstr(tab_text(ed), "{{") == NULL);
 
     CHECK(commands_execute(ed, "wiki commands") == 0);           /* page by name */
@@ -2242,8 +2218,7 @@ static void test_term_copy(void)
     char *cmd = strdup("echo P$((3*3))");
     editor_set_register(ed, cmd, strlen(cmd), 0);
     keymap_handle(ed, CTRL_KEY('h'));                             /* onto the terminal */
-    CHECK(editor_term(ed) == tp && ed->mode == MODE_TERM);
-    keymap_handle(ed, CTRL_KEY('\\'));
+    CHECK(editor_term(ed) == tp && ed->mode == MODE_NORMAL);
     type(ed, "p");                                                /* types it into the shell */
     CHECK(ed->mode == MODE_TERM);
     keymap_handle(ed, KEY_ENTER);
@@ -2355,8 +2330,10 @@ static void test_focus_dirs(void)
     CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
     keymap_handle(ed, CTRL_KEY('h'));                            /* out of the terminal */
     CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
-    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: types again */
-    CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: NORMAL */
+    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 1);
+    type(ed, "a");                                               /* a types into it */
+    CHECK(ed->mode == MODE_TERM);
     editor_free(ed);
     CHECK(no_children());
 }
@@ -2371,13 +2348,13 @@ static void test_keys_upgrade(void)
     CHECK(f != NULL);
     if (!f)
         return;
-    fputs("# old header\n# INSERT-mode keys are fixed.\n\n[normal]\ndelete_line = D\n"
+    fputs("# old header\n# INSERT-mode keys are fixed.\n\n[normal]\ndelete_line = Q\n"
           "\n[commands]\n#   :w   Save\n", f);
     fclose(f);
     CHECK(commands_execute(ed, "keys") == 0);
     CHECK(strstr(ed->msg, "Added new sections") != NULL);
     const char *t = tab_text(ed);
-    CHECK(strstr(t, "delete_line = D") && strstr(t, "[insert]") && strstr(t, "[term]"));
+    CHECK(strstr(t, "delete_line = Q") && strstr(t, "[insert]") && strstr(t, "[term]"));
     CHECK(strstr(t, "INSERT-mode keys are fixed") == NULL && strstr(t, "[normal]") != NULL);
     KeyConfError err;
     CHECK(keymap_apply_text(ed, t, &err) == 0);
@@ -2525,6 +2502,7 @@ int main(void)
     RUN(test_pty_spawn_exit);
     RUN(test_pty_keys_resize_hangup);
     RUN(test_term_tabs);
+    run_editing_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -8,6 +8,7 @@
 #include "commands.h"
 #include "complete.h"
 #include "editor.h"
+#include "history.h"
 #include "search.h"
 
 /* ---- search --------------------------------------------------------------------- */
@@ -44,6 +45,7 @@ static void open_prompt(SoapEditor *ed, Mode kind)
 {
     ed->prompt_return = ed->mode == MODE_TREE ? MODE_TREE : MODE_NORMAL;
     complete_reset(ed);
+    history_reset(ed);
     ed->prompt_len = 0;
     ed->prompt[0] = '\0';
     ed->msg[0] = '\0';
@@ -71,6 +73,7 @@ void act_prompt_submit(SoapEditor *ed)
 {
     Mode kind = ed->mode;
     complete_reset(ed);
+    history_add(&ed->hist[kind == MODE_COMMAND ? 0 : 1], ed->prompt);
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
     if (kind == MODE_COMMAND) {
         commands_execute(ed, ed->prompt);

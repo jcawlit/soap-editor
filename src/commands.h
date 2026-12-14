@@ -30,6 +30,11 @@ int cmd_run(SoapEditor *ed, const CmdArgs *a);
 int cmd_term(SoapEditor *ed, const CmdArgs *a);
 int cmd_tabterm(SoapEditor *ed, const CmdArgs *a);
 int cmd_wiki(SoapEditor *ed, const CmdArgs *a);
+/* commands_files.c, commands_grep.c */
+int cmd_create(SoapEditor *ed, const CmdArgs *a);
+int cmd_rename(SoapEditor *ed, const CmdArgs *a);
+int cmd_delete(SoapEditor *ed, const CmdArgs *a);
+int cmd_grep(SoapEditor *ed, const CmdArgs *a);
 /* commands_ws.c */
 int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
 int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */

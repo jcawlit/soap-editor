@@ -3,10 +3,10 @@
 
 #include <ctype.h>
 #include <stdint.h>
+#include <string.h>
 
-enum { CLS_SPACE, CLS_WORD, CLS_PUNCT };
 
-static int char_class(char ch)
+int motion_char_class(char ch)
 {
     unsigned char c = (unsigned char)ch;
     if (c == ' ' || c == '\t')
@@ -20,7 +20,7 @@ static int char_class(char ch)
 static int class_at(const Buffer *b, Pos p)
 {
     const Line *l = &b->lines[p.row];
-    return p.col < l->len ? char_class(l->s[p.col]) : CLS_SPACE;
+    return p.col < l->len ? motion_char_class(l->s[p.col]) : CLS_SPACE;
 }
 
 static void set_col(Buffer *b, size_t col, int allow_eol)
@@ -99,12 +99,12 @@ void motion_word_next(Buffer *b)
     const Line *l = &b->lines[p.row];
     int start = class_at(b, p);
     if (start != CLS_SPACE)
-        while (p.col < l->len && char_class(l->s[p.col]) == start)
+        while (p.col < l->len && motion_char_class(l->s[p.col]) == start)
             p.col = buffer_next_col(l, p.col);
     for (;;) {
         l = &b->lines[p.row];
         if (p.col < l->len) {
-            if (char_class(l->s[p.col]) != CLS_SPACE)
+            if (motion_char_class(l->s[p.col]) != CLS_SPACE)
                 break;
             p.col++;
             continue;
@@ -121,7 +121,7 @@ void motion_word_next(Buffer *b)
 }
 
 /* Step one position back; the end of the previous line is a valid stop. */
-static int step_back(const Buffer *b, Pos *p)
+int motion_step_back(const Buffer *b, Pos *p)
 {
     if (p->col > 0) {
         p->col = buffer_prev_col(&b->lines[p->row], p->col);
@@ -138,21 +138,127 @@ static int step_back(const Buffer *b, Pos *p)
 void motion_word_prev(Buffer *b)
 {
     Pos p = b->cur;
-    if (!step_back(b, &p))
+    if (!motion_step_back(b, &p))
         return;
     while (class_at(b, p) == CLS_SPACE) {
-        if (b->lines[p.row].len == 0 || !step_back(b, &p))
+        if (b->lines[p.row].len == 0 || !motion_step_back(b, &p))
             goto done;
     }
     const Line *l = &b->lines[p.row];
-    int cls = char_class(l->s[p.col]);
+    int cls = motion_char_class(l->s[p.col]);
     while (p.col > 0) {
         size_t q = buffer_prev_col(l, p.col);
-        if (char_class(l->s[q]) != cls)
+        if (motion_char_class(l->s[q]) != cls)
             break;
         p.col = q;
     }
 done:
     b->cur = p;
     set_col(b, p.col, 0);
+}
+
+/* Step one position forward; the end of a line is a stop before the next. */
+int motion_step_fwd(const Buffer *b, Pos *p)
+{
+    const Line *l = &b->lines[p->row];
+    if (p->col < l->len) {
+        p->col = buffer_next_col(l, p->col);
+        return 1;
+    }
+    if (p->row + 1 >= b->nlines)
+        return 0;
+    p->row++;
+    p->col = 0;
+    return 1;
+}
+
+/* e: forward to the last character of the current or next word. */
+void motion_word_end(Buffer *b)
+{
+    Pos p = b->cur;
+    if (!motion_step_fwd(b, &p))
+        return;
+    while (class_at(b, p) == CLS_SPACE)
+        if (!motion_step_fwd(b, &p))
+            return;
+    const Line *l = &b->lines[p.row];
+    int cls = motion_char_class(l->s[p.col]);
+    for (;;) {
+        size_t q = buffer_next_col(l, p.col);
+        if (q >= l->len || motion_char_class(l->s[q]) != cls)
+            break;
+        p.col = q;
+    }
+    b->cur = p;
+    set_col(b, p.col, 0);
+}
+
+void motion_first_nonblank(Buffer *b)
+{
+    const Line *l = buffer_line(b, b->cur.row);
+    size_t c = 0;
+    while (c < l->len && (l->s[c] == ' ' || l->s[c] == '\t'))
+        c++;
+    set_col(b, c, 0);
+}
+
+/* Scan from `p` (on an open or close bracket) for its partner. */
+int motion_partner(const Buffer *b, Pos p, Pos *out)
+{
+    char ch = b->lines[p.row].s[p.col];
+    const char *k = strchr(MOTION_PAIRS, ch);
+    int open = (k - MOTION_PAIRS) % 2 == 0;
+    char mate = open ? k[1] : k[-1];
+    long depth = 0;
+    for (;;) {
+        const Line *l = &b->lines[p.row];
+        if (p.col < l->len) {
+            if (l->s[p.col] == ch)
+                depth++;
+            else if (l->s[p.col] == mate && --depth == 0) {
+                *out = p;
+                return 1;
+            }
+        }
+        if (!(open ? motion_step_fwd(b, &p) : motion_step_back(b, &p)))
+            return 0;
+    }
+}
+
+int motion_match_pair(Buffer *b)
+{
+    const Line *l = buffer_line(b, b->cur.row);
+    Pos p = b->cur, to;
+    while (p.col < l->len && !(l->s[p.col] && strchr(MOTION_PAIRS, l->s[p.col])))
+        p.col++;
+    if (p.col >= l->len || !motion_partner(b, p, &to))
+        return 0;
+    b->cur = to;
+    set_col(b, to.col, 0);
+    return 1;
+}
+
+int motion_find_char(Buffer *b, char ch, int forward, int till, int again, size_t count)
+{
+    const Line *l = buffer_line(b, b->cur.row);
+    size_t c = b->cur.col, hit = c;
+    if (count == 0)
+        count = 1;
+    /* ; after t would stop at once on the same char: start one further */
+    if (again && till && c < l->len && ((forward && c + 1 < l->len && l->s[c + 1] == ch) ||
+                               (!forward && c > 0 && l->s[c - 1] == ch)))
+        c = forward ? c + 1 : c - 1;
+    while (count) {
+        if (forward ? c + 1 >= l->len : c == 0)
+            return 0;
+        c = forward ? c + 1 : c - 1;
+        if (l->s[c] == ch) {
+            hit = c;
+            count--;
+        }
+    }
+    if (till)
+        hit = forward ? hit - 1 : hit + 1;
+    set_col(b, hit, 0);
+    return 1;
 }

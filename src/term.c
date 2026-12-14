@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -20,8 +21,10 @@ static volatile sig_atomic_t g_resized = 0;
 static int g_unread = -1; /* byte read after a lone Esc, returned next */
 static int g_wake[2] = { -1, -1 }; /* self-pipe: SIGWINCH wakes the poll() loop */
 
-static const char ENTER_SCREEN[] = "\x1b[?1049h\x1b[2J\x1b[H";
-static const char LEAVE_SCREEN[] = "\x1b[0m\x1b[2 q\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l";
+/* ?2004h: bracketed paste, so pasted text arrives as one KEY_PASTE. */
+static const char ENTER_SCREEN[] = "\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[H";
+static const char LEAVE_SCREEN[] =
+    "\x1b[?2004l\x1b[0m\x1b[2 q\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l";
 
 /* Async-signal-safe: only write() and tcsetattr(). */
 void term_restore(void)
@@ -177,20 +180,27 @@ static int read_escape(void)
     if (!read_byte(&b))
         return KEY_ESC;
     if (a == '[' && b >= '0' && b <= '9') {
-        if (!read_byte(&c))
-            return KEY_ESC;
+        int num = b - '0';
+        for (;;) { /* ESC [ number: 3~ is Delete, 200~ starts a paste */
+            if (!read_byte(&c))
+                return KEY_ESC;
+            if (c < '0' || c > '9' || num > 1000)
+                break;
+            num = num * 10 + (c - '0');
+        }
         if (c == ';') { /* modified key such as ESC[1;5C: skip modifier */
             unsigned char mod, fin;
             if (!read_byte(&mod) || !read_byte(&fin))
                 return KEY_ESC;
             b = fin;
         } else if (c == '~') {
-            switch (b) {
-            case '1': case '7': return KEY_HOME;
-            case '3': return KEY_DELETE;
-            case '4': case '8': return KEY_END;
-            case '5': return KEY_PAGE_UP;
-            case '6': return KEY_PAGE_DOWN;
+            switch (num) {
+            case 1: case 7: return KEY_HOME;
+            case 3: return KEY_DELETE;
+            case 4: case 8: return KEY_END;
+            case 5: return KEY_PAGE_UP;
+            case 6: return KEY_PAGE_DOWN;
+            case 200: return KEY_PASTE;
             default: return KEY_NONE;
             }
         } else {
@@ -221,4 +231,32 @@ int term_read_key(void)
     if (n != 1)
         return KEY_NONE; /* timeout, EINTR (e.g. SIGWINCH) */
     return c == KEY_ESC ? read_escape() : c;
+}
+
+/* After KEY_PASTE: the pasted bytes, up to the closing ESC [ 201 ~. */
+char *term_read_paste(size_t *len)
+{
+    static const char end[] = "\x1b[201~";
+    size_t n = 0, cap = 4096, k = sizeof end - 1;
+    char *s = malloc(cap); /* the caller frees it */
+    unsigned char c;
+    if (!s)
+        return NULL;
+    while (read_byte(&c)) { /* stops at the end marker, or ~100 ms of silence */
+        if (n + 1 >= cap) {
+            char *p = cap < (64u << 20) ? realloc(s, cap * 2) : NULL;
+            if (!p)
+                break;
+            s = p;
+            cap *= 2;
+        }
+        s[n++] = (char)c;
+        if (n >= k && memcmp(s + n - k, end, k) == 0) {
+            n -= k;
+            break;
+        }
+    }
+    s[n] = '\0';
+    *len = n;
+    return s;
 }

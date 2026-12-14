@@ -100,7 +100,26 @@ window_prev in :keys (they have no key by default; :wiki keybindings).
     j k            move (arrows too)
     Enter          open the file, or fold / unfold the folder
     .              show / hide dotfiles
+    a              new file next to the selection (inside an open
+                   folder); end the name with / for a folder
+    r              rename or move the selection
+    d              delete the selection (a file or an empty folder)
+    R              reread the folders from disk
     Esc or Ctrl+l  back to the windows
+
+a, r and d fill in the : prompt (":create src/", ":rename old old",
+":delete path") so you can read and edit the command before Enter;
+Esc cancels. The same commands work from anywhere:
+
+    :create path/name.c   a new empty file (missing folders are made);
+                          it never overwrites one that exists
+    :create path/dir/     a new folder
+    :rename old new       rename or move; open windows follow the file
+    :delete path          a file, or an empty folder. A whole folder
+                          tree is never deleted from soap: empty it
+                          first, or use a terminal
+
+Paths are relative to where you started soap; Tab completes them.
 
 The sidebar's top folder is where you started soap. :make, :run and
 terminals start there too.

@@ -1,5 +1,5 @@
 /* actions.h — everything a key can do. Each action is `void act_x(SoapEditor *)`
- * and is bound to keys in keymap.c's tables. Fallback actions (typing into a
+ * and is bound to keys in keymap_table.c's table. Fallback actions (typing into a
  * buffer or the prompt) also receive the key.
  */
 #ifndef SOAP_ACTIONS_H
@@ -20,6 +20,15 @@ void act_top(SoapEditor *ed);
 void act_bottom(SoapEditor *ed);
 void act_half_down(SoapEditor *ed);
 void act_half_up(SoapEditor *ed);
+void act_word_end(SoapEditor *ed);
+void act_first_nonblank(SoapEditor *ed);
+void act_match_pair(SoapEditor *ed);
+void act_find(SoapEditor *ed);              /* f t F T wait for a character */
+void act_find_back(SoapEditor *ed);
+void act_till(SoapEditor *ed);
+void act_till_back(SoapEditor *ed);
+void act_repeat_find(SoapEditor *ed);       /* ; */
+void act_repeat_find_back(SoapEditor *ed);  /* , */
 
 /* The count typed before a key (10dd), or 1. */
 static inline size_t act_count(const SoapEditor *ed) { return ed->count ? ed->count : 1; }
@@ -45,6 +54,24 @@ void act_search_prompt(SoapEditor *ed);
 void act_command_prompt(SoapEditor *ed);
 void act_quit_hint(SoapEditor *ed);
 
+/* Operators d c y (operator.c) and the edits in actions_change.c */
+void act_op_delete(SoapEditor *ed);
+void act_op_change(SoapEditor *ed);
+void act_op_yank(SoapEditor *ed);
+void act_delete_to_end(SoapEditor *ed);     /* D */
+void act_change_to_end(SoapEditor *ed);     /* C */
+void act_replace_char(SoapEditor *ed);      /* r */
+void act_replace_mode(SoapEditor *ed);      /* R */
+void act_join(SoapEditor *ed);              /* J */
+void act_paste_before(SoapEditor *ed);      /* P */
+void act_visual_change(SoapEditor *ed);     /* VISUAL c */
+void act_visual_put(SoapEditor *ed);        /* VISUAL p */
+void act_paste_text(SoapEditor *ed, const char *text, size_t len); /* terminal paste */
+
+/* Jump list (jumps.c) */
+void act_jump_back(SoapEditor *ed);         /* Ctrl+o */
+void act_jump_forward(SoapEditor *ed);
+
 /* VISUAL */
 void act_visual_yank(SoapEditor *ed);
 void act_visual_delete(SoapEditor *ed);
@@ -65,6 +92,8 @@ void act_prompt_backspace(SoapEditor *ed);
 void act_prompt_complete(SoapEditor *ed);          /* Tab in the ':' prompt */
 void act_prompt_complete_back(SoapEditor *ed);     /* S-Tab */
 void act_prompt_key(SoapEditor *ed, int key);      /* fallback: type a char */
+void act_prompt_older(SoapEditor *ed);             /* Up: history (history.c) */
+void act_prompt_newer(SoapEditor *ed);             /* Down */
 
 /* UI: focus, sidebar, tabs, workspaces */
 void act_focus_left(SoapEditor *ed);
@@ -103,5 +132,9 @@ void act_tree_down(SoapEditor *ed);
 void act_tree_up(SoapEditor *ed);
 void act_tree_open(SoapEditor *ed);
 void act_tree_toggle_hidden(SoapEditor *ed);
+void act_tree_create(SoapEditor *ed);       /* sidebar file ops (commands_files.c) */
+void act_tree_rename(SoapEditor *ed);
+void act_tree_delete(SoapEditor *ed);
+void act_tree_rescan(SoapEditor *ed);
 
 #endif

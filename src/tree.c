@@ -209,3 +209,90 @@ int tree_select_path(Tree *t, const char *path)
     }
     return 0;
 }
+
+/* ---- rescan: after files are created, renamed or deleted ---------------------------- */
+
+typedef struct {
+    char **paths;
+    size_t n, cap;
+} PathList;
+
+static int collect_expanded(const TreeNode *n, PathList *l)
+{
+    for (size_t i = 0; i < n->nchildren; i++) {
+        const TreeNode *c = &n->children[i];
+        if (!c->is_dir || !c->expanded)
+            continue;
+        if (l->n == l->cap) {
+            size_t cap = l->cap ? l->cap * 2 : 16;
+            char **p = realloc(l->paths, cap * sizeof *p);
+            if (!p)
+                return -1;
+            l->paths = p;
+            l->cap = cap;
+        }
+        if (!(l->paths[l->n] = strdup(c->path)))
+            return -1;
+        l->n++;
+        if (collect_expanded(c, l) < 0)
+            return -1;
+    }
+    return 0;
+}
+
+static void reexpand(TreeNode *n, const PathList *l)
+{
+    for (size_t i = 0; i < n->nchildren; i++) {
+        TreeNode *c = &n->children[i];
+        for (size_t k = 0; c->is_dir && k < l->n; k++) {
+            if (strcmp(l->paths[k], c->path) != 0)
+                continue;
+            if (node_scan(c) == 0) {
+                c->expanded = 1;
+                reexpand(c, l);
+            }
+            break;
+        }
+    }
+}
+
+int tree_rescan(Tree *t)
+{
+    PathList l = { 0 };
+    TreeNode *sel = tree_selected(t);
+    char *keep = sel ? strdup(sel->path) : NULL; /* freed below */
+    int rc = collect_expanded(&t->root, &l);
+    if (rc == 0 && (rc = node_scan(&t->root)) == 0)
+        reexpand(&t->root, &l);
+    for (size_t i = 0; i < l.n; i++)
+        free(l.paths[i]);
+    free(l.paths);
+    if (tree_refresh(t) < 0)
+        rc = -1;
+    if (keep)
+        tree_select_path(t, keep);
+    free(keep);
+    return rc;
+}
+
+/* Open the folders on the way to `path` and select it. 1 if it is shown. */
+int tree_reveal(Tree *t, const char *path)
+{
+    TreeNode *n = &t->root;
+    for (;;) {
+        TreeNode *next = NULL;
+        for (size_t i = 0; i < n->nchildren && !next; i++) {
+            TreeNode *c = &n->children[i];
+            size_t len = strlen(c->path);
+            if (c->is_dir && strncmp(path, c->path, len) == 0 && path[len] == '/')
+                next = c;
+        }
+        if (!next || (!next->expanded && node_scan(next) < 0))
+            break;
+        next->expanded = 1;
+        n = next;
+    }
+    if (tree_refresh(t) < 0)
+        return 0;
+    return tree_select_path(t, path);
+}

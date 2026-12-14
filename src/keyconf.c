@@ -261,7 +261,8 @@ static int check_conflicts(Loader *L, int m)
     for (size_t i = 0; i < L->kc->nbinds[m]; i++) {
         for (size_t j = 0; j < L->kc->nbinds[m]; j++) {
             int o = i == j ? 0 : overlap(&bs[i], &bs[j]);
-            if (!o || (o == 2 && j < i))
+            int op = (L->s->actions[bs[i].action].modes & KM_OPERATOR) != 0;
+            if (!o || (o == 2 && j < i) || (o == 1 && op)) /* "d" may start "dd" */
                 continue;
             char ki[32], kj[32];
             keyconf_format_key(bs[i].keys, ki, sizeof ki);

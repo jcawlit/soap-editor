@@ -3,6 +3,31 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-13 — operators, text objects, clipboard, :grep, file ops
+
+- d c y take a motion or a text object: dw cw d$ dj dG dfx, diw ciw
+  di" da( di{ ...; dd cc yy repeat the operator. See :wiki start
+- New moves: e (end of word), ^ (first non-blank), % (matching
+  bracket), f t F T + a character, ; and , to repeat. See :wiki start
+- r replaces a character (3rx, r Enter), R is REPLACE mode, D C cc,
+  J joins lines, P pastes before. See :wiki start
+- VISUAL: c changes the selection, p pastes over it, viw vi( va"
+  select a text object. See :wiki start
+- Ctrl+o / Ctrl+p jump back / forward after gg G / n N % gd and
+  :grep / :make jumps. See :wiki start
+- Up / Down in the : and / prompts recall earlier commands and
+  searches, filtered by what is typed. See :wiki commands
+- :grep text searches the whole project; Enter jumps. :wa saves every
+  changed file, :wqa also quits. See :wiki commands
+- Sidebar: a new file or folder, r rename, d delete, R reread; also
+  :create :rename :delete. See :wiki windows
+- Yanks also go to the system clipboard, and pasting with the
+  terminal (Ctrl+Shift+V) inserts the text as-is. See :wiki start
+- Moving onto a terminal now stays in NORMAL (i types into it), so you
+  can pass over it to another window. See :wiki terminal
+- The hacking guide has new recipes: a key that waits for a
+  character, a motion for operators, a text object. See :wiki hacking
+
 ## 2026-12-13 — Tab completion; copy and paste with terminals
 
 - :wiki hacking is now a full developer guide: debugging, how a key

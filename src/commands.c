@@ -126,6 +126,41 @@ static int cmd_write(SoapEditor *ed, const CmdArgs *a)
     return save_current(ed);
 }
 
+/* :wa — save every changed file in every window and workspace. */
+static int cmd_write_all(SoapEditor *ed, const CmdArgs *a)
+{
+    (void)a;
+    size_t saved = 0, failed = 0;
+    for (size_t w = 0; w < ed->layout.nws; w++) {
+        for (size_t p = 0; p < ed->layout.ws[w].npanes; p++) {
+            Buffer *b = ed->layout.ws[w].panes[p].view.buf;
+            if (!b || b->kind != BUF_FILE || !b->dirty)
+                continue; /* also skips a buffer shown twice, once saved */
+            if (buffer_save(b) < 0) {
+                failed++;
+                editor_error(ed, "Cannot write %s: %s", editor_display_path(ed, b->path),
+                             strerror(errno));
+                continue;
+            }
+            saved++;
+            if (is_keys_file(b) && reload_keys(ed, b) < 0)
+                return -1;
+        }
+    }
+    if (failed)
+        return -1;
+    editor_msg(ed, "%zu file%s written", saved, saved == 1 ? "" : "s");
+    return 0;
+}
+
+/* :wqa — save everything, then quit. */
+static int cmd_write_quit_all(SoapEditor *ed, const CmdArgs *a)
+{
+    if (cmd_write_all(ed, a) < 0)
+        return -1;
+    return editor_quit_all(ed, a->bang);
+}
+
 static int cmd_quit(SoapEditor *ed, const CmdArgs *a)
 {
     return editor_close_view(ed, a->bang);
@@ -232,6 +267,8 @@ static const Command commands[] = {
     { "q",      cmd_quit,       "Close the window (:q! discards changes)",    0 },
     { "qa",     cmd_quit_all,   "Quit soap (:qa! discards unsaved changes)",  0 },
     { "wq",     cmd_write_quit, "Save and close the window",                  0 },
+    { "wa",     cmd_write_all,  "Save every changed file",                    0 },
+    { "wqa",    cmd_write_quit_all, "Save every changed file and quit soap",  0 },
     { "e",      cmd_edit,       "Show a file in this window: :e path (:e! discards)", 0 },
     { "vs",     cmd_vsplit,     "Vertical split: window to the right, :vs [path]", 0 },
     { "hs",     cmd_hsplit,     "Horizontal split: window below, :hs [path]", 0 },
@@ -239,6 +276,10 @@ static const Command commands[] = {
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
     { "s",      cmd_substitute, "Replace: :s/old/new/g, :%s/old/new/g",        1 },
+    { "grep",   cmd_grep,       "Search all files: :grep text; Enter jumps",  0 },
+    { "create", cmd_create,     "New file (or folder/): :create path",        0 },
+    { "rename", cmd_rename,     "Rename or move: :rename old new",            0 },
+    { "delete", cmd_delete,     "Delete a file or empty folder: :delete path", 0 },
     { "funcs",  cmd_funcs,      "List C functions in the file; Enter jumps",  0 },
     { "make",   cmd_make,       "Run make [args] in the workspace root",      0 },
     { "run",    cmd_run,        "Run a program, output in a window",          0 },

@@ -23,10 +23,16 @@ soap src/main.c # edit a file
 
 | Keys / command | Action |
 |---|---|
-| `h j k l`, `w b`, `gg G` | Move |
-| `i a I A o O`, `x dd yy p u` | Edit, undo |
+| `h j k l`, `w b e`, `0 ^ $`, `gg G` | Move |
+| `%`, `f t F T` + char, `; ,` | Matching bracket, jump to a character on the line |
+| `i a I A o O`, `x dd yy p P u` | Edit, paste after / before, undo |
+| `r R`, `D C cc`, `J` | Replace a character / REPLACE mode, delete or change to end of line / the line, join lines |
+| `d c y` + motion or `iw aw i" i( i{ ...` | Operators: `dw`, `cw`, `ciw`, `di"`, `da(`, `d3j` |
+| `Ctrl+o` / `Ctrl+p` | Jump back / forward (after `gg G / n % gd`, `:grep`) |
 | `10dd`, `5j`, `3x`, `10G` | Counts work on moves and edits (`10G` = line 10) |
-| `v V`, `/ n N` | Visual mode, search |
+| `v V`, `/ n N` | Visual mode (`viw`, `c`, `p` over the selection), search |
+| `:grep text` | Search every file in the project; `Enter` on a result jumps |
+| `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
 | `Ctrl+h j k l` | Move between windows (sidebar included, works in terminals) |
 | `Tab` / `S-Tab` (or `gt` / `gT`) | Next / previous workspace |
@@ -34,10 +40,12 @@ soap src/main.c # edit a file
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |
 | `:ws rename NAME`, `:ws new` | Name workspaces (shown in the top bar), add more |
 | `K`, `gd`, `:funcs` | man page, go to definition, list functions |
-| `:w :q :qa :e` | Save, close the window, quit all (`!` discards), open |
+| `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open |
+| Sidebar `a r d R`, `:create :rename :delete` | New file / folder, rename, delete, reread |
+| Yank / `Ctrl+Shift+V` | Yanks go to the system clipboard; terminal paste arrives as text |
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |
-| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Ctrl+h`/`Ctrl+l` leave it, `:q` closes it |
+| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Ctrl+h`/`Ctrl+l` leave it, `i` types into it again, `:q` closes it |
 | `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |

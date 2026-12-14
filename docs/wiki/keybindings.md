@@ -47,16 +47,15 @@ to the program. To let the shell have Ctrl+l (clear) again:
 
 You can still leave with Ctrl+\ or Ctrl+h.
 
-## Leave a terminal with jj
+## Leave a terminal with jj (not recommended)
 
     [term]
     term_leave       = C-\ jj
 
 The first j goes to the shell straight away; when the second j arrives,
-soap erases the first one with Backspace and switches to NORMAL. A j
-followed by anything else is typed as normal. Backspace erases at a shell
-prompt; in a full-screen program (less, top) the j may already have done
-something there, so use Ctrl+\ in those.
+soap erases the first one with Backspace and switches to NORMAL. This
+breaks programs that use j themselves: in man, less or top, jj scrolls
+and then leaves. The default, Ctrl+\ alone, never gets in the way.
 
 ## Key names
 
@@ -76,11 +75,22 @@ Ctrl+Shift+letter cannot be bound: most terminals send the same bytes as
 Ctrl+letter. Alt (M-) combinations are the reliable extra modifier.
 An Alt key that is not bound in a mode acts like Esc and then the key.
 
+## Operators (d c y)
+
+op_delete, op_change and op_yank are operators: after their key, soap
+waits for a motion or a text object (:wiki start, "Operators"). Pressing
+the operator key twice means whole lines, so `d` also gives you dd.
+That is why `op_delete = d` may sit beside `delete_line = dd` in an
+older keys.conf without a "blocks" error. Text objects (iw, i( ...)
+and the character after r f t F T are not keys.conf bindings: they are
+fixed.
+
 ## Errors you may see
 
     X (a) blocks XY (b)   a key is also the start of a longer one in the
                           same mode, so the longer one could never run;
-                          change one of them
+                          change one of them (operators are the
+                          exception, see above)
     bound to both         the same keys on two actions in one mode
     already set on line   the action appears twice; keep one line
     lockout protection    some actions must keep a key (escape in
@@ -91,4 +101,4 @@ An Alt key that is not bound in a mode acts like Esc and then the key.
 
 A key that does something new needs a few lines of C: a function, and
 one row in the action table. The step-by-step recipe, with a complete
-example (J joins lines), is in :wiki hacking, "Recipe: a new key".
+example (~ toggles case), is in :wiki hacking, "Recipe: a new key".

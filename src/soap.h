@@ -41,6 +41,25 @@ typedef struct {
     int linewise;  /* paste as whole lines below the cursor */
 } Register;
 
+/* Earlier ':' commands and '/' searches, oldest first (history.c). */
+#define SOAP_HIST_MAX 100
+typedef struct {
+    char *items[SOAP_HIST_MAX];  /* malloc'd strings */
+    size_t n;
+    size_t pos;                  /* Up/Down position; n = the line being typed */
+    char draft[SOAP_PROMPT_MAX]; /* what was typed before Up: also the filter */
+} History;
+
+/* Jump list for Ctrl+o / Ctrl+p (jumps.c): where big moves started. */
+#define SOAP_JUMPS_MAX 100
+typedef struct {
+    char *path;   /* malloc'd absolute path of the file */
+    Pos pos;
+} Jump;
+
+/* An operator waiting for its motion: d, c, y (operator.c). */
+typedef enum { OP_NONE, OP_DELETE, OP_CHANGE, OP_YANK } OpKind;
+
 /* Tab completion in the ':' prompt (complete.c). */
 typedef struct {
     char **items;   /* candidates, sorted; NULL when none are shown */
@@ -70,6 +89,7 @@ typedef struct SoapEditor {
     size_t prompt_len;
     Completion comp;
     char last_search[SOAP_PROMPT_MAX];
+    History hist[2];                   /* [0] ':' commands, [1] '/' searches */
     char msg[SOAP_MSG_MAX];            /* bottom message line */
     int msg_error;
 
@@ -77,6 +97,27 @@ typedef struct SoapEditor {
     int pending[SOAP_KEYSEQ_MAX];      /* multi-key sequence in progress */
     size_t npending;
     size_t count;                      /* NORMAL/VISUAL count prefix (10dd); 0 = none */
+
+    /* A key waiting for one more character: r x, f x, t x, di( ... The next
+     * key goes to `await` instead of the keymap (Esc cancels). */
+    void (*await)(struct SoapEditor *ed, int key);
+    size_t await_count;                /* the count typed before it */
+    int await_key;                     /* the key that is waiting, for the status bar */
+    int replacing;                     /* INSERT came from R: typing overwrites */
+
+    OpKind op;                         /* operator waiting for a motion (d c y) */
+    KeyAction op_fn;                   /* its action, so dd / cc / yy repeat it */
+    size_t op_count;                   /* count typed before the operator (3dw) */
+    Pos op_from;                       /* cursor when the motion started */
+    KeyAction op_motion;               /* motion still waiting for a char (df x) */
+
+    struct {
+        int ch;                        /* last f/t/F/T target; 0 = none */
+        int forward, till;
+    } last_find;                       /* repeated by ; and , */
+
+    Jump jumps[SOAP_JUMPS_MAX];
+    size_t njumps, jump_idx;           /* jump_idx == njumps: not travelling */
     size_t ins_typed;                  /* INSERT: keys of a pending sequence already typed */
     size_t ins_undo_len;               /*   ...and the state to restore if it completes */
     int ins_dirty, ins_snap_pending;
@@ -99,6 +140,8 @@ typedef struct SoapEditor {
     /* Set by main.c; NULL in tests. Used while :make / :run block. */
     void (*redraw)(struct SoapEditor *ed);     /* draw a frame right now */
     int (*cancelled)(struct SoapEditor *ed);   /* 1 if the user pressed Ctrl+C */
+    /* Copy yanked text to the system clipboard (clipboard.c); NULL in tests. */
+    void (*clip_copy)(struct SoapEditor *ed, const char *text, size_t len);
 } SoapEditor;
 
 #endif

@@ -15,8 +15,9 @@ int editor_term_open(SoapEditor *ed, TermWhere where);
 TermPane *editor_term(const SoapEditor *ed);               /* active window's, or NULL */
 size_t editor_terms(const SoapEditor *ed, TermPane **out, size_t cap); /* all live ones */
 
-/* After every key or focus change: entering a terminal tab switches to TERM
- * mode; leaving it (or the program exiting) switches back to NORMAL. */
+/* After every key or focus change: moving onto a terminal stays in NORMAL
+ * (i or a types into it); leaving it, or its program exiting, switches
+ * TERM back to NORMAL. */
 void editor_term_sync(SoapEditor *ed);
 
 int editor_term_enter(SoapEditor *ed);              /* i / a on a terminal; 1 if handled */

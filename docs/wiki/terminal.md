@@ -7,7 +7,8 @@
     :vs  /  :hs       open one to the right / below
     :tabterm          open one in a new workspace
 
-You are now in TERMINAL mode: every key goes to the shell. Run anything:
+A new terminal starts in TERMINAL mode: every key goes to the shell.
+Run anything:
 
     make && ./app
     python3 main.py
@@ -17,11 +18,16 @@ You are now in TERMINAL mode: every key goes to the shell. Run anything:
     Ctrl+h/j/k/l      move to the window left / below / above / right
     Alt+h/j/k/l       move the terminal window itself (:wiki windows)
     Ctrl+\            stay on the terminal but switch to NORMAL
-    i                 (in NORMAL on a terminal) type into it again
+    i or a            (in NORMAL on a terminal) type into it again
     :q                close the terminal and end its shell
 
-Moving onto a terminal with Ctrl+h/j/k/l types into it straight away.
+Moving onto a terminal with Ctrl+h/j/k/l leaves you in NORMAL, so you
+can pass over it to another window. Press i to type into it.
 When the program exits the window says so; q or :q closes it.
+
+To leave a terminal, use Ctrl+\ (or Ctrl+h/j/k/l). A letter sequence
+such as jj is possible (:wiki keybindings) but not recommended: it
+steals j from programs like man and less.
 
 ## Scroll, search, yank and paste (NORMAL on a terminal)
 
@@ -34,13 +40,16 @@ read-only file. The cursor starts where the program's cursor is:
     / n N               search the output
     v  V  then y        select and yank (charwise / whole lines)
     yy                  yank the line
-    p                   type the yanked text into the program
+    p  P                type the yanked text into the program
                         (newlines are Enter), then back to TERMINAL
     Enter               on a "file:line:" error: open it there
     i                   back to typing
 
 Yanks go to the same register as in files, so yank in a terminal and p
-in a file window (or the other way round) to copy across windows.
+in a file window (or the other way round) to copy across windows. They
+also go to the system clipboard (:wiki start, "Copy and paste"), and
+your terminal's paste (Ctrl+Shift+V) in TERMINAL mode goes straight to
+the program.
 Your terminal's own mouse selection still works too: soap never captures
 the mouse (hold Shift in terminals that need it).
 

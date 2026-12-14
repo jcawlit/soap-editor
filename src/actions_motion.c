@@ -106,3 +106,78 @@ static void half_page(SoapEditor *ed, int dir)
 
 void act_half_down(SoapEditor *ed) { half_page(ed, 1); }
 void act_half_up(SoapEditor *ed) { half_page(ed, -1); }
+
+void act_word_end(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_word_end(b);
+}
+
+void act_first_nonblank(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_first_nonblank(b);
+}
+
+void act_match_pair(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b && !motion_match_pair(b))
+        editor_error(ed, "No bracket under or after the cursor, or no partner");
+}
+
+/* ---- f t F T ; , : jump to a character on the line ----------------------------------- */
+
+static void find_on_line(SoapEditor *ed, int ch, int forward, int till, int again,
+                         size_t count)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || ch < 32 || ch > 126)
+        return;
+    if (!motion_find_char(b, (char)ch, forward, till, again, count))
+        editor_error(ed, "'%c' not found on this line", ch);
+}
+
+/* The key after f / t / F / T is the character to find. */
+static void got_char(SoapEditor *ed, int ch, int forward, int till)
+{
+    ed->last_find.ch = ch;
+    ed->last_find.forward = forward;
+    ed->last_find.till = till;
+    find_on_line(ed, ch, forward, till, 0, ed->await_count);
+}
+
+static void got_f(SoapEditor *ed, int ch) { got_char(ed, ch, 1, 0); }
+static void got_F(SoapEditor *ed, int ch) { got_char(ed, ch, 0, 0); }
+static void got_t(SoapEditor *ed, int ch) { got_char(ed, ch, 1, 1); }
+static void got_T(SoapEditor *ed, int ch) { got_char(ed, ch, 0, 1); }
+
+static void await_char(SoapEditor *ed, void (*fn)(SoapEditor *, int), int key)
+{
+    if (!editor_buf(ed))
+        return;
+    ed->await = fn;
+    ed->await_key = key;
+    ed->await_count = act_count(ed);
+}
+
+void act_find(SoapEditor *ed)       { await_char(ed, got_f, 'f'); }
+void act_find_back(SoapEditor *ed)  { await_char(ed, got_F, 'F'); }
+void act_till(SoapEditor *ed)       { await_char(ed, got_t, 't'); }
+void act_till_back(SoapEditor *ed)  { await_char(ed, got_T, 'T'); }
+
+/* ; repeats the last f/t/F/T, and , repeats it the other way. */
+static void repeat_find(SoapEditor *ed, int same_way)
+{
+    if (!ed->last_find.ch) {
+        editor_error(ed, "No previous f, t, F or T");
+        return;
+    }
+    int forward = same_way ? ed->last_find.forward : !ed->last_find.forward;
+    find_on_line(ed, ed->last_find.ch, forward, ed->last_find.till, 1, act_count(ed));
+}
+
+void act_repeat_find(SoapEditor *ed)      { repeat_find(ed, 1); }
+void act_repeat_find_back(SoapEditor *ed) { repeat_find(ed, 0); }

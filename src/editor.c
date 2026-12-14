@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include "complete.h"
+#include "history.h"
+#include "jumps.h"
 #include "editor_term.h"
 #include "syntax.h"
 #include "termpane.h"
@@ -63,6 +65,9 @@ void editor_free(SoapEditor *ed)
     tree_free(&ed->tree);
     free(ed->reg.text);
     complete_reset(ed);
+    history_free(&ed->hist[0]);
+    history_free(&ed->hist[1]);
+    jumps_free(ed);
     buffer_free(ed->term_copy);
     free(ed->cwd);
     free(ed);
@@ -81,6 +86,7 @@ void editor_set_mode(SoapEditor *ed, Mode m)
 {
     ed->mode = m;
     ed->npending = 0;
+    ed->replacing = 0; /* R sets it again after entering INSERT */
 }
 
 static void vmsg(SoapEditor *ed, int error, const char *fmt, va_list ap)
@@ -111,6 +117,12 @@ void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise)
 {
     free(ed->reg.text);
     ed->reg = (Register){ text, len, linewise };
+}
+
+void editor_clip_register(SoapEditor *ed)
+{
+    if (ed->clip_copy && ed->reg.text)
+        ed->clip_copy(ed, ed->reg.text, ed->reg.len);
 }
 
 /* Ordered, inclusive ends of the visual selection (anchor and cursor). */

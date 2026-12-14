@@ -5,10 +5,11 @@ Everything you need to change soap yourself. Search this page with /
 
     Build, run, install          Core types and state
     Debugging                    API cheat sheet
-    Workflow for any change      Recipes (key, command, tool window,
-    House rules                    program, language, colour, drawing,
-    Where code lives               windows, terminal, wiki page, test)
-    How a key press flows        Gotchas
+    Workflow for any change      Recipes (key, key + character, motion,
+    House rules                    text object, command, tool window,
+    Where code lives               program, language, colour, drawing,
+    How a key press flows          windows, terminal, wiki page, test)
+                                 Gotchas
 
 docs/HACKING.md in the repository has the same architecture in more
 depth, module by module.
@@ -42,7 +43,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
 - gdb: `gdb ./build/test_soap`, `run`, `bt` after a failure. For the
   editor itself, start `./soap-debug` in one terminal and attach from
   another: `gdb -p $(pgrep soap-debug)`.
-- A test failure prints `FAIL tests/test_main.c:LINE: condition` and,
+- A test failure prints `FAIL tests/test_x.c:LINE: condition` and,
   for CHECK_STR, what it got. Tests run in a temp folder with a fake
   $HOME, so they never touch your real keys.conf.
 - If the terminal is left in a strange state after a crash: `reset`.
@@ -50,7 +51,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
 ## Workflow for any change
 
 1. Code it (the recipes below).
-2. Test it: a `test_x` in tests/test_main.c (Recipe: a test).
+2. Test it: a `test_x` in tests/ (Recipe: a test).
 3. Document it: the user-facing wiki page (`:wiki wiki`), plus README.md
    or docs/HACKING.md if keys, commands or modules changed.
 4. Log it: a line in docs/wiki/changes.md (`:wiki changes`).
@@ -76,19 +77,30 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
 
 ## Where code lives (src/)
 
-    main.c            start-up, the poll() event loop
-    soap.h            SoapEditor (all state), Mode, Register
-    keymap.c          action table (name, function, modes, keys, help),
-                      dispatch: counts, sequences, fallbacks
+    main.c            start-up, the poll() event loop, paste and
+                      clipboard hooks
+    soap.h            SoapEditor (all state), Mode, Register, History,
+                      Jump, OpKind
+    keymap_table.c    the action table (name, function, modes, keys,
+                      help): every remappable key
+    keymap.c          dispatch: counts, sequences, operators, keys
+                      that wait for a character, the fixed prompt keys
     keymap_conf.c     loading / writing ~/.config/soap/keys.conf
     keyconf*.c        the keys.conf format and validation (pure)
-    actions_motion.c  h j k l w b gg G Ctrl+u/d ...
-    actions_edit.c    i a o x dd yy p u, visual mode
-    actions_ui.c      prompt, focus, windows, workspaces, sidebar
+    actions_motion.c  h j k l w b e 0 ^ $ gg G % f t F T ; , Ctrl+u/d
+    actions_edit.c    i a I A o O x dd yy p u, visual y d, INSERT keys
+    actions_change.c  r R J P, visual c p, bracketed paste
+    operator.c        d c y + motion / text object, D C (operator.h)
+    actions_ui.c      prompt, search, focus, windows, workspaces, sidebar
     actions_tools.c   K gd Enter q, terminal keys
     actions_indent.c  = and == (indent.c is the pure part)
-    commands.c        the : command table and the file commands
+    history.c         Up / Down in the : and / prompts
+    jumps.c           the jump list, Ctrl+o / Ctrl+p
+    clipboard.c       copy to the system clipboard (tools or OSC 52)
+    commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
+    commands_files.c  :create :rename :delete, sidebar a r d R
+    commands_grep.c   :grep (built in, no grep program needed)
     commands_ws.c     :ws / :workspace
     complete.c        Tab completion in the : prompt
     editor.c          lifecycle, messages, geometry, scrolling
@@ -98,30 +110,48 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     layout.c          workspaces -> windows -> one View each
     layout_tile.c     columns, sizes, moves, rectangles (pure)
     buffer.c buffer_cursor.c undo.c   text, cursor, undo (pure)
-    motion.c search.c indent.c lookup.c syntax.c syntax_md.c   pure
-    tree.c            the sidebar's file tree
+    motion.c          moves on a Buffer, incl. e % f t (pure)
+    textobj.c         text objects iw aw i" i( a{ ... (pure)
+    search.c indent.c lookup.c syntax.c syntax_md.c   pure
+    tree.c            the sidebar's file tree, rescan, reveal
     runner.c          run programs: fork + pipe + execvp, diagnostics
     termpane.c        a shell on a pty; vterm*.c is the emulator (pure)
     render*.c         draw a frame (only reads state); theme.h colours
     term.c            raw mode, key decoding, resize signal
     wiki.c            this wiki; tools/wikigen.c embeds docs/wiki/*.md
-    tests/test_main.c every test
+    tests/test.h      CHECK, CHECK_STR, RUN and the helpers
+    tests/test_main.c most tests, main()
+    tests/test_editing.c  operators, motions, r R J P, history, jumps,
+                      :grep, :wa, file ops, paste, clipboard
 
 ## How a key press flows
 
     main.c run():  poll(stdin, resize pipe, every terminal's pty)
       term_read_key()            bytes -> int key (term.h: KEY_*,
                                  CTRL_KEY('x'), KEY_ALT('h'))
+        KEY_PASTE                the terminal pasted: term_read_paste()
+                                 reads it all, act_paste_text() inserts
+                                 it (keymap is skipped)
       keymap_handle(ed, key)
-        dispatch()               digits -> ed->count (NORMAL/VISUAL);
+        dispatch()
+          ed->await set?         the key is a character for r / f / t /
+                                 a text object: give_char() calls
+                                 ed->await(ed, key); Esc cancels
+                                 digits -> ed->count (NORMAL/VISUAL);
+          ed->op and i / a?      a text object: operator_object()
                                  keys collect in ed->pending until they
                                  match a binding of the current mode
-          action found           run it: act_x(ed), count times if the
-                                 action is listed in repeats()
-          no binding             fallback(): INSERT types the key, the
-                                 : prompt adds it, TERM sends it to the
-                                 shell
-        editor_term_sync()       focus landed on a terminal -> TERM;
+          action found           ed->op set? operator_motion(ed, fn):
+                                 run the motion, then delete / change /
+                                 yank what it covered. Otherwise
+                                 keymap_run(): act_x(ed), count times
+                                 if listed in repeats(); big moves
+                                 (is_jump) go on the jump list
+          no binding             cancels a waiting operator; VISUAL i/a
+                                 starts a text object; else fallback():
+                                 INSERT types the key, the : prompt
+                                 adds it, TERM sends it to the shell
+        editor_term_sync()       focus left a terminal -> NORMAL;
                                  refresh a terminal's text copy
       editor_scroll(ed)          keep every cursor on screen
       render_frame(ed, &abuf)    one string of ANSI for the whole screen
@@ -132,7 +162,16 @@ Output from a terminal's program goes termpane_pump() -> vterm_feed()
 ## Core types and state
 
     SoapEditor (soap.h)   everything: layout, tree, mode, register,
-                          prompt, message, keys, count, wiki history
+                          prompt, message, keys, count, wiki history,
+                          prompt history (hist[2]), jump list (jumps)
+    ed->await             a function waiting for the next key as a
+                          character (r f t, text objects), with
+                          await_count and await_key (status bar)
+    ed->op                OP_DELETE / OP_CHANGE / OP_YANK waiting for
+                          a motion; op_count, op_from, op_motion
+    ed->replacing         INSERT came from R: typing overwrites
+    ed->last_find         the last f t F T, for ; and ,
+    ed->clip_copy         hook to the system clipboard (NULL in tests)
     ed->mode              MODE_NORMAL INSERT VISUAL VLINE TREE COMMAND
                           SEARCH TERM; change it with editor_set_mode()
     Layout -> Workspace -> Pane -> View   (layout.h)
@@ -145,6 +184,8 @@ Output from a terminal's program goes termpane_pump() -> vterm_feed()
                           BUF_OUTPUT BUF_WIKI BUF_TERM
     Pos                   { row, col }; col is a BYTE offset (UTF-8)
     Register (ed->reg)    text, len, linewise: what y / d / p use
+                          (one unnamed register; yanks also go to
+                          the system clipboard)
     KeyConf (ed->keys)    the live bindings, per mode section
 
 Getting at things:
@@ -179,8 +220,25 @@ Text (buffer.h; all return 0 or -1 on out-of-memory):
     buffer_next_col(l, col) / buffer_prev_col(l, col)   UTF-8 steps
     b->dirty = 1                  after changing a file's text
 
-Moving (motion.h): motion_left/right/vertical/line_start/line_end/
-top/bottom/word_next/word_prev(b, ...).
+Moving (motion.h; all pure, on a Buffer):
+
+    motion_left/right/vertical/line_start/line_end/top/bottom(b, ...)
+    motion_word_next/word_prev/word_end/first_nonblank(b)
+    motion_match_pair(b)                 % ; 0 if no bracket / partner
+    motion_find_char(b, ch, forward, till, again, count)   f t F T
+    motion_text_object(b, at, 'w', around, &from, &to)
+                                         1 = [from, to), 2 = whole lines
+    motion_char_class(c)                 CLS_SPACE / CLS_WORD / CLS_PUNCT
+    motion_step_fwd / motion_step_back(b, &pos)   one position, across
+                                         lines; 0 at the start / end
+    motion_partner(b, pos, &out)         bracket at pos -> its partner
+
+Operators (operator.h):
+
+    operator_apply(ed, OP_DELETE, from, to, linewise)
+                          delete / change / yank [from, to) as if typed:
+                          register, undo step, INSERT for a change
+    keymap_run(ed, fn)    run an action as if its key was typed
 
 Files and windows (editor.h, layout.h):
 
@@ -194,8 +252,16 @@ Files and windows (editor.h, layout.h):
 Registers and selection:
 
     editor_set_register(ed, malloc'd_text, len, linewise)  takes it
+    editor_clip_register(ed)      copy the register to the clipboard
     editor_visual_bounds(ed, &start, &end)   1 in VISUAL / V-LINE
     act_count(ed)                 count typed before the key, or 1
+
+Jumps, history, sidebar:
+
+    jumps_record(ed)              put the cursor on the jump list
+    history_add(&ed->hist[0], "line")       [0] ':' and [1] '/'
+    tree_rescan(&ed->tree)        reread every open folder
+    tree_reveal(&ed->tree, abs_path)        open folders, select it
 
 Other helpers: search_next() (search.h), lookup_word_at() (lookup.h),
 runner_capture() / runner_split_args() / parse_diagnostic_line()
@@ -204,42 +270,110 @@ editor_term_open(ed, TERM_RIGHT) (editor_term.h).
 
 ## Recipe: a new key (an action)
 
-Example: J joins the next line onto this one.
+Example: ~ toggles the case of the character under the cursor and
+moves right (3~ does three).
 
 1. Declare it in src/actions.h:
 
-       void act_join(SoapEditor *ed);
+       void act_toggle_case(SoapEditor *ed);
 
-2. Write it in the matching actions_*.c (edit / motion / ui / tools):
+2. Write it in the matching actions_*.c (edit / change / motion / ui /
+   tools); this one needs `#include <ctype.h>`:
 
-       void act_join(SoapEditor *ed)
+       void act_toggle_case(SoapEditor *ed)
        {
-           Buffer *b = editor_edit_buf(ed);   /* NULL if read-only */
-           if (!b || b->cur.row + 1 >= b->nlines || buffer_snapshot(b) < 0)
-               return;                        /* snapshot = one undo step */
-           b->cur.col = buffer_line(b, b->cur.row)->len;
-           buffer_delete_char(b, 1);          /* at end of line: joins */
+           Buffer *b = editor_edit_buf(ed);        /* NULL if read-only */
+           if (!b || b->cur.col >= buffer_line(b, b->cur.row)->len ||
+               buffer_snapshot(b) < 0)
+               return;                             /* snapshot = one undo step */
+           Line *l = &b->lines[b->cur.row];
+           unsigned char c = (unsigned char)l->s[b->cur.col];
+           l->s[b->cur.col] = (char)(isupper(c) ? tolower(c) : toupper(c));
            b->dirty = 1;
+           b->hl_valid = 0;                        /* text changed under the highlighter */
+           motion_right(b, 0);
        }
 
-3. One row in `actions[]` in src/keymap.c:
+3. One row in `actions[]` in src/keymap_table.c:
 
-       /* name     function   modes  default keys  help */
-       { "join",   act_join,  N,     "J",          "Join lines" },
+       /* name           function          modes  keys  help */
+       { "toggle_case",  act_toggle_case,  N,     "~",  "Toggle case" },
 
    Modes (combine with |): N normal, V visual, I insert, T sidebar,
-   TM terminal. Several default keys: "J C-j". No default: "". Key
-   names: :wiki keybindings ("Key names").
+   TM terminal; OP marks an operator (see Recipe: a motion). Several
+   default keys: "~ C-u". No default: "". Key names: :wiki keybindings.
+   Check the key is free first: `:wiki keys` lists every bound key,
+   and a clash fails `make test` (test_keymap_tables).
 
-4. `make`. J works, `join` shows in `:wiki keys`, and users can remap
-   it in keys.conf. Existing keys.conf files keep working: actions
+4. Counts: add `act_toggle_case` to `repeats()` in keymap.c so 3~ runs
+   it three times (or read `act_count(ed)` inside the action).
+
+5. `make`. ~ works, `toggle_case` shows in `:wiki keys`, and users can
+   remap it in keys.conf. Existing keys.conf files keep working: actions
    they do not mention keep their defaults.
 
-Counts: read `act_count(ed)` (10J), or add the function to `repeats()`
-in keymap.c to simply run it count times. A key that must never be
-unbound (so nobody locks themselves in) goes in `required[]` in
-keymap.c. Renaming an action: add the old name to `renamed[]` in
-keyconf.c so old keys.conf files still load.
+A key that must never be unbound (so nobody locks themselves in) goes
+in `required[]` in keymap_table.c. Renaming an action: add the old
+name to `renamed[]` in keyconf.c so old keys.conf files still load.
+
+## Recipe: a key that waits for a character (like r, f, t)
+
+The action stores a function in `ed->await`; dispatch() gives it the
+next key instead of looking that key up. Esc and Ctrl+c cancel.
+
+    static void got_char(SoapEditor *ed, int key)
+    {
+        editor_msg(ed, "You typed %c, count %zu", key, ed->await_count);
+    }
+
+    void act_ask(SoapEditor *ed)
+    {
+        ed->await = got_char;               /* the next key goes there */
+        ed->await_key = 'M';                /* shown in the status bar */
+        ed->await_count = act_count(ed);    /* 3M: keep the count */
+    }
+
+Bind act_ask like any action (Recipe: a new key, e.g. key "M"). The
+count must be saved in the action: it is reset before the character
+arrives. `key` is a raw key code: check `key >= 32 && key <= 126` for
+a printable character, KEY_ENTER for Enter. See replace_with() in
+actions_change.c and got_char() in actions_motion.c.
+
+## Recipe: a motion that operators can use
+
+Any action that only moves the cursor works after d c y once it is
+listed in `motion_kind()` in operator.c:
+
+    excl[]   exclusive: stops before where the cursor lands (w b h 0)
+    incl[]   inclusive: includes that character (e $ % f t)
+    line[]   linewise: whole lines from start to end row (j k gg G)
+
+Write the move as a pure function in motion.c (it gets a Buffer, sets
+b->cur), wrap it in an act_ function in actions_motion.c, add a table
+row with modes N | V, then add the act_ function to one of the three
+lists. dX, cX and yX then work, with counts (d3X, 3dX). A move that
+waits for a character (like f) works too: operator_finish() runs once
+the character arrives.
+
+## Recipe: a text object
+
+Text objects live in motion_text_object() in textobj.c. It gets the
+character typed after i or a, and returns [from, to) with `to`
+exclusive. Example: il (the line without its indent) and al (all of it):
+
+    case 'l': { /* il: the line without its indent; al: all of it */
+        const Line *l = &b->lines[at.row];
+        size_t s = 0;
+        while (!around && s < l->len && (l->s[s] == ' ' || l->s[s] == '\t'))
+            s++;
+        *from = (Pos){ at.row, s };
+        *to = (Pos){ at.row, l->len };
+        return 1;
+    }
+
+Return 0 for "no such object here" (nothing happens), 1 for a range of
+characters, 2 when the range is whole lines (from.row to to.row). It
+then works with every operator (dil, cil, yal) and in VISUAL (vil).
 
 ## Recipe: a new : command
 
@@ -277,7 +411,11 @@ removed), `a->bang` (:upper!), `a->whole_file` (:%upper). Return 0, or
 commands_ws.c: declare `int cmd_x(...)` in commands.h.
 
 If the argument is a file name, add the command's name to
-`path_cmds[]` in complete.c so Tab completes paths for it.
+`path_cmds[]` in complete.c so Tab completes paths for it. Commands
+are added to the : history automatically (Up recalls them).
+
+A command that moves the cursor far (like :grep's Enter) should call
+`jumps_record(ed)` first, so Ctrl+o can come back.
 
 ## Recipe: show text in a read-only tool window
 
@@ -393,28 +531,35 @@ pages as `:wiki name` so Enter follows them. A line that is exactly
 
 ## Recipe: a test
 
-In tests/test_main.c write a function and register it in main():
+Tests are split by topic: tests/test_main.c (with main()) and
+tests/test_editing.c; every tests/*.c is compiled in. Shared helpers
+and the CHECK macros are in tests/test.h. In test_editing.c, write a
+function and add it to run_editing_tests():
 
-    static void test_join(void)
+    static void test_toggle_case(void)
     {
-        write_file(tmp_path("j.txt"), "a\nb\n");
-        SoapEditor *ed = editor_in(tmp_path("j.txt"));
-        type(ed, "J");                     /* keys, like you type them */
-        CHECK_STR(text_of(editor_buf(ed)), "ab");
-        command(ed, "upper");              /* runs :upper */
-        CHECK(editor_buf(ed)->dirty);
+        write_file(tmp_path("tc.txt"), "  abc def\n");
+        SoapEditor *ed = editor_in(tmp_path("tc.txt"));
+        type(ed, "w3~");                   /* keys, like you type them */
+        CHECK_STR(text_of(editor_buf(ed)), "  ABC def");
+        command(ed, "q!");                 /* runs :q! */
         editor_free(ed);
     }
     ...
-    RUN(test_join);
+    RUN(test_toggle_case);
+
+A new test file: include "test.h", write `void run_x_tests(void)`,
+declare it in test.h and call it from main() in test_main.c.
 
 Helpers: `tmp_path(name)` (a path in the test folder), `write_file`,
 `read_file`, `editor_in(file or dir)`, `type(ed, "keys")`,
 `keymap_handle(ed, KEY_ENTER / CTRL_KEY('w') / KEY_ALT('h'))` for
 special keys, `command(ed, "line")`, `text_of(buffer)`,
-`buf_from("text")` for a bare Buffer, `strip_ansi()` on a rendered
-frame, `term_shows(tp, "text")` to wait for terminal output, and
-`no_children()` to check no processes leaked. CHECK(cond) and
+`buf_from("text")` for a bare Buffer, and in test_main.c only:
+`strip_ansi()` on a rendered frame, `term_shows(tp, "text")` to wait
+for terminal output, `no_children()` to check no processes leaked.
+To test the clipboard, set `ed->clip_copy` to your own function; to
+test a paste, call `act_paste_text(ed, text, len)`. CHECK(cond) and
 CHECK_STR(got, want) never stop the test; failures are counted.
 Leaks fail the run (LeakSanitizer), so free what you allocate.
 
@@ -431,7 +576,17 @@ Leaks fail the run (LeakSanitizer), so free what you allocate.
 - Never write to stdout yourself: the frame is drawn there.
 - A key that is a prefix of another in the same mode ("g" and "gg")
   waits for the next key; keys.conf rejects bindings that could never
-  fire.
+  fire. Operators (modes | OP) are the exception: "d" fires at once
+  and handles the next key itself, so "dd" on delete_line is harmless.
+- Ctrl+i is the same byte as Tab, Ctrl+m as Enter, Ctrl+[ as Esc: a
+  terminal cannot tell them apart. That is why jump_forward is Ctrl+p.
+- Before adding a default key, check `:wiki keys` for clashes. Tests
+  that remap to a "free" key (test_keyconf_lockout uses Q) break if you
+  take that key; pick another or update the test.
+- An action that waits for a character must save the count itself
+  (ed->await_count): dispatch() resets ed->count after the action.
+- Text arriving as a terminal paste never goes through keymap_handle();
+  if your mode needs pasted text, handle it in act_paste_text().
 - Alt+key and Esc then key look the same to a terminal; term.c tells
   them apart by timing (both bytes in one read means Alt).
 - Tests must not depend on your machine: use tmp_path() and the fake

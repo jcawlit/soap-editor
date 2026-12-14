@@ -1,8 +1,8 @@
 /* keyconf.h — the keys.conf format: key names, parsing, validation, writing.
  *
  * Pure logic only: strings in, structs/strings out. No files, no terminal,
- * no editor state. keymap.c supplies the action table (the "schema") and
- * does the file I/O.
+ * no editor state. keymap_table.c supplies the action table (the
+ * "schema"); keymap_conf.c does the file I/O.
  *
  *   [normal]
  *   workspace_next = Tab gt   # Next workspace
@@ -20,11 +20,14 @@
 /* The remappable modes, i.e. the sections of keys.conf. */
 enum { KM_NORMAL, KM_INSERT, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };
 #define KM_BIT(m) (1u << (m))
+/* In KeyActionDef.modes: an operator (d c y). Its key may start longer
+ * sequences ("d" and "dd"): the operator itself handles what follows. */
+#define KM_OPERATOR (1u << 15)
 
 struct SoapEditor;
 typedef void (*KeyAction)(struct SoapEditor *ed);
 
-/* One row of keymap.c's action table. */
+/* One row of keymap_table.c's action table. */
 typedef struct {
     const char *name;   /* identifier used in keys.conf */
     KeyAction fn;

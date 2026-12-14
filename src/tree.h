@@ -37,5 +37,7 @@ void tree_move(Tree *t, long delta);
 int tree_toggle(Tree *t);                  /* expand/collapse selected dir */
 int tree_toggle_hidden(Tree *t);
 int tree_select_path(Tree *t, const char *path); /* 1 if found among visible */
+int tree_rescan(Tree *t);                  /* reread every open folder from disk */
+int tree_reveal(Tree *t, const char *path); /* open folders down to path, select it */
 
 #endif

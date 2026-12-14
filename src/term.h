@@ -28,6 +28,7 @@ enum {
     KEY_PAGE_DOWN,
     KEY_DELETE,
     KEY_SHIFT_TAB,
+    KEY_PASTE,             /* bracketed paste began: read it with term_read_paste() */
     KEY_ALT_BASE = 1100,   /* Alt+c (the terminal sends ESC c) is KEY_ALT(c) */
 };
 
@@ -42,5 +43,6 @@ int term_resize_fd(void);         /* readable after SIGWINCH (poll() it); -1 bef
 int term_key_pending(void);       /* a key is buffered: read it without polling stdin */
 int term_read_key(void);          /* KEY_NONE on timeout (~100 ms) */
 int term_write(const char *s, size_t n);
+char *term_read_paste(size_t *len);  /* malloc'd text after KEY_PASTE; NULL on OOM */
 
 #endif

@@ -9,6 +9,7 @@
 
 #include "commands.h"
 #include "editor.h"
+#include "jumps.h"
 #include "editor_term.h"
 #include "lookup.h"
 #include "runner.h"
@@ -27,6 +28,7 @@ static int word_under_cursor(SoapEditor *ed, char *word, size_t cap)
 static int jump_to(SoapEditor *ed, const char *base, const char *path, size_t line, size_t col)
 {
     char full[4200];
+    jumps_record(ed); /* Ctrl+o comes back here */
     if (path[0] != '/' && base)
         snprintf(full, sizeof full, "%s/%s", base, path);
     else

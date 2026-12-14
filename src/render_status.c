@@ -14,7 +14,7 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
 {
     const Theme *th = ed->theme;
     switch (ed->mode) {
-    case MODE_INSERT: *color = th->mode_insert; return " INSERT ";
+    case MODE_INSERT: *color = th->mode_insert; return ed->replacing ? " REPLACE " : " INSERT ";
     case MODE_VISUAL: *color = th->mode_visual; return " VISUAL ";
     case MODE_VLINE:  *color = th->mode_visual; return " V-LINE ";
     case MODE_TREE:   *color = th->mode_tree;   return " TREE ";
@@ -50,10 +50,19 @@ static void pending_keys(const SoapEditor *ed, char *out, size_t cap)
     out[0] = '\0';
     if (ed->mode == MODE_INSERT || ed->mode == MODE_TERM)
         return;
+    static const char op_key[] = { 0, 'd', 'c', 'y' }; /* by OpKind */
+    char buf[64];
+    int w = snprintf(buf, sizeof buf, " ");
+    if (ed->op_count)
+        w += snprintf(buf + w, sizeof buf - (size_t)w, "%zu", ed->op_count);
+    if (ed->op)
+        w += snprintf(buf + w, sizeof buf - (size_t)w, "%c", op_key[ed->op]);
     if (ed->count)
-        n = (size_t)snprintf(out, cap, " %zu", ed->count);
-    else if (ed->npending && cap > 1)
-        out[n++] = ' ';
+        w += snprintf(buf + w, sizeof buf - (size_t)w, "%zu", ed->count);
+    if (ed->await && ed->await_key > ' ' && ed->await_key < 127)
+        w += snprintf(buf + w, sizeof buf - (size_t)w, "%c", ed->await_key);
+    if (w > 1 || ed->npending)
+        n = (size_t)snprintf(out, cap, "%s", buf) < cap ? strlen(buf) : 0;
     for (size_t i = 0; i < ed->npending && n + 1 < cap; i++)
         if (ed->pending[i] > ' ' && ed->pending[i] < 127)
             out[n++] = (char)ed->pending[i];

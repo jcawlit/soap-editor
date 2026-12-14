@@ -1,6 +1,7 @@
 # Hacking on soap
 
-Step-by-step recipes (a new key, a `:` command, a tool window, a language, a
+Step-by-step recipes (a new key, a key that waits for a character, a motion
+for operators, a text object, a `:` command, a tool window, a language, a
 colour, a test), debugging tips and an API cheat sheet are in the offline wiki:
 `:wiki hacking` (source: `docs/wiki/hacking.md`). This file is the architecture.
 
@@ -9,29 +10,36 @@ passes it to every function as `SoapEditor *ed`. Each module has one job, and
 dependencies run in one direction only:
 
 ```
-main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─► layout.c ─► buffer.c / undo.c
+main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► editor.c ─► layout.c ─► buffer.c / undo.c
    │          │            │             │                │                  ▲
-   │          └─► keyconf.c ◄────────────┘ (via keymap.h)  │   motion.c, search.c
+   │          └─► keyconf.c ◄────────────┘ (via keymap.h)  │   motion.c, textobj.c, search.c
    │                       ├─► lookup.c ─► runner.c        │   tree.c, syntax.c (standalone)
    │                       └─► editor_term.c ──────────────┴─► termpane.c ─► vterm.c
    ├─► render.c, render_text.c, render_term.c, render_status.c ─► editor.c, syntax.c, vterm.c
+   ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
 
 | File | Owns | Never touches |
 |---|---|---|
 | `buffer.c`, `buffer_cursor.c`, `undo.c` | Lines, cursor, dirty flag, load/save, undo/redo snapshots | Terminal, layout, modes |
-| `motion.c` | `h j k l w b 0 $ gg G` on a Buffer | Modes, screen |
+| `motion.c`, `textobj.c` | `h j k l w b e 0 ^ $ gg G % f t F T` and the text objects (`iw`, `i"`, `i(` ...) on a Buffer | Modes, screen |
 | `search.c` | Literal `/` search, `:s` parsing and replacing | Editor state |
-| `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list | Editing, terminal |
+| `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list, rescanning (keeping open folders open) and revealing a path | Editing, terminal |
 | `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns. `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
 | `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
 | `editor.c` | Editor lifecycle, messages, geometry, scrolling | Key decoding |
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
-| `commands.c`, `commands_tools.c` | The `:` command table. `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
-| `keymap.c`, `keymap_conf.c` | The remappable action table, fixed prompt keys, dispatch (counts, INSERT sequences); `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
+| `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
+| `commands_files.c` | `:create`, `:rename`, `:delete` and the sidebar keys `a r d R` that pre-fill them in the `:` prompt | Drawing |
+| `commands_grep.c` | `:grep`: a built-in recursive literal search whose `path:line:col:` results go to the `*output*` window | Key handling |
+| `keymap_table.c` | The remappable action table and the lockout `required[]` rules (the keys.conf "schema") | Dispatch |
+| `keymap.c`, `keymap_conf.c` | Dispatch: counts, INSERT/TERM sequences, operator-pending (`ed->op`), keys that wait for a character (`ed->await`), the jump list hook, the fixed prompt keys; `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
+| `operator.c` | `d c y` + a motion or text object, `D`, `C`, and `operator_apply()` used by visual `c` | Key lookup |
+| `history.c`, `jumps.c` | `:` / `/` prompt history (Up/Down); the jump list (`Ctrl+o` / `Ctrl+p`) | Drawing |
+| `clipboard.c` | Copying yanks to the system clipboard: `wl-copy`, `xclip`, `xsel`, `clip.exe` via fork + execvp, else an OSC 52 escape | Editor state |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
-| `actions_motion.c`, `actions_edit.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
+| `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
 | `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |
 | `syntax.c` | Highlighting: one `SyntaxDef` table per language, a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
 | `wiki.c` | `:wiki` text: page index, pages (with live `{{keys}}` / `{{commands}}` tables), search, links. Pages are `docs/wiki/*.md`, compiled in by `tools/wikigen.c` | Editor state, I/O |
@@ -43,9 +51,9 @@ main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─�
 | `termpane.c` | A shell on a pty: `forkpty`, non-blocking reads, key encoding, `TIOCSWINSZ`, SIGHUP + reaping | Editor state |
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
 | `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
-| `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), TERM-mode switching on focus, scrollback | Drawing, the pty |
+| `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
 | `theme.h` | Every colour | Everything else |
-| `term.c` | Raw mode, alternate screen, key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
+| `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
 | `render.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars, sidebar and windows; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
@@ -116,8 +124,11 @@ pops it, and closes the window when the history is empty.
   adds sections that are new since an older file was written (`:keys` runs
   it, so e.g. `[insert]` appears without a reset). All are unit-tested with
   plain strings.
-- `keymap.c` owns the schema (the action table plus the lockout `required[]`
-  rules), the live `ed->keys`, and the file I/O. `keymap_apply_text()` loads into a
+- `keymap_table.c` owns the schema (the action table plus the lockout
+  `required[]` rules); `keymap.c` and `keymap_conf.c` own the live
+  `ed->keys` and the file I/O. Rows whose modes include `KM_OPERATOR`
+  (`d c y`) may be a prefix of other bindings (`dd`): `check_conflicts()`
+  skips them, because the operator itself handles the next key. `keymap_apply_text()` loads into a
   temporary `KeyConf` and copies it into `ed->keys` only if validation passes.
 - `commands.c` implements `:keys` and `:keys reset`. After `:w`/`:wq` it also
   calls `reload_keys()` when the saved file is `keys.conf`.
@@ -168,6 +179,36 @@ globs. It then calls `runner_capture()`, which:
 blocks. Both hooks are NULL in tests. To add another tool command, build an argv
 and call `run_tool()`.
 
+## Operators, keys that wait for a character, jumps
+
+- **Waiting for a character.** `r`, `f t F T`, and the `i`/`a` of a text
+  object set `ed->await` to a function (plus `await_count`, since
+  `ed->count` is reset after every action, and `await_key` for the status
+  bar). `dispatch()` hands the next key to `give_char()`, which calls it;
+  `Esc` / `Ctrl+c` cancel.
+- **Operators.** `act_op_delete/change/yank` only set `ed->op`,
+  `ed->op_fn` and `ed->op_count`. The next resolved action goes to
+  `operator_motion()` instead of running normally: the same operator again
+  means whole lines (`dd`, `3cc`); an action listed in `motion_kind()`
+  runs (with the combined count) from `ed->op_from`, then
+  `operator_finish()` turns start and end into a range (exclusive,
+  inclusive or linewise, plus Vim's `cw` = `ce` and "`dw` stops at the end
+  of the line" rules) and calls `operator_apply()`. A motion that waits for
+  a character (`df x`) finishes from `give_char()`. Any other key cancels.
+  `i`/`a` right after an operator start a text object
+  (`motion_text_object()` in `textobj.c`); in VISUAL they select one.
+- **Jumps.** `keymap_run()` records the start of `is_jump()` actions
+  (`gg G n N % /`) when the row really changed; `jump_to()` in
+  `actions_tools.c` (gd, Enter on `:grep` / `:make` lines) records before
+  opening. Entries are a path + position, so `Ctrl+o` reopens files.
+- **History.** `act_prompt_submit()` adds the line to `ed->hist[0]` (`:`)
+  or `[1]` (`/`); `Up` / `Down` are fixed prompt keys (history.c).
+- **Clipboard and paste.** Yank paths call `editor_clip_register()`, which
+  calls the `ed->clip_copy` hook (`main.c` sets it to `clipboard_copy()`;
+  tests set their own). `term.c` enables bracketed paste (`?2004h`), so a
+  paste arrives as `KEY_PASTE`; `main.c` reads the text with
+  `term_read_paste()` and calls `act_paste_text()`, never the keymap.
+
 ## Counts and INSERT sequences
 
 - **Counts.** `dispatch()` in `keymap.c` collects digits into `ed->count`
@@ -198,9 +239,10 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   `layout_free()` call `termpane_free()`, which sends SIGHUP to the session,
   closes the master and reaps the child, escalating to SIGKILL after ~1 s.
 - **Modes.** `editor_term_sync()` runs after every key and every pty event.
-  When focus lands on a different window (or comes back from the sidebar)
-  and it shows a live terminal, it enters TERM. If the terminal's program
-  exits, it drops back to NORMAL.
+  Moving focus onto a terminal stays in NORMAL (only a message says "i or a
+  types into it"), so `Ctrl+h/j/k/l` can pass over a terminal. A new
+  terminal (`editor_term_open()`) starts in TERM. If the focused terminal's
+  program exits, or focus leaves it, TERM drops back to NORMAL.
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
   (`termpane_resize()` → `vterm_resize()` + `TIOCSWINSZ`, and the kernel
   signals the program).
@@ -216,7 +258,7 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   (newlines become CR; wrapped in bracketed-paste markers if the program
   enabled `?2004`). The copy maps one cell to one character, a blank cell
   to a space.
-- **Keys.** `[term]` sequences (`term_leave = jj`) work like `[insert]` ones:
+- **Keys.** `[term]` sequences (`term_leave = C-\ jj`) work like `[insert]` ones:
   `dispatch()` sends their printable keys to the pty at once and, if the
   sequence completes, sends one DEL per key to erase them
   (`term_untype_prefix()`). `term_leave` is a lockout requirement. `focus_left` /
@@ -255,9 +297,13 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
 
 ## Testing
 
-`tests/test_main.c` is a single, dependency-free file. Write a
-`static void test_x(void)` that uses `CHECK(cond)` / `CHECK_STR(got, want)`, then add
-`RUN(test_x);` to `main`. Tests that drive the whole editor use
+Every `tests/*.c` file is compiled into one dependency-free test binary.
+`tests/test.h` has `CHECK(cond)`, `CHECK_STR(got, want)`, `RUN()` and the
+shared helpers; `tests/test_main.c` has `main()` and most tests;
+`tests/test_editing.c` covers operators, motions, editing keys, history,
+jumps, `:grep`, `:wa`, file operations, paste and the clipboard. Write a
+`static void test_x(void)`, then add `RUN(test_x);` to `main` (or to
+`run_editing_tests()`). Tests that drive the whole editor use
 `editor_in(path)` plus `type(ed, "keys")` and `command(ed, "wq")`, which go
 through the same `keymap_handle()` path as real keystrokes. A temp-dir fixture
 (`make_fixture()`) supplies files and folders. Process tests (`:run`, man,

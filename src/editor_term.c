@@ -104,7 +104,8 @@ void editor_term_sync(SoapEditor *ed)
         if (t && t->term)
             editor_msg(ed, "The program has exited  ·  :q closes the window");
     } else if (changed && t && t->term && !t->term->exited && ed->mode == MODE_NORMAL) {
-        editor_term_enter(ed);
+        /* passing through on the way to another window: stay in NORMAL */
+        editor_msg(ed, "Terminal  ·  i or a types into it");
     }
     editor_term_copy_sync(ed);
 }

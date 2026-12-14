@@ -1,5 +1,6 @@
-/* keymap.c — every keybinding in soap: the action table, key dispatch, and
- * loading ~/.config/soap/keys.conf on top of the built-in keys. */
+/* keymap.c — key dispatch: counts, sequences, operators, keys that wait for
+ * a character, and the fixed prompt keys. The table of remappable actions
+ * is in keymap_table.c; keys.conf loading in keymap_conf.c. */
 #include "keymap.h"
 
 #include <errno.h>
@@ -11,116 +12,9 @@
 #include "actions.h"
 #include "editor.h"
 #include "editor_term.h"
+#include "jumps.h"
+#include "operator.h"
 #include "term.h"
-
-#define N KM_BIT(KM_NORMAL)
-#define V KM_BIT(KM_VISUAL)
-#define T KM_BIT(KM_TREE)
-#define TM KM_BIT(KM_TERM)
-#define I KM_BIT(KM_INSERT)
-
-/* One row per remappable action. The name is what keys.conf uses; the keys
- * are the built-in defaults (syntax: see keyconf.h / README). */
-static const KeyActionDef actions[] = {
-    /* name             function                modes  keys        help */
-    { "left",           act_left,               N | V, "h Left",   "Move left" },
-    { "down",           act_down,               N | V, "j Down",   "Move down" },
-    { "up",             act_up,                 N | V, "k Up",     "Move up" },
-    { "right",          act_right,              N | V, "l Right",  "Move right" },
-    { "word_next",      act_word_next,          N | V, "w",        "Next word" },
-    { "word_prev",      act_word_prev,          N | V, "b",        "Previous word" },
-    { "line_start",     act_line_start,         N | V, "0 Home",   "Line start" },
-    { "line_end",       act_line_end,           N | V, "$ End",    "Line end" },
-    { "top",            act_top,                N | V, "gg",       "First line" },
-    { "bottom",         act_bottom,             N | V, "G",        "Last line" },
-    { "half_page_down", act_half_down,          N | V, "C-d PgDn", "Half page down" },
-    { "half_page_up",   act_half_up,            N | V, "C-u PgUp", "Half page up" },
-    { "insert",         act_insert,             N,     "i",        "Insert before cursor" },
-    { "append",         act_append,             N,     "a",        "Insert after cursor" },
-    { "insert_start",   act_insert_start,       N,     "I",        "Insert at first non-blank" },
-    { "append_end",     act_append_end,         N,     "A",        "Insert at end of line" },
-    { "open_below",     act_open_below,         N,     "o",        "Open line below" },
-    { "open_above",     act_open_above,         N,     "O",        "Open line above" },
-    { "delete_char",    act_delete_char,        N,     "x Del",    "Delete character" },
-    { "delete_line",    act_delete_line,        N,     "dd",       "Delete line" },
-    { "yank_line",      act_yank_line,          N,     "yy",       "Yank line" },
-    { "paste",          act_paste,              N,     "p",        "Paste" },
-    { "undo",           act_undo,               N,     "u",        "Undo" },
-    { "redo",           act_redo,               N,     "C-r",      "Redo" },
-    { "visual",         act_visual,             N,     "v",        "Visual mode" },
-    { "visual_line",    act_visual_line,        N,     "V",        "Visual line mode" },
-    { "search",         act_search_prompt,      N,     "/",        "Search forward" },
-    { "search_next",    act_search_next,        N,     "n",        "Next match" },
-    { "search_prev",    act_search_prev,        N,     "N",        "Previous match" },
-    { "man_lookup",     act_lookup_man,         N,     "K",        "man page for the word under cursor" },
-    { "goto_definition", act_goto_def,          N,     "gd",       "Go to C definition" },
-    { "follow",         act_follow,             N,     "Enter",    "Jump from :funcs / *output* line" },
-    { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only window (wiki: go back)" },
-    { "reindent_lines", act_reindent_lines,     N,     "==",       "Reindent line (5== for 5 lines)" },
-    { "terminal",       act_open_terminal,      N | T, "C-t",      "Open a terminal in a split" },
-    { "command",        act_command_prompt,     N | T, ":",        "Command line" },
-    { "focus_left",     act_focus_left,         N | T | TM, "C-h", "Focus the window to the left (sidebar too)" },
-    { "focus_down",     act_focus_down,         N | T | TM, "C-j", "Focus the window below" },
-    { "focus_up",       act_focus_up,           N | T | TM, "C-k", "Focus the window above" },
-    { "focus_right",    act_focus_right,        N | T | TM, "C-l", "Focus the window to the right" },
-    { "move_left",      act_move_left,          N | TM, "M-h",     "Move the window left (Alt+h)" },
-    { "move_down",      act_move_down,          N | TM, "M-j",     "Move the window down (Alt+j)" },
-    { "move_up",        act_move_up,            N | TM, "M-k",     "Move the window up (Alt+k)" },
-    { "move_right",     act_move_right,         N | TM, "M-l",     "Move the window right (Alt+l)" },
-    { "wider",          act_wider,              N,     ">",        "Make the window wider" },
-    { "narrower",       act_narrower,           N,     "<",        "Make the window narrower" },
-    { "taller",         act_taller,             N,     "+",        "Make the window taller" },
-    { "shorter",        act_shorter,            N,     "-",        "Make the window shorter" },
-    { "equalize",       act_equalize,           N,     "g=",       "Make all windows the same size" },
-    { "toggle_sidebar", act_toggle_sidebar,     N | T, "C-b",      "Toggle sidebar" },
-    { "window_next",    act_window_next,        N | T, "",         "Next window (no key by default)" },
-    { "window_prev",    act_window_prev,        N | T, "",         "Previous window (no key by default)" },
-    { "workspace_next", act_ws_next,            N | T, "Tab gt",   "Next workspace" },
-    { "workspace_prev", act_ws_prev,            N | T, "S-Tab gT", "Previous workspace" },
-    { "quit_hint",      act_quit_hint,          N | T, "C-c",      "How to quit" },
-    { "yank",           act_visual_yank,        V,     "y",        "Yank selection" },
-    { "delete",         act_visual_delete,      V,     "d x",      "Delete selection" },
-    { "cancel",         act_to_normal,          V,     "Esc v V",  "Back to NORMAL" },
-    { "reindent",       act_visual_reindent,    V,     "=",        "Reindent selected lines" },
-    { "escape",         act_insert_escape,      I,     "Esc",      "Back to NORMAL (e.g. Esc jj)" },
-    { "backspace",      act_insert_backspace,   I,     "BS C-h",   "Delete before cursor" },
-    { "delete_forward", act_insert_delete,      I,     "Del",      "Delete under cursor" },
-    { "newline",        act_insert_newline,     I,     "Enter C-j", "New line (keeps indent)" },
-    { "indent",         act_insert_tab,         I,     "Tab",      "Indent with spaces" },
-    { "go_left",        act_left,               I,     "Left",     "Cursor left" },
-    { "go_down",        act_down,               I,     "Down",     "Cursor down" },
-    { "go_up",          act_up,                 I,     "Up",       "Cursor up" },
-    { "go_right",       act_right,              I,     "Right",    "Cursor right" },
-    { "go_line_start",  act_line_start,         I,     "Home",     "Line start" },
-    { "go_line_end",    act_line_end,           I,     "End",      "Line end" },
-    { "tree_down",      act_tree_down,          T,     "j Down",   "Selection down" },
-    { "tree_up",        act_tree_up,            T,     "k Up",     "Selection up" },
-    { "tree_open",      act_tree_open,          T,     "Enter",    "Open file / toggle folder" },
-    { "toggle_hidden",  act_tree_toggle_hidden, T,     ".",        "Show/hide dotfiles" },
-    { "leave_tree",     act_focus_right,        T,     "Esc",      "Back to the editor" },
-    { "term_leave",     act_term_leave,         TM,    "C-\\",    "Terminal: back to NORMAL" },
-};
-
-#undef N
-#undef V
-#undef T
-#undef TM
-#undef I
-
-/* Lockout protection: configs that break these are rejected. */
-static const KeyRequirement required[] = {
-    { KM_NORMAL, { "command", NULL } },
-    { KM_INSERT, { "escape", NULL } },
-    { KM_TREE,   { "command", "focus_right", "leave_tree", NULL } },
-    { KM_VISUAL, { "cancel", "yank", "delete", NULL } },
-    { KM_TERM,   { "term_leave", NULL } },
-};
-
-static const KeySchema schema = {
-    actions, sizeof actions / sizeof actions[0], required, sizeof required / sizeof required[0],
-};
-
-const KeySchema *keymap_schema(void) { return &schema; }
 
 /* The ':'/'/' prompt keys are fixed (not in keys.conf). */
 static const KeyBinding prompt_keys[] = {
@@ -131,6 +25,8 @@ static const KeyBinding prompt_keys[] = {
     { {CTRL_KEY('h')}, act_prompt_backspace, "Delete character" },
     { {KEY_TAB},       act_prompt_complete,  "Complete a command, file or page name" },
     { {KEY_SHIFT_TAB}, act_prompt_complete_back, "Previous completion" },
+    { {KEY_UP},        act_prompt_older,     "Earlier command / search (filtered by what is typed)" },
+    { {KEY_DOWN},      act_prompt_newer,     "Later command / search" },
 };
 
 /* ---- dispatch ------------------------------------------------------------------- */
@@ -166,7 +62,7 @@ static KeyAction find(const SoapEditor *ed, Mode mode, const int *keys, size_t n
             const KeyBind *b = &ed->keys.binds[km][i];
             int m = match(b->keys, keys, n);
             if (m == 2)
-                return actions[b->action].fn;
+                return keymap_schema()->actions[b->action].fn;
             *prefix |= m == 1;
         }
         return NULL;
@@ -192,6 +88,7 @@ static int repeats(KeyAction fn)
     static const KeyAction list[] = {
         act_left, act_down, act_up, act_right, act_word_next, act_word_prev, act_half_down,
         act_half_up, act_search_next, act_search_prev, act_undo, act_redo, act_paste,
+        act_word_end, act_paste_before,
         act_wider, act_narrower, act_taller, act_shorter,
     };
     for (size_t i = 0; i < sizeof list / sizeof list[0]; i++)
@@ -210,7 +107,16 @@ static int take_count(SoapEditor *ed, int key)
     return 1;
 }
 
-static void run(SoapEditor *ed, KeyAction fn)
+/* Big moves whose start goes on the jump list (Ctrl+o). gd and Enter on a
+ * :grep / :make line record their own (they may switch windows first). */
+static int is_jump(const SoapEditor *ed, KeyAction fn)
+{
+    return fn == act_top || fn == act_bottom || fn == act_search_next ||
+           fn == act_search_prev || fn == act_match_pair ||
+           (fn == act_prompt_submit && ed->mode == MODE_SEARCH);
+}
+
+static void run_counted(SoapEditor *ed, KeyAction fn)
 {
     size_t n = ed->count ? ed->count : 1;
     if (repeats(fn)) {
@@ -220,6 +126,19 @@ static void run(SoapEditor *ed, KeyAction fn)
     } else {
         fn(ed);
         ed->count = 0;
+    }
+}
+
+void keymap_run(SoapEditor *ed, KeyAction fn)
+{
+    Buffer *b = is_jump(ed, fn) && !ed->op ? editor_buf(ed) : NULL;
+    Pos before = b ? b->cur : (Pos){ 0, 0 };
+    run_counted(ed, fn);
+    if (b && editor_buf(ed) == b && b->cur.row != before.row) { /* it really moved */
+        Pos after = b->cur;
+        b->cur = before;
+        jumps_record(ed);
+        b->cur = after;
     }
 }
 
@@ -277,6 +196,21 @@ static void term_untype_prefix(SoapEditor *ed)
 
 /* ---- dispatch ------------------------------------------------------------------------- */
 
+/* r x, f x, di( ...: the key is a character for the action that waits. */
+static void give_char(SoapEditor *ed, int key)
+{
+    void (*fn)(SoapEditor *, int) = ed->await;
+    ed->await = NULL;
+    ed->count = 0;
+    if (key == KEY_ESC || key == CTRL_KEY('c')) {
+        operator_cancel(ed);
+        return;
+    }
+    fn(ed, key);
+    if (ed->op && ed->op_motion) /* df x: the motion is done, now the delete */
+        operator_finish(ed);
+}
+
 static void fallback(SoapEditor *ed, int key)
 {
     if (ed->mode == MODE_INSERT)
@@ -291,8 +225,16 @@ static void dispatch(SoapEditor *ed, int key)
 {
     if (ed->npending == 0 && ed->mode != MODE_COMMAND && ed->mode != MODE_SEARCH)
         ed->msg[0] = '\0'; /* a fresh keystroke clears the last message */
+    if (ed->await) {
+        give_char(ed, key);
+        return;
+    }
     if (take_count(ed, key))
         return;
+    if (ed->op && ed->npending == 0 && (key == 'i' || key == 'a')) {
+        operator_object(ed, key); /* diw, ca( ... */
+        return;
+    }
     if (ed->npending >= SOAP_KEYSEQ_MAX)
         ed->npending = 0;
     ed->pending[ed->npending++] = key;
@@ -305,7 +247,10 @@ static void dispatch(SoapEditor *ed, int key)
         else if (term)
             term_untype_prefix(ed);
         ed->npending = 0;
-        run(ed, fn);
+        if (ed->op)
+            operator_motion(ed, fn);
+        else
+            keymap_run(ed, fn);
         return;
     }
     if (prefix) {
@@ -319,6 +264,15 @@ static void dispatch(SoapEditor *ed, int key)
     ed->npending = 0;
     ed->ins_typed = 0; /* earlier keys stay typed */
     ed->count = 0;
+    if (ed->op) { /* d then a key that is no motion: cancel, like Esc */
+        operator_cancel(ed);
+        return;
+    }
+    int visual = ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE;
+    if (typed == 1 && visual && (key == 'i' || key == 'a')) {
+        operator_object(ed, key); /* viw, va( */
+        return;
+    }
     if (typed == 1 && KEY_IS_ALT(key) && ed->mode != MODE_TERM) {
         dispatch(ed, KEY_ESC); /* unbound Alt+c acts as Esc then c, as before */
         dispatch(ed, key - KEY_ALT_BASE);
@@ -339,7 +293,7 @@ int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, 
 {
     for (size_t i = 0; i < ed->keys.nbinds[km]; i++) {
         const KeyBind *b = &ed->keys.binds[km][i];
-        if (strcmp(actions[b->action].name, action) == 0)
+        if (strcmp(keymap_schema()->actions[b->action].name, action) == 0)
             return keyconf_format_key(b->keys, out, cap);
     }
     return -1;
@@ -353,7 +307,7 @@ int keymap_keys_for(const SoapEditor *ed, int km, const char *action, const char
     char one[64];
     for (size_t i = 0; i < ed->keys.nbinds[km]; i++) {
         const KeyBind *b = &ed->keys.binds[km][i];
-        if (strcmp(actions[b->action].name, action) != 0 ||
+        if (strcmp(keymap_schema()->actions[b->action].name, action) != 0 ||
             keyconf_format_key(b->keys, one, sizeof one) < 0)
             continue;
         int w = snprintf(out + n, cap - n, "%s%s", n ? sep : "", one);

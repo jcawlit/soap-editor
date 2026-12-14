@@ -1,0 +1,52 @@
+/* test.h — the shared test harness and helpers (defined in test_main.c). */
+#ifndef SOAP_TEST_H
+#define SOAP_TEST_H
+
+#include <stdio.h>
+#include <string.h>
+
+#include "buffer.h"
+#include "soap.h"
+
+extern int g_checks, g_failures;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        g_checks++;                                                              \
+        if (!(cond)) {                                                           \
+            g_failures++;                                                        \
+            fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_STR(got, want)                                                     \
+    do {                                                                         \
+        const char *g_ = (got), *w_ = (want);                                    \
+        g_checks++;                                                              \
+        if (!g_ || strcmp(g_, w_) != 0) {                                        \
+            g_failures++;                                                        \
+            fprintf(stderr, "  FAIL %s:%d: got \"%s\", want \"%s\"\n", __FILE__, \
+                    __LINE__, g_ ? g_ : "(null)", w_);                           \
+        }                                                                        \
+    } while (0)
+
+#define RUN(test)                    \
+    do {                             \
+        printf("  %-34s", #test);    \
+        int before_ = g_failures;    \
+        test();                      \
+        puts(g_failures == before_ ? "ok" : "FAILED"); \
+    } while (0)
+
+const char *tmp_path(const char *name);          /* under the test's temp dir */
+void write_file(const char *path, const char *text);
+char *read_file(const char *path);               /* static storage */
+Buffer *buf_from(const char *text);
+const char *text_of(const Buffer *b);            /* lines joined by '\n'; static */
+SoapEditor *editor_in(const char *path);         /* a file or a directory */
+void type(SoapEditor *ed, const char *keys);     /* plain characters as keys */
+void command(SoapEditor *ed, const char *line);  /* ':' line Enter */
+
+void run_editing_tests(void);                    /* test_editing.c */
+
+#endif
