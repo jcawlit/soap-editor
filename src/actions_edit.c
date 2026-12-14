@@ -162,6 +162,8 @@ void act_yank_line(SoapEditor *ed)
 /* p: line-wise text goes below the cursor line, char-wise after the cursor. */
 void act_paste(SoapEditor *ed)
 {
+    if (editor_term_paste(ed)) /* on a terminal: type it into the program */
+        return;
     Buffer *b = editor_edit_buf(ed);
     if (!b)
         return;

@@ -19,11 +19,16 @@ size_t editor_terms(const SoapEditor *ed, TermPane **out, size_t cap); /* all li
  * mode; leaving it (or the program exiting) switches back to NORMAL. */
 void editor_term_sync(SoapEditor *ed);
 
-int editor_term_enter(SoapEditor *ed);              /* i / a on a terminal tab; 1 if handled */
-int editor_term_scroll(SoapEditor *ed, long lines); /* scrollback in NORMAL; 1 if handled */
+int editor_term_enter(SoapEditor *ed);              /* i / a on a terminal; 1 if handled */
 void editor_term_key(SoapEditor *ed, int key);      /* TERM mode: send to the program */
 
-#define TERM_SCROLL_TOP  (1L << 30)
-#define TERM_SCROLL_LIVE (-(1L << 30))
+/* NORMAL / VISUAL on a terminal (editor_term_copy.c). The focused terminal's
+ * scrollback + screen is kept as a read-only Buffer (ed->term_copy), which
+ * editor_buf() returns, so motions, / search, v / V and y work on it. */
+void editor_term_copy_sync(SoapEditor *ed);   /* refresh it; after every key / output */
+void editor_term_follow(SoapEditor *ed, TermPane *tp, int rows); /* scroll to its cursor */
+int editor_term_copy_cursor(const SoapEditor *ed, const TermPane *tp, int *row, int *col);
+int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t byte);
+int editor_term_paste(SoapEditor *ed);        /* p: type the register into it; 1 if handled */
 
 #endif

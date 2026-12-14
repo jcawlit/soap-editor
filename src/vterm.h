@@ -46,6 +46,7 @@ typedef struct {
     VtCell pen;               /* attributes for new characters */
     int app_cursor;           /* DECCKM: arrows send ESC O x */
     int cursor_hidden;
+    int bracketed_paste;      /* ?2004: the program wants pastes marked */
 
     VtLine sb[VT_SCROLLBACK]; /* scrollback ring; sb_count valid lines */
     int sb_head, sb_count;

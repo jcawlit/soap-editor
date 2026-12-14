@@ -125,8 +125,31 @@ int termpane_pump(TermPane *tp)
         tp->vt.reply_len = 0;
     }
     if (changed)
-        tp->back = 0; /* new output scrolls the view back to live */
+        tp->gen++;
     return changed;
+}
+
+int termpane_paste(TermPane *tp, const char *text, size_t len)
+{
+    if (tp->fd < 0)
+        return -1;
+    int bp = tp->vt.bracketed_paste;
+    if (bp && write_all(tp->fd, "\x1b[200~", 6) < 0)
+        return -1;
+    for (size_t i = 0; i < len;) {
+        size_t n = 0;
+        while (i + n < len && text[i + n] != '\n')
+            n++;
+        if (n && write_all(tp->fd, text + i, n) < 0)
+            return -1;
+        i += n;
+        if (i < len) { /* a newline: the Enter key */
+            if (write_all(tp->fd, "\r", 1) < 0)
+                return -1;
+            i++;
+        }
+    }
+    return bp ? write_all(tp->fd, "\x1b[201~", 6) : 0;
 }
 
 int termpane_send_key(TermPane *tp, int key)
@@ -165,6 +188,7 @@ int termpane_resize(TermPane *tp, int rows, int cols)
 {
     if (rows == tp->vt.rows && cols == tp->vt.cols)
         return 0;
+    tp->gen++;
     if (vterm_resize(&tp->vt, rows, cols) < 0)
         return -1;
     struct winsize ws = { (unsigned short)tp->vt.rows, (unsigned short)tp->vt.cols, 0, 0 };

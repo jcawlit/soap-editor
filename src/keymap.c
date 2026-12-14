@@ -129,6 +129,8 @@ static const KeyBinding prompt_keys[] = {
     { {KEY_LF},        act_prompt_submit,    "Run" },
     { {KEY_BACKSPACE}, act_prompt_backspace, "Delete character" },
     { {CTRL_KEY('h')}, act_prompt_backspace, "Delete character" },
+    { {KEY_TAB},       act_prompt_complete,  "Complete a command, file or page name" },
+    { {KEY_SHIFT_TAB}, act_prompt_complete_back, "Previous completion" },
 };
 
 /* ---- dispatch ------------------------------------------------------------------- */

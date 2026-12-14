@@ -139,8 +139,11 @@ void act_follow(SoapEditor *ed)
     const Buffer *b = editor_buf(ed);
     if (!b)
         return;
-    if (b->kind == BUF_OUTPUT)
-        follow_output(ed, b);
+    Diagnostic d;
+    const Line *l = buffer_line(b, b->cur.row);
+    if (b->kind == BUF_OUTPUT ||
+        (b->kind == BUF_TERM && parse_diagnostic_line(l->s, l->len, &d)))
+        follow_output(ed, b); /* file:line:col: in :make output or a terminal */
     else if (b->kind == BUF_FUNCS)
         follow_funcs(ed, b);
     else if (b->kind == BUF_WIKI && follow_wiki(ed, b))
@@ -159,7 +162,9 @@ void act_close_tool(SoapEditor *ed)
         return;
     if (b && b->kind == BUF_WIKI)
         ed->wiki_nback = 0;
-    if ((b && b->readonly) || (tp && tp->exited))
+    if (tp && !tp->exited) /* b is the terminal's text copy: never close a live shell */
+        editor_msg(ed, "A running terminal closes with :q (or exit the shell)");
+    else if ((b && b->readonly) || tp)
         editor_close_view(ed, 1);
     else if (b || tp)
         editor_msg(ed, "q closes read-only windows (wiki, man, output); :q closes files and terminals");
@@ -171,9 +176,11 @@ void act_open_terminal(SoapEditor *ed)
     editor_term_open(ed, TERM_AUTO);
 }
 
-/* TERM -> NORMAL: the terminal stays open; i re-enters, Ctrl+u/d scroll. */
+/* TERM -> NORMAL: the terminal stays open, and its text can be moved
+ * through, searched and yanked like a file; i goes back to typing. */
 void act_term_leave(SoapEditor *ed)
 {
+    ed->term_copy_of = NULL; /* recopy, cursor on the program's cursor */
     editor_set_mode(ed, MODE_NORMAL);
-    editor_msg(ed, "NORMAL  ·  i: back to the terminal, Ctrl+u/Ctrl+d: scroll, :q: close it");
+    editor_msg(ed, "NORMAL  ·  move, / search, v + y yank, p paste  ·  i: type again");
 }

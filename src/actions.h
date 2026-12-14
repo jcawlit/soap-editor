@@ -62,6 +62,8 @@ void act_insert_key(SoapEditor *ed, int key);      /* fallback: type a char */
 void act_prompt_submit(SoapEditor *ed);
 void act_prompt_cancel(SoapEditor *ed);
 void act_prompt_backspace(SoapEditor *ed);
+void act_prompt_complete(SoapEditor *ed);          /* Tab in the ':' prompt */
+void act_prompt_complete_back(SoapEditor *ed);     /* S-Tab */
 void act_prompt_key(SoapEditor *ed, int key);      /* fallback: type a char */
 
 /* UI: focus, sidebar, tabs, workspaces */

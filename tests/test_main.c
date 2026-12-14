@@ -15,6 +15,7 @@
 #include "actions.h"
 #include "buffer.h"
 #include "commands.h"
+#include "complete.h"
 #include "editor.h"
 #include "keyconf.h"
 #include "keymap.h"
@@ -2104,6 +2105,156 @@ static void test_workspaces(void)
     editor_free(ed);
 }
 
+/* Tab in the ':' prompt: commands, files (listed, filled in as far as they
+ * agree, then stepped through), wiki pages, and "No match". */
+static void test_complete(void)
+{
+    mkdir(tmp_path("comp"), 0700);
+    mkdir(tmp_path("comp/beta"), 0700);
+    write_file(tmp_path("comp/alpha.c"), "a\n");
+    write_file(tmp_path("comp/alpine.c"), "b\n");
+    write_file(tmp_path("comp/.hidden"), "h\n");
+    char **items;
+    size_t n;
+    CHECK(complete_files(tmp_path("comp/al"), &items, &n) == 0 && n == 2);
+    CHECK(strstr(items[0], "comp/alpha.c") && strstr(items[1], "comp/alpine.c"));
+    CHECK(complete_common_prefix(items, n) == strlen(tmp_path("comp/alp")));
+    for (size_t i = 0; i < n; i++)
+        free(items[i]);
+    free(items);
+    CHECK(complete_files(tmp_path("comp/"), &items, &n) == 0 && n == 3); /* no dotfiles */
+    CHECK(strstr(items[2], "comp/beta/") != NULL);                       /* dirs end in / */
+    for (size_t i = 0; i < n; i++)
+        free(items[i]);
+    free(items);
+    CHECK(complete_files(tmp_path("comp/."), &items, &n) == 0 && n == 1);
+    free(items[0]);
+    free(items);
+    char here[4096];
+    CHECK(getcwd(here, sizeof here) && chdir(tmp_path("comp")) == 0);
+    CHECK(complete_files("alp", &items, &n) == 0 && n == 2);     /* relative: this folder */
+    CHECK_STR(items[0], "alpha.c");
+    for (size_t i = 0; i < n; i++)
+        free(items[i]);
+    free(items);
+    CHECK(chdir(here) == 0);
+    CHECK_STR(complete_label("src/a.c"), "a.c");
+    CHECK_STR(complete_label("src/sub/"), "sub/");
+    CHECK(complete_takes_path("e", 1) && complete_takes_path("hs", 2) && !complete_takes_path("w", 1));
+
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    char line[700];
+    keymap_handle(ed, ':');
+    snprintf(line, sizeof line, "e %s", tmp_path("comp/al"));
+    type(ed, line);
+    keymap_handle(ed, KEY_TAB);                                   /* fills in "alp", lists 2 */
+    CHECK(strstr(ed->prompt, "comp/alp") && !strstr(ed->prompt, "alph"));
+    CHECK(ed->comp.n == 2 && !ed->comp.cycling);
+    keymap_handle(ed, KEY_TAB);                                   /* now steps through */
+    CHECK(strstr(ed->prompt, "comp/alpha.c"));
+    keymap_handle(ed, KEY_TAB);
+    CHECK(strstr(ed->prompt, "comp/alpine.c"));
+    keymap_handle(ed, KEY_SHIFT_TAB);
+    CHECK(strstr(ed->prompt, "comp/alpha.c"));
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->comp.n == 0 && editor_buf(ed) && strstr(editor_buf(ed)->path, "alpha.c"));
+
+    keymap_handle(ed, ':');
+    type(ed, "wi");
+    keymap_handle(ed, KEY_TAB);                                   /* one command */
+    CHECK_STR(ed->prompt, "wiki ");
+    type(ed, "ke");
+    keymap_handle(ed, KEY_TAB);                                   /* keybindings, keys */
+    CHECK_STR(ed->prompt, "wiki key");
+    type(ed, "zz");
+    CHECK(ed->comp.n == 0);                                       /* typing forgets them */
+    keymap_handle(ed, KEY_TAB);
+    CHECK(ed->comp.noted && strstr(ed->msg, "No match"));
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_NORMAL && ed->comp.n == 0);
+    editor_free(ed);
+}
+
+/* Some line of the terminal (scrollback or screen) contains `want`. */
+static int term_shows(TermPane *tp, const char *want)
+{
+    for (int i = 0; i < 300; i++) {
+        for (int h = 0; h < tp->vt.sb_count + tp->vt.rows; h++) {
+            int back = h < tp->vt.sb_count ? tp->vt.sb_count - h : 0, len = 0;
+            const VtCell *row = vterm_view_row(&tp->vt, back, h - (tp->vt.sb_count - back), &len);
+            char text[512];
+            size_t o = 0;
+            for (int c = 0; row && c < len && o + 5 < sizeof text; c++) {
+                size_t k = row[c].ch[0] ? strnlen(row[c].ch, 4) : 1;
+                memcpy(text + o, row[c].ch[0] ? row[c].ch : " ", k);
+                o += k;
+            }
+            text[o] = '\0';
+            if (strstr(text, want))
+                return 1;
+        }
+        struct pollfd p = { .fd = tp->fd, .events = POLLIN };
+        poll(&p, 1, 10);
+        termpane_pump(tp);
+    }
+    return 0;
+}
+
+/* NORMAL on a terminal: its text is a read-only buffer: search it, yank
+ * from it into a file, paste into the shell; q and x never hurt it. */
+static void test_term_copy(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    keymap_handle(ed, CTRL_KEY('t'));
+    TermPane *tp = editor_term(ed);
+    CHECK(tp && ed->mode == MODE_TERM && editor_buf(ed) == NULL);
+    CHECK(term_shows(tp, "$"));                                   /* the prompt first */
+    type(ed, "echo A$((1+1))B");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(term_shows(tp, "A2B"));
+    keymap_handle(ed, CTRL_KEY('\\'));                            /* NORMAL */
+    Buffer *b = editor_buf(ed);
+    CHECK(b && b->kind == BUF_TERM && b->readonly);
+    CHECK(strstr(text_of(b), "echo A$((1+1))B\nA2B"));
+    keymap_handle(ed, '/');
+    type(ed, "A2B");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK_STR(b->lines[b->cur.row].s, "A2B");                     /* found the output */
+    type(ed, "yy");
+    CHECK(ed->reg.linewise && ed->reg.len == 3 && memcmp(ed->reg.text, "A2B", 3) == 0);
+    type(ed, "0vly");                                             /* charwise: "A2" */
+    CHECK(!ed->reg.linewise && ed->reg.len == 2 && memcmp(ed->reg.text, "A2", 2) == 0);
+    CHECK(ed->mode == MODE_NORMAL);
+    type(ed, "x");                                                /* read-only */
+    CHECK(ed->msg_error && strstr(ed->msg, "read-only"));
+    type(ed, "q");                                                /* never closes a shell */
+    CHECK(editor_term(ed) == tp && layout_ws(&ed->layout)->npanes == 2);
+
+    char line[600];
+    snprintf(line, sizeof line, "vs %s", tmp_path("paste.txt"));
+    command(ed, line);                                            /* a file window */
+    Buffer *f = editor_buf(ed);
+    CHECK(f && f->kind == BUF_FILE);
+    type(ed, "p");
+    CHECK_STR(f->lines[0].s, "A2");                               /* across windows */
+
+    char *cmd = strdup("echo P$((3*3))");
+    editor_set_register(ed, cmd, strlen(cmd), 0);
+    keymap_handle(ed, CTRL_KEY('h'));                             /* onto the terminal */
+    CHECK(editor_term(ed) == tp && ed->mode == MODE_TERM);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    type(ed, "p");                                                /* types it into the shell */
+    CHECK(ed->mode == MODE_TERM);
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(term_shows(tp, "P9"));
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "qa!");
+    CHECK(ed->quit);
+    editor_free(ed);
+    CHECK(no_children());
+}
+
 /* [term] sequences: "jj" leaves the terminal and erases the first j that
  * already reached the shell; "jk" is typed as is. */
 static void test_term_jj(void)
@@ -2364,6 +2515,8 @@ int main(void)
     RUN(test_workspaces);
     RUN(test_window_views);
     RUN(test_term_jj);
+    RUN(test_complete);
+    RUN(test_term_copy);
     RUN(test_keys_upgrade);
     RUN(test_vterm_cursor_and_erase);
     RUN(test_vterm_colors);

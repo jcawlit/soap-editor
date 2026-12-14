@@ -38,6 +38,8 @@ soap src/main.c # edit a file
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |
 | `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Ctrl+h`/`Ctrl+l` leave it, `:q` closes it |
+| `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
+| `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |
 | `:keys` | Edit keybindings (`~/.config/soap/keys.conf`, applied on `:w`) |
 

@@ -1,5 +1,9 @@
 # Hacking on soap
 
+Step-by-step recipes (a new key, a `:` command, a tool window, a language, a
+colour, a test), debugging tips and an API cheat sheet are in the offline wiki:
+`:wiki hacking` (source: `docs/wiki/hacking.md`). This file is the architecture.
+
 soap keeps all of its runtime state in one `SoapEditor` struct (`src/soap.h`) and
 passes it to every function as `SoapEditor *ed`. Each module has one job, and
 dependencies run in one direction only:
@@ -37,6 +41,8 @@ main.c ─► keymap.c ─► actions_*.c ─► commands.c ─► editor.c ─�
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output, splits argv, parses `file:line:col:` | Editor state, terminal |
 | `vterm.c`, `vterm_csi.c` | The VT100/xterm emulator: byte parser, cell grid, scrollback ring, resize (pure, no I/O) | Processes, files, drawing |
 | `termpane.c` | A shell on a pty: `forkpty`, non-blocking reads, key encoding, `TIOCSWINSZ`, SIGHUP + reaping | Editor state |
+| `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
+| `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), TERM-mode switching on focus, scrollback | Drawing, the pty |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
@@ -198,6 +204,18 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
   (`termpane_resize()` → `vterm_resize()` + `TIOCSWINSZ`, and the kernel
   signals the program).
+- **NORMAL on a terminal.** `editor_term_copy_sync()` (run from
+  `editor_term_sync()`, so after every key and every pty update) rebuilds
+  `ed->term_copy` when the focused terminal's `TermPane.gen` changes, and
+  `editor_buf()` returns it while that terminal is focused outside TERM.
+  Every motion, `/`, `v`/`V` and `y` therefore works unchanged; edits are
+  refused by `editor_edit_buf()` (`BUF_TERM`). `editor_scroll()` calls
+  `editor_term_follow()` to set `TermPane.back` so the copy's cursor stays on
+  screen, and `render_term.c` asks `editor_term_selected()` /
+  `editor_term_copy_cursor()` for the overlay. `p` calls `termpane_paste()`
+  (newlines become CR; wrapped in bracketed-paste markers if the program
+  enabled `?2004`). The copy maps one cell to one character, a blank cell
+  to a space.
 - **Keys.** `[term]` sequences (`term_leave = jj`) work like `[insert]` ones:
   `dispatch()` sends their printable keys to the pty at once and, if the
   sequence completes, sends one DEL per key to erase them

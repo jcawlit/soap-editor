@@ -18,11 +18,31 @@ You are now in TERMINAL mode: every key goes to the shell. Run anything:
     Alt+h/j/k/l       move the terminal window itself (:wiki windows)
     Ctrl+\            stay on the terminal but switch to NORMAL
     i                 (in NORMAL on a terminal) type into it again
-    Ctrl+u / Ctrl+d   (in NORMAL) scroll back through its output
     :q                close the terminal and end its shell
 
 Moving onto a terminal with Ctrl+h/j/k/l types into it straight away.
 When the program exits the window says so; q or :q closes it.
+
+## Scroll, search, yank and paste (NORMAL on a terminal)
+
+In NORMAL, a terminal's output (its scrollback and screen) works like a
+read-only file. The cursor starts where the program's cursor is:
+
+    h j k l  w b  0 $   move; the view scrolls back with you
+    Ctrl+u / Ctrl+d     half a screen up / down
+    gg / G              the oldest line / the last one
+    / n N               search the output
+    v  V  then y        select and yank (charwise / whole lines)
+    yy                  yank the line
+    p                   type the yanked text into the program
+                        (newlines are Enter), then back to TERMINAL
+    Enter               on a "file:line:" error: open it there
+    i                   back to typing
+
+Yanks go to the same register as in files, so yank in a terminal and p
+in a file window (or the other way round) to copy across windows.
+Your terminal's own mouse selection still works too: soap never captures
+the mouse (hold Shift in terminals that need it).
 
 ## One-shot commands with captured output
 

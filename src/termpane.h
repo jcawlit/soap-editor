@@ -19,6 +19,7 @@ typedef struct TermPane {
     int exited;      /* the child is gone (pty hung up) */
     int status;      /* exit code, or 128+signal; valid once reaped */
     int back;        /* lines scrolled back in the view (0 = live) */
+    unsigned long gen; /* bumped whenever output changes the screen */
     char name[32];   /* program name, for the tab title */
 } TermPane;
 
@@ -31,6 +32,9 @@ TermPane *termpane_spawn(char *const argv[], const char *cwd, int rows, int cols
 int termpane_pump(TermPane *tp);
 
 int termpane_send_key(TermPane *tp, int key);  /* soap key code -> bytes */
+/* Type text into the program as a terminal paste does: newlines become
+ * Enter (CR), wrapped in ESC[200~ .. ESC[201~ if the program asked (?2004). */
+int termpane_paste(TermPane *tp, const char *text, size_t len);
 int termpane_resize(TermPane *tp, int rows, int cols);
 void termpane_title(const TermPane *tp, char *out, size_t cap);
 

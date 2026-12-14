@@ -118,6 +118,7 @@ static void set_modes(VTerm *vt, int on)
         switch (vt->params[i]) {
         case 1: vt->app_cursor = on; break;
         case 25: vt->cursor_hidden = !on; break;
+        case 2004: vt->bracketed_paste = on; break;
         case 47: case 1047: case 1049: alt_screen(vt, on); break;
         default: break;
         }

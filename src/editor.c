@@ -9,6 +9,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "complete.h"
+#include "editor_term.h"
 #include "syntax.h"
 #include "termpane.h"
 
@@ -60,13 +62,19 @@ void editor_free(SoapEditor *ed)
     layout_free(&ed->layout);
     tree_free(&ed->tree);
     free(ed->reg.text);
+    complete_reset(ed);
+    buffer_free(ed->term_copy);
     free(ed->cwd);
     free(ed);
 }
 
 Buffer *editor_buf(const SoapEditor *ed)
 {
-    return layout_buf(&ed->layout);
+    const View *v = layout_view(&ed->layout);
+    if (v && v->term) /* NORMAL on a terminal: its text copy */
+        return ed->mode != MODE_TERM && ed->term_copy_of == (const void *)v->term
+                   ? ed->term_copy : NULL;
+    return v ? v->buf : NULL;
 }
 
 void editor_set_mode(SoapEditor *ed, Mode m)
@@ -188,6 +196,8 @@ void editor_scroll(SoapEditor *ed)
         View *t = &p->view;
         if (t->term) { /* terminals follow their pane's size (TIOCSWINSZ) */
             termpane_resize(t->term, (int)rows, g.pane_w[i]);
+            editor_term_copy_sync(ed); /* a resize re-flows the text */
+            editor_term_follow(ed, t->term, (int)rows);
             continue;
         }
         int cols = g.pane_w[i] - editor_gutter_width(t->buf);

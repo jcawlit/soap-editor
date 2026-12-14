@@ -41,6 +41,15 @@ typedef struct {
     int linewise;  /* paste as whole lines below the cursor */
 } Register;
 
+/* Tab completion in the ':' prompt (complete.c). */
+typedef struct {
+    char **items;   /* candidates, sorted; NULL when none are shown */
+    size_t n, idx;
+    size_t start;   /* where the completed word starts in the prompt */
+    int cycling;    /* Tab steps through items instead of recomputing */
+    int noted;      /* ed->msg holds a completion note ("No match") */
+} Completion;
+
 typedef struct SoapEditor {
     Layout layout;
     Tree tree;
@@ -59,6 +68,7 @@ typedef struct SoapEditor {
 
     char prompt[SOAP_PROMPT_MAX];      /* ':' / '/' input, NUL-terminated */
     size_t prompt_len;
+    Completion comp;
     char last_search[SOAP_PROMPT_MAX];
     char msg[SOAP_MSG_MAX];            /* bottom message line */
     int msg_error;
@@ -72,6 +82,11 @@ typedef struct SoapEditor {
     int ins_dirty, ins_snap_pending;
 
     const void *last_focus;            /* tab content focused last (see editor_term_sync) */
+
+    /* NORMAL on a terminal: a read-only copy of its text (editor_term_copy.c) */
+    Buffer *term_copy;
+    const struct TermPane *term_copy_of; /* compared only, never dereferenced */
+    unsigned long term_copy_gen;         /* its TermPane.gen when copied */
 
     /* :wiki: what the wiki tab shows, and the pages to go back to with q */
     char wiki_topic[SOAP_WIKI_TOPIC];

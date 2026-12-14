@@ -3,7 +3,6 @@
 #include "actions.h"
 
 #include "editor.h"
-#include "editor_term.h"
 #include "motion.h"
 
 static int allow_eol(const SoapEditor *ed) { return ed->mode == MODE_INSERT; }
@@ -26,8 +25,6 @@ void act_right(SoapEditor *ed)
 
 void act_up(SoapEditor *ed)
 {
-    if (editor_term_scroll(ed, 1))
-        return;
     Buffer *b = editor_buf(ed);
     if (b)
         motion_vertical(b, -1, allow_eol(ed));
@@ -35,8 +32,6 @@ void act_up(SoapEditor *ed)
 
 void act_down(SoapEditor *ed)
 {
-    if (editor_term_scroll(ed, -1))
-        return;
     Buffer *b = editor_buf(ed);
     if (b)
         motion_vertical(b, 1, allow_eol(ed));
@@ -72,8 +67,6 @@ void act_line_end(SoapEditor *ed)
 
 void act_top(SoapEditor *ed)
 {
-    if (editor_term_scroll(ed, TERM_SCROLL_TOP))
-        return;
     Buffer *b = editor_buf(ed);
     if (b)
         motion_top(b);
@@ -83,8 +76,6 @@ void act_top(SoapEditor *ed)
 
 void act_bottom(SoapEditor *ed)
 {
-    if (editor_term_scroll(ed, TERM_SCROLL_LIVE))
-        return;
     Buffer *b = editor_buf(ed);
     if (b && ed->count) { /* 10G: go to line 10 */
         motion_top(b);
@@ -98,12 +89,15 @@ void act_bottom(SoapEditor *ed)
 static void half_page(SoapEditor *ed, int dir)
 {
     View *t = layout_view(&ed->layout);
+    Buffer *b = editor_buf(ed); /* a terminal's text copy too; its view follows */
     Geometry g;
     editor_geometry(ed, &g);
     size_t half = g.text_rows > 1 ? (size_t)g.text_rows / 2 : 1;
-    if (!t || editor_term_scroll(ed, dir > 0 ? -(long)half : (long)half))
+    if (!t || !b)
         return;
-    motion_vertical(t->buf, dir > 0 ? (long)half : -(long)half, 0);
+    motion_vertical(b, dir > 0 ? (long)half : -(long)half, 0);
+    if (t->term)
+        return;
     if (dir > 0)
         t->rowoff = t->rowoff + half < t->buf->nlines ? t->rowoff + half : t->rowoff;
     else

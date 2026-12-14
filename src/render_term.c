@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "editor_term.h"
 #include "render.h"
 #include "termpane.h"
 
@@ -49,16 +50,20 @@ void render_term_row(const SoapEditor *ed, ABuf *ab, const TermPane *tp, int r, 
     int len = 0, used = 0;
     const VtCell *row = r < tp->vt.rows ? vterm_view_row(&tp->vt, tp->back, r, &len) : NULL;
     const VtCell *prev = NULL;
+    size_t byte = 0; /* offset in the text copy's line, for v / V selections */
     ab_puts(ab, th->text);
     for (; row && used < len && used < w; used++) {
         const VtCell *c = &row[used];
-        if (!prev || !same_look(prev, c))
+        size_t n = c->ch[0] ? strnlen(c->ch, sizeof c->ch) : 1;
+        if (editor_term_selected(ed, tp, r, byte)) {
+            ab_puts(ab, th->visual);
+            prev = NULL;
+        } else if (!prev || !same_look(prev, c)) {
             style(ab, th, c);
-        prev = c;
-        if (c->ch[0])
-            ab_append(ab, c->ch, strnlen(c->ch, sizeof c->ch));
-        else
-            ab_append(ab, " ", 1);
+            prev = c;
+        }
+        ab_append(ab, c->ch[0] ? c->ch : " ", n);
+        byte += n;
     }
     ab_puts(ab, th->text);
     ab_pad(ab, w - used);

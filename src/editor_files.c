@@ -70,6 +70,10 @@ int editor_open(SoapEditor *ed, const char *path, int force)
 Buffer *editor_edit_buf(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
+    if (b && b->kind == BUF_TERM) {
+        editor_error(ed, "Terminal text is read-only here: i types into the program");
+        return NULL;
+    }
     if (b && b->readonly) {
         editor_error(ed, "%s is read-only (q closes it)", b->path);
         return NULL;
@@ -145,6 +149,7 @@ int editor_save(SoapEditor *ed)
 
 int editor_close_view(SoapEditor *ed, int force)
 {
+    ed->term_copy_of = NULL; /* a closed terminal's address may be reused */
     switch (layout_close_view(&ed->layout, force)) {
     case CLOSE_DIRTY:
         editor_error(ed, "No write since last change (:w, or add ! to discard)");

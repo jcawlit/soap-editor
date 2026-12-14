@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "commands.h"
+#include "complete.h"
 #include "editor.h"
 #include "search.h"
 
@@ -42,6 +43,7 @@ void act_search_prev(SoapEditor *ed) { search(ed, 0); }
 static void open_prompt(SoapEditor *ed, Mode kind)
 {
     ed->prompt_return = ed->mode == MODE_TREE ? MODE_TREE : MODE_NORMAL;
+    complete_reset(ed);
     ed->prompt_len = 0;
     ed->prompt[0] = '\0';
     ed->msg[0] = '\0';
@@ -56,11 +58,19 @@ void act_search_prompt(SoapEditor *ed)
 
 void act_command_prompt(SoapEditor *ed) { open_prompt(ed, MODE_COMMAND); }
 
-void act_prompt_cancel(SoapEditor *ed) { editor_set_mode(ed, ed->prompt_return); }
+void act_prompt_cancel(SoapEditor *ed)
+{
+    complete_reset(ed);
+    editor_set_mode(ed, ed->prompt_return);
+}
+
+void act_prompt_complete(SoapEditor *ed) { complete_prompt(ed, 1); }
+void act_prompt_complete_back(SoapEditor *ed) { complete_prompt(ed, -1); }
 
 void act_prompt_submit(SoapEditor *ed)
 {
     Mode kind = ed->mode;
+    complete_reset(ed);
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
     if (kind == MODE_COMMAND) {
         commands_execute(ed, ed->prompt);
@@ -73,6 +83,7 @@ void act_prompt_submit(SoapEditor *ed)
 
 void act_prompt_backspace(SoapEditor *ed)
 {
+    complete_reset(ed);
     if (ed->prompt_len == 0) {
         act_prompt_cancel(ed);
         return;
@@ -87,6 +98,7 @@ void act_prompt_key(SoapEditor *ed, int key)
 {
     if (key < 32 || key == 127 || key > 255 || ed->prompt_len + 1 >= sizeof ed->prompt)
         return;
+    complete_reset(ed);
     ed->prompt[ed->prompt_len++] = (char)key;
     ed->prompt[ed->prompt_len] = '\0';
 }

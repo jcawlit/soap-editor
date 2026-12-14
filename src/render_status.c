@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "complete.h"
 #include "editor.h"
 #include "keymap.h"
 #include "termpane.h"
@@ -31,7 +32,11 @@ static void term_status(const SoapEditor *ed, const TermPane *tp, char *left, si
     char title[64], key[32];
     termpane_title(tp, title, sizeof title);
     snprintf(left, lcap, " %s", title);
-    if (tp->back > 0)
+    const Buffer *b = editor_buf(ed); /* NORMAL: the text copy */
+    if (b && ed->mode != MODE_TERM)
+        snprintf(right, rcap, "%s %zu/%zu ", tp->back ? " scrollback" : "", b->cur.row + 1,
+                 b->nlines);
+    else if (tp->back > 0)
         snprintf(right, rcap, " scrollback -%d ", tp->back);
     else if (ed->mode == MODE_TERM &&
              keymap_key_for(ed, KM_TERM, "term_leave", key, sizeof key) == 0)
@@ -56,8 +61,53 @@ static void pending_keys(const SoapEditor *ed, char *out, size_t cap)
         out[n] = '\0';
 }
 
+/* While completing in the ':' prompt, the status bar lists the candidates
+ * (the current one highlighted), scrolled so it stays in view. */
+static int draw_completions(const SoapEditor *ed, ABuf *ab, int screen_row)
+{
+    const Theme *th = ed->theme;
+    const Completion *c = &ed->comp;
+    int cols = ed->screen_cols;
+    if (ed->mode != MODE_COMMAND || (c->n < 2 && !c->noted))
+        return 0;
+    ab_move(ab, screen_row, 1);
+    if (c->n < 2) {
+        ab_put_field(ab, th->msg_error, ed->msg, cols);
+        return 1;
+    }
+    size_t first = 0; /* scroll right until the current item fits */
+    for (;;) {
+        int w = first ? 2 : 0;
+        for (size_t i = first; i <= c->idx && i < c->n; i++)
+            w += (int)strlen(complete_label(c->items[i])) + 2;
+        if (w <= cols - 2 || first >= c->idx)
+            break;
+        first++;
+    }
+    int used = 0;
+    ab_puts(ab, th->status);
+    if (first)
+        used += ab_put_clipped(ab, "< ", cols);
+    for (size_t i = first; i < c->n && used < cols - 2; i++) {
+        const char *label = complete_label(c->items[i]);
+        if (used + (int)strlen(label) + 1 > cols - 2) {
+            used += ab_put_clipped(ab, " >", cols - used);
+            break;
+        }
+        ab_puts(ab, c->cycling && i == c->idx ? th->visual : th->status);
+        used += ab_put_clipped(ab, " ", cols - used);
+        used += ab_put_clipped(ab, label, cols - used);
+        used += ab_put_clipped(ab, " ", cols - used);
+        ab_puts(ab, th->status);
+    }
+    ab_pad(ab, cols - used);
+    return 1;
+}
+
 void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
 {
+    if (draw_completions(ed, ab, screen_row))
+        return;
     const Theme *th = ed->theme;
     const Buffer *b = editor_buf(ed);
     int cols = ed->screen_cols;

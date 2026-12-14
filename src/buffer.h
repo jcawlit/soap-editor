@@ -35,7 +35,7 @@ typedef struct {
 
 /* What a buffer holds. Everything but BUF_FILE is a read-only scratch view
  * whose `path` is a display name like "*man:printf*". */
-typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI } BufKind;
+typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_TERM } BufKind;
 
 struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
 

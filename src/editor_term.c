@@ -106,20 +106,7 @@ void editor_term_sync(SoapEditor *ed)
     } else if (changed && t && t->term && !t->term->exited && ed->mode == MODE_NORMAL) {
         editor_term_enter(ed);
     }
-}
-
-int editor_term_scroll(SoapEditor *ed, long lines)
-{
-    TermPane *tp = editor_term(ed);
-    if (!tp)
-        return 0;
-    long back = tp->back + lines;
-    if (back < 0 || lines == TERM_SCROLL_LIVE)
-        back = 0;
-    if (back > tp->vt.sb_count || lines == TERM_SCROLL_TOP)
-        back = tp->vt.sb_count;
-    tp->back = (int)back;
-    return 1;
+    editor_term_copy_sync(ed);
 }
 
 void editor_term_key(SoapEditor *ed, int key)

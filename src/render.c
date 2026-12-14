@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_term.h"
 #include "termpane.h"
 
 /* ---- output buffer ------------------------------------------------------------ */
@@ -214,6 +215,14 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
     const View *t = layout_view(&ed->layout);
     if (ed->mode == MODE_TREE || !t || g->text_rows < 1)
         return; /* cursor stays hidden; the tree shows its own selection */
+    int tr, tc;
+    if (t->term && ed->mode != MODE_TERM) { /* NORMAL: the text copy's cursor */
+        if (editor_term_copy_cursor(ed, t->term, &tr, &tc) && tc < g->pane_w[ws->active]) {
+            ab_move(ab, g->pane_y[ws->active] + 1 + tr, g->pane_x[ws->active] + tc);
+            ab_puts(ab, "\x1b[2 q\x1b[?25h");
+        }
+        return;
+    }
     if (t->term) { /* the program's cursor, only on the live screen */
         const VTerm *vt = &t->term->vt;
         if (ed->mode != MODE_TERM || vt->cursor_hidden || t->term->back || vt->cy >= g->text_rows)
