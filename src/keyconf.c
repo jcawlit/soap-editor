@@ -161,8 +161,6 @@ static int bind_keys(Loader *L, int mode, int action, const char *value, int lin
         snprintf(tok, sizeof tok, "%.*s", (int)(len < sizeof tok ? len : sizeof tok - 1), p);
         if (len >= sizeof tok || keyconf_parse_key(tok, b.keys) < 0)
             return fail(L->err, line, "bad key '%s' for %s", tok, L->s->actions[action].name);
-        if (mode == KM_TERM && b.keys[1])
-            return fail(L->err, line, "[term] keys must be single keys, not '%s'", tok);
         if (L->kc->nbinds[mode] == KEYCONF_MAX_BINDS)
             return fail(L->err, line, "too many bindings in [%s]", mode_names[mode]);
         L->kc->binds[mode][L->kc->nbinds[mode]++] = b;

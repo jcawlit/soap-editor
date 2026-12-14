@@ -256,6 +256,23 @@ static void untype_prefix(SoapEditor *ed)
     }
 }
 
+/* TERM works the same way: a printable key of a pending sequence ("jj") goes
+ * to the program at once, and if the sequence completes it is erased with
+ * Backspace (DEL), as at a shell prompt. ins_typed counts the keys sent. */
+static void term_type_prefix_key(SoapEditor *ed, int key)
+{
+    if (key < 32 || key > 126)
+        return;
+    editor_term_key(ed, key);
+    ed->ins_typed++;
+}
+
+static void term_untype_prefix(SoapEditor *ed)
+{
+    for (; ed->ins_typed; ed->ins_typed--)
+        editor_term_key(ed, KEY_BACKSPACE);
+}
+
 /* ---- dispatch ------------------------------------------------------------------------- */
 
 static void fallback(SoapEditor *ed, int key)
@@ -278,11 +295,13 @@ static void dispatch(SoapEditor *ed, int key)
         ed->npending = 0;
     ed->pending[ed->npending++] = key;
 
-    int prefix, insert = ed->mode == MODE_INSERT;
+    int prefix, insert = ed->mode == MODE_INSERT, term = ed->mode == MODE_TERM;
     KeyAction fn = find(ed, ed->mode, ed->pending, ed->npending, &prefix);
     if (fn) {
         if (insert)
             untype_prefix(ed);
+        else if (term)
+            term_untype_prefix(ed);
         ed->npending = 0;
         run(ed, fn);
         return;
@@ -290,6 +309,8 @@ static void dispatch(SoapEditor *ed, int key)
     if (prefix) {
         if (insert)
             type_prefix_key(ed, key);
+        else if (term)
+            term_type_prefix_key(ed, key);
         return; /* wait for the rest of the sequence */
     }
     size_t typed = ed->npending;
@@ -302,7 +323,7 @@ static void dispatch(SoapEditor *ed, int key)
     } else if (typed == 1) {
         fallback(ed, key);
     }
-    else if (insert)
+    else if (insert || term)
         dispatch(ed, key); /* "jk" with "jj" bound: k is typed on its own */
 }
 

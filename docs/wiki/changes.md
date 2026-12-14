@@ -3,6 +3,13 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-13 — jj leaves a terminal
+
+- [term] keys can be sequences: `term_leave = C-\ jj` leaves a terminal
+  with jj, erasing the first j with Backspace. See :wiki keybindings
+- The keybindings wiki page is back in the repository (it was left out
+  by mistake)
+
 ## 2026-12-13 — renamed to soap; Tab switches workspaces
 
 - trim is now soap: the command is `soap`, the repository is

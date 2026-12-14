@@ -889,8 +889,7 @@ static void test_keyconf_lockout(void)
     CHECK(strstr(err.msg, "cancel or yank or delete"));
     CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave =\n", kc, &err) < 0); /* lockout */
     CHECK(strstr(err.msg, "term_leave") && strstr(err.msg, "[term]"));
-    CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave = gq\n", kc, &err) < 0);
-    CHECK(strstr(err.msg, "single keys"));
+    CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave = jj\n", kc, &err) == 0);
     CHECK(keyconf_load(keymap_schema(), "[term]\nterm_leave = C-] C-_\n", kc, &err) == 0);
     free(kc);
 }
@@ -2105,6 +2104,41 @@ static void test_workspaces(void)
     editor_free(ed);
 }
 
+/* [term] sequences: "jj" leaves the terminal and erases the first j that
+ * already reached the shell; "jk" is typed as is. */
+static void test_term_jj(void)
+{
+    setenv("SHELL", "/bin/sh", 1);
+    SoapEditor *ed = editor_in(tmp_path("ind.c"));
+    KeyConfError err;
+    CHECK(keymap_apply_text(ed, "[term]\nterm_leave = C-\\ jj\n", &err) == 0);
+    keymap_handle(ed, CTRL_KEY('t'));
+    TermPane *tp = editor_term(ed);
+    CHECK(tp && ed->mode == MODE_TERM);
+    type(ed, "echo X$((1+1))jk");
+    type(ed, "jj");
+    CHECK(ed->mode == MODE_NORMAL && editor_term(ed) == tp);   /* left the terminal */
+    type(ed, "i");                                             /* back in, run the line */
+    CHECK(ed->mode == MODE_TERM);
+    keymap_handle(ed, KEY_ENTER);
+    int found = 0;
+    for (int i = 0; i < 300 && !found; i++) {
+        struct pollfd p = { .fd = tp->fd, .events = POLLIN };
+        poll(&p, 1, 10);
+        termpane_pump(tp);
+        for (int r = 0; r < tp->vt.rows && !found; r++)
+        {                                                     /* output, no stray j */
+            const char *row = vt_row(&tp->vt, r), *x = strstr(row, "X2jk");
+            found = x && !strstr(row, "echo") && strcmp(x, "X2jk") == 0;
+        }
+    }
+    CHECK(found);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "qa!");
+    editor_free(ed);
+    CHECK(no_children());
+}
+
 /* One view per window: :vs / :hs open terminals without a file, Ctrl+t
  * moves to a new workspace when the workspace is full, files never replace
  * a running terminal, and tab_next (an old name) still loads. */
@@ -2329,6 +2363,7 @@ int main(void)
     RUN(test_markdown_syntax);
     RUN(test_workspaces);
     RUN(test_window_views);
+    RUN(test_term_jj);
     RUN(test_keys_upgrade);
     RUN(test_vterm_cursor_and_erase);
     RUN(test_vterm_colors);

@@ -53,6 +53,7 @@ static const char header[] =
     "# [insert] sequences like 'escape = Esc jj' type the first key, then take\n"
     "# it back if the sequence completes.\n"
     "# [term] keys are caught in a terminal window; all other keys go to the shell.\n"
+    "# 'term_leave = C-\\ jj' leaves with jj too (the first j is erased with Backspace).\n"
     "# ':keys reset' rewrites this file with the defaults.\n";
 
 /* "h Left" for one action in one mode. */

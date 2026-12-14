@@ -198,8 +198,10 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
   (`termpane_resize()` → `vterm_resize()` + `TIOCSWINSZ`, and the kernel
   signals the program).
-- **Keys.** The `[term]` section holds single keys only (enforced in
-  `keyconf.c`), and `term_leave` is a lockout requirement. `focus_left` /
+- **Keys.** `[term]` sequences (`term_leave = jj`) work like `[insert]` ones:
+  `dispatch()` sends their printable keys to the pty at once and, if the
+  sequence completes, sends one DEL per key to erase them
+  (`term_untype_prefix()`). `term_leave` is a lockout requirement. `focus_left` /
   `_down` / `_up` / `_right` (Ctrl+h/j/k/l) are bound in `[term]` too, so
   focus can always leave a terminal.
 - **Window focus.** `focus_dir()` in `actions_ui.c` treats the sidebar and
