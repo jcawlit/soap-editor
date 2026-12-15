@@ -103,11 +103,12 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
     }
     char num[32];
     snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);
-    ab_puts(ab, row == t->cur.row ? th->line_nr_cur : th->line_nr);
+    const Workspace *ws = layout_ws(&ed->layout);
+    int focused = pane == ws->active && !editor_sidebar_focused(ed);
+    ab_puts(ab, focused && row == t->cur.row ? th->line_nr_cur : th->line_nr);
     ab_put_clipped(ab, num, gw);
 
     Selection sel;
-    const Workspace *ws = layout_ws(&ed->layout);
     int has_sel = pane == ws->active && editor_visual_bounds(ed, &sel.start, &sel.end);
     sel.linewise = ed->mode == MODE_VLINE;
 

@@ -36,6 +36,7 @@ Buffer *editor_edit_buf(SoapEditor *ed);            /* NULL (+ message) if read-
 Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const char *text,
                        size_t len, const char *link);
 void editor_set_mode(SoapEditor *ed, Mode m);
+int editor_sidebar_focused(const SoapEditor *ed);   /* also while its ':' prompt is open */
 void editor_msg(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
 void editor_error(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
 

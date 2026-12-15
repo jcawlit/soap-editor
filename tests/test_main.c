@@ -2425,6 +2425,45 @@ static void test_render_smoke(void)
     editor_free(ed);
 }
 
+/* How often `s` occurs in the next frame. */
+static int drawn(SoapEditor *ed, const char *s)
+{
+    ABuf ab = { 0 };
+    int n = 0;
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    for (const char *p = ab.data; p && (p = strstr(p, s)) != NULL; p += strlen(s))
+        n++;
+    ab_free(&ab);
+    return n;
+}
+
+static void test_render_focus(void)
+{
+    SoapEditor *ed = editor_in(tmp_path("src/main.c"));
+    const Theme *th = ed->theme;
+    char cmd[1100];
+    snprintf(cmd, sizeof cmd, "vs %s", tmp_path("notes.txt"));
+    command(ed, cmd);
+    int rows = ed->screen_rows - 3;
+    CHECK(drawn(ed, th->tab_active) == 1);           /* one title bar is lit */
+    CHECK(drawn(ed, th->line_nr_cur) == 1);          /* and one line number */
+    CHECK(drawn(ed, th->border_active) == rows);     /* right window: its left side */
+    keymap_handle(ed, CTRL_KEY('h'));
+    CHECK(drawn(ed, th->tab_active) == 1);
+    CHECK(drawn(ed, th->border_active) == 2 * rows); /* left window: both sides */
+    keymap_handle(ed, CTRL_KEY('h'));                /* the sidebar, no window */
+    CHECK(ed->mode == MODE_TREE);
+    CHECK(drawn(ed, th->tab_active) == 1 && drawn(ed, th->line_nr_cur) == 0);
+    CHECK(drawn(ed, th->border_active) == rows);
+    type(ed, ":");                                   /* stays lit while typing a command */
+    CHECK(drawn(ed, th->line_nr_cur) == 0 && drawn(ed, th->tree_sel) > 0);
+    keymap_handle(ed, KEY_ESC);
+    command(ed, "qa!");
+    editor_free(ed);
+}
+
 int main(void)
 {
     make_tmpdir();
@@ -2466,6 +2505,7 @@ int main(void)
     RUN(test_keys_tree_and_focus);
     RUN(test_half_page_and_scroll);
     RUN(test_render_smoke);
+    RUN(test_render_focus);
     RUN(test_syntax_c);
     RUN(test_syntax_buffer_state);
     RUN(test_man_strip);

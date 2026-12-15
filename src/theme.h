@@ -20,12 +20,13 @@ typedef struct {
     const char *eof_tilde;     /* "~" rows past end of file */
     const char *hint;          /* placeholder text in empty panes */
     const char *border;        /* │ separators */
+    const char *border_active; /* │ beside the focused window or sidebar */
     const char *header;        /* top workspace bar */
     const char *header_brand;  /* "soap" label in the header */
     const char *ws_active;     /* active workspace label */
     const char *tab;           /* inactive file tab */
-    const char *tab_active;    /* active tab in the focused pane */
-    const char *tab_idle;      /* active tab in an unfocused pane */
+    const char *tab_active;    /* title bar of the focused window or sidebar */
+    const char *tab_idle;      /* title of the other windows */
     const char *sidebar;       /* sidebar background */
     const char *sidebar_title; /* sidebar root-directory row */
     const char *tree_dir;
@@ -78,12 +79,13 @@ static inline const Theme *theme_warm(void)
         .eof_tilde     = SGR(FG(64, 59, 55) ";" BG(31, 29, 27)),
         .hint          = SGR(FG(110, 102, 94) ";" BG(31, 29, 27)),
         .border        = SGR(FG(58, 54, 51) ";" BG(31, 29, 27)),
+        .border_active = SGR(FG(176, 144, 92) ";" BG(31, 29, 27)),
         .header        = SGR(FG(138, 129, 120) ";" BG(23, 21, 20)),
         .header_brand  = SGR("1;" FG(201, 166, 107) ";" BG(23, 21, 20)),
         .ws_active     = SGR(FG(230, 192, 123) ";" BG(44, 41, 38)),
         .tab           = SGR(FG(128, 120, 112) ";" BG(26, 24, 23)),
-        .tab_active    = SGR("1;" FG(232, 223, 210) ";" BG(48, 44, 40)),
-        .tab_idle      = SGR(FG(180, 170, 158) ";" BG(36, 33, 31)),
+        .tab_active    = SGR("1;" FG(240, 226, 200) ";" BG(86, 69, 45)),
+        .tab_idle      = SGR(FG(150, 141, 131) ";" BG(26, 24, 23)),
         .sidebar       = SGR(FG(200, 190, 178) ";" BG(26, 24, 23)),
         .sidebar_title = SGR("1;" FG(160, 150, 140) ";" BG(26, 24, 23)),
         .tree_dir      = SGR(FG(143, 179, 163) ";" BG(26, 24, 23)),
@@ -126,9 +128,9 @@ static inline const Theme *theme_plain(void)
         .name = "plain",
         .text = SGR(""), .visual = SGR("7"), .line_nr = SGR(""),
         .line_nr_cur = SGR("1"), .eof_tilde = SGR(""), .hint = SGR(""),
-        .border = SGR(""), .header = SGR(""), .header_brand = SGR("1"),
+        .border = SGR(""), .border_active = SGR("1"), .header = SGR(""), .header_brand = SGR("1"),
         .ws_active = SGR("7"), .tab = SGR(""), .tab_active = SGR("7"),
-        .tab_idle = SGR("1"), .sidebar = SGR(""), .sidebar_title = SGR("1"),
+        .tab_idle = SGR(""), .sidebar = SGR(""), .sidebar_title = SGR("1"),
         .tree_dir = SGR("1"), .tree_file = SGR(""), .tree_active = SGR("1;4"),
         .tree_sel = SGR("7"), .status = SGR("7"), .mode_normal = SGR("1"),
         .mode_insert = SGR("1"), .mode_visual = SGR("1"), .mode_tree = SGR("1"),

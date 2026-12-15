@@ -43,6 +43,14 @@ output of :run / :make, git diffs. Each kind reuses its window; q closes it.
 Focus goes to the nearest window left / below / above / right, the same
 way h j k l move the cursor. This works from a terminal too.
 
+The focused window is the one with the lit (amber) title bar, lit
+borders beside it, and the highlighted line number; the others are dim.
+When the sidebar has focus, its title and border are lit instead.
+
+To change how strong that is, edit tab_active, tab_idle and
+border_active in src/theme.h and run make (:wiki hacking, "Recipe:
+change or add colours").
+
 ## Move a window: Alt+h / Alt+j / Alt+k / Alt+l
 
 The focused window moves and the others make room:

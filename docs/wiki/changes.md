@@ -18,6 +18,9 @@ you change something you can see or use (:wiki wiki shows how).
   nothing on a file that was already open)
 - The sidebar notices files created or deleted in a terminal window
 - .diff and .patch files are coloured
+- The focused window is easier to see: a lit title bar and borders, and
+  only it highlights the current line number. The sidebar lights up the
+  same way. See :wiki windows
 
 ## 2026-12-13 — operators, text objects, clipboard, :grep, file ops
 

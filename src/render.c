@@ -140,15 +140,16 @@ static void draw_titlebar(const SoapEditor *ed, ABuf *ab, const Pane *p, int foc
              b && b->dirty ? " [+]" : "");
     ab_puts(ab, focused ? th->tab_active : th->tab_idle);
     int used = ab_put_clipped(ab, label, w);
-    ab_puts(ab, th->tab);
-    ab_pad(ab, w - used);
+    if (!focused)
+        ab_puts(ab, th->tab);
+    ab_pad(ab, w - used); /* the focused bar is lit across its whole width */
 }
 
 static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int w)
 {
     const Workspace *ws = layout_ws(&ed->layout);
     const Pane *p = &ws->panes[pi];
-    int focused = pi == ws->active && ed->mode != MODE_TREE;
+    int focused = pi == ws->active && !editor_sidebar_focused(ed);
     if (r == 0)
         draw_titlebar(ed, ab, p, focused, w);
     else if (view_empty(&p->view))
@@ -204,11 +205,22 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
     ab_puts(ab, "\x1b[?25h");
 }
 
+/* The │ at screen column x, row y: lit beside whatever has focus. */
+static void draw_border(const SoapEditor *ed, ABuf *ab, const Geometry *g, int x, int y)
+{
+    size_t a = layout_ws(&ed->layout)->active;
+    int lit = editor_sidebar_focused(ed)
+                  ? x == g->sidebar_w + 1
+                  : (x == g->pane_x[a] - 1 || x == g->pane_x[a] + g->pane_w[a]) &&
+                        y >= g->pane_y[a] && y < g->pane_y[a] + g->pane_h[a];
+    ab_puts(ab, lit ? ed->theme->border_active : ed->theme->border);
+    ab_puts(ab, "│");
+}
+
 /* ---- frame ------------------------------------------------------------------------------------- */
 
 void render_frame(const SoapEditor *ed, ABuf *ab)
 {
-    const Theme *th = ed->theme;
     ab->len = 0;
     ab->oom = 0;
     ab_puts(ab, "\x1b[?25l\x1b[H");
@@ -226,8 +238,7 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
         ab_move(ab, g.body_top + r, 1);
         if (g.sidebar_w) {
             render_sidebar_row(ed, ab, r, g.sidebar_w, active);
-            ab_puts(ab, th->border);
-            ab_puts(ab, "│");
+            draw_border(ed, ab, &g, g.sidebar_w + 1, g.body_top + r);
         }
         /* Panes are column-major; on this screen row each column shows the
          * one pane whose rectangle covers it. A stacked pane's tab bar is
@@ -236,10 +247,8 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
         for (int p = 0; p < g.npanes; p++) {
             if (y < g.pane_y[p] || y >= g.pane_y[p] + g.pane_h[p])
                 continue;
-            if (g.pane_x[p] > (g.sidebar_w ? g.sidebar_w + 2 : 1)) {
-                ab_puts(ab, th->border);
-                ab_puts(ab, "│");
-            }
+            if (g.pane_x[p] > (g.sidebar_w ? g.sidebar_w + 2 : 1))
+                draw_border(ed, ab, &g, g.pane_x[p] - 1, y);
             draw_pane_row(ed, ab, (size_t)p, y - g.pane_y[p], g.pane_w[p]);
         }
     }

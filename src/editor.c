@@ -93,6 +93,12 @@ void editor_set_mode(SoapEditor *ed, Mode m)
     ed->replacing = 0; /* R sets it again after entering INSERT */
 }
 
+int editor_sidebar_focused(const SoapEditor *ed)
+{
+    int prompt = ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH;
+    return ed->sidebar_visible && (prompt ? ed->prompt_return : ed->mode) == MODE_TREE;
+}
+
 static void vmsg(SoapEditor *ed, int error, const char *fmt, va_list ap)
 {
     vsnprintf(ed->msg, sizeof ed->msg, fmt, ap);

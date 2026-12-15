@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "editor.h"
 #include "editor_git.h"
 #include "render.h"
 
@@ -48,7 +49,7 @@ static void draw_title(const SoapEditor *ed, ABuf *ab, int w)
         name_w = room - branch_w > least ? room - branch_w : least;
         branch_w = room - name_w > 0 ? room - name_w : 0;
     }
-    ab_puts(ab, ed->theme->sidebar_title);
+    ab_puts(ab, editor_sidebar_focused(ed) ? ed->theme->tab_active : ed->theme->sidebar_title);
     int used = ab_put_clipped(ab, name, name_w < w ? name_w : w);
     ab_pad(ab, room - branch_w - used);
     used = room - branch_w > used ? room - branch_w : used;
@@ -67,7 +68,7 @@ static void draw_tree_row(const SoapEditor *ed, ABuf *ab, size_t idx, int w, con
     const Tree *t = &ed->tree;
     const TreeNode *n = t->visible[idx];
     int is_active = !n->is_dir && active && strcmp(n->path, active) == 0;
-    int selected = idx == t->sel && ed->mode == MODE_TREE;
+    int selected = idx == t->sel && editor_sidebar_focused(ed);
     GitMark m = git_panel_mark(ed, n->path, n->is_dir);
     static const char *const letter[] = { "", "", "S", "?", "M", "U" }; /* by GitMark */
     const char *sign = n->is_dir && m > GIT_IGNORED ? "●" : letter[m];
@@ -104,7 +105,7 @@ static void draw_change_row(const SoapEditor *ed, ABuf *ab, size_t idx, int w,
     const Theme *th = ed->theme;
     const GitEntry *e = &ed->git.st.changes.items[idx];
     const char *top = ed->git.top, *path = e->path;
-    int selected = idx == ed->git.sel && ed->mode == MODE_TREE;
+    int selected = idx == ed->git.sel && editor_sidebar_focused(ed);
     size_t tn = strlen(top);
     int is_active = active && strncmp(active, top, tn) == 0 && active[tn] == '/' &&
                     strcmp(active + tn + 1, path) == 0;
