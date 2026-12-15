@@ -4,10 +4,13 @@
 
 #include <errno.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "commands.h"
 #include "complete.h"
 #include "editor.h"
+#include "editor_git.h"
+#include "editor_refresh.h"
 #include "history.h"
 #include "search.h"
 
@@ -217,6 +220,8 @@ void act_focus_down(SoapEditor *ed)  { focus_dir(ed, 0, 1); }
 void act_toggle_sidebar(SoapEditor *ed)
 {
     ed->sidebar_visible = !ed->sidebar_visible;
+    if (ed->sidebar_visible)
+        editor_refresh_soon(ed); /* git is not asked while it is hidden */
     if (!ed->sidebar_visible && ed->mode == MODE_TREE)
         editor_set_mode(ed, MODE_NORMAL);
 }
@@ -246,12 +251,42 @@ void act_ws_prev(SoapEditor *ed) { cycle_ws(ed, -1); }
 
 /* ---- sidebar tree --------------------------------------------------------------------- */
 
-void act_tree_down(SoapEditor *ed) { tree_move(&ed->tree, 1); }
-void act_tree_up(SoapEditor *ed) { tree_move(&ed->tree, -1); }
+static void sidebar_move(SoapEditor *ed, long delta)
+{
+    if (ed->git.show_changes)
+        git_panel_move(ed, delta);
+    else
+        tree_move(&ed->tree, delta);
+}
+
+void act_tree_down(SoapEditor *ed) { sidebar_move(ed, 1); }
+void act_tree_up(SoapEditor *ed) { sidebar_move(ed, -1); }
+
+/* Enter in the list of changes: open the file. A deleted one has only a
+ * diff to show; a folder is shown in the file tree. */
+static void open_change(SoapEditor *ed)
+{
+    char path[4096];
+    int is_dir;
+    if (!sidebar_selection(ed, path, sizeof path, &is_dir))
+        return;
+    if (is_dir) {
+        ed->git.show_changes = 0;
+        tree_reveal(&ed->tree, path);
+    } else if (access(path, F_OK) < 0) {
+        act_git_diff(ed);
+    } else if (editor_open(ed, path, 0) == 0) {
+        editor_set_mode(ed, MODE_NORMAL);
+    }
+}
 
 /* Enter: expand/collapse a directory, or open a file and focus it. */
 void act_tree_open(SoapEditor *ed)
 {
+    if (ed->git.show_changes) {
+        open_change(ed);
+        return;
+    }
     TreeNode *n = tree_selected(&ed->tree);
     if (!n)
         return;
@@ -266,6 +301,10 @@ void act_tree_open(SoapEditor *ed)
 
 void act_tree_toggle_hidden(SoapEditor *ed)
 {
+    if (ed->git.show_changes) {
+        editor_msg(ed, "The list of changes always shows dotfiles");
+        return;
+    }
     tree_toggle_hidden(&ed->tree);
     editor_msg(ed, "Hidden files %s", ed->tree.show_hidden ? "shown" : "hidden");
 }

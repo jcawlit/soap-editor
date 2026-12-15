@@ -14,13 +14,15 @@
 #include <unistd.h>
 
 /* In the child: wire up fds, switch directory, set env, exec. Never returns. */
-static void child_exec(char *const argv[], const char *cwd, char *const env[], int out_fd)
+static void child_exec(char *const argv[], const char *cwd, char *const env[], int out_fd,
+                       int err_fd)
 {
     int devnull = open("/dev/null", O_RDONLY);
     if (devnull >= 0)
         dup2(devnull, STDIN_FILENO);
     dup2(out_fd, STDOUT_FILENO);
-    dup2(out_fd, STDERR_FILENO);
+    if (err_fd >= 0)
+        dup2(err_fd, STDERR_FILENO);
     setpgid(0, 0); /* own process group, so cancel can stop grandchildren too */
     if (cwd && chdir(cwd) < 0)
         dprintf(STDERR_FILENO, "soap: cannot cd to %s: %s\n", cwd, strerror(errno));
@@ -75,7 +77,7 @@ int runner_capture(char *const argv[], const char *cwd, char *const env[],
     }
     if (pid == 0) {
         close(fds[0]);
-        child_exec(argv, cwd, env, fds[1]);
+        child_exec(argv, cwd, env, fds[1], fds[1]);
     }
     close(fds[1]);
     int rc = append(out, len, &cap, "", 0), cancelled = 0;
@@ -111,6 +113,68 @@ int runner_capture(char *const argv[], const char *cwd, char *const env[],
         errno = ENOMEM;
     }
     return rc;
+}
+
+/* ---- background jobs ------------------------------------------------------------ */
+
+int runner_start(RunnerJob *j, char *const argv[], const char *cwd)
+{
+    int fds[2];
+    if (pipe(fds) < 0)
+        return -1;
+    /* close-on-exec: terminals and tools started meanwhile must not hold it */
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return -1;
+    }
+    if (pid == 0)
+        child_exec(argv, cwd, NULL, fds[1], open("/dev/null", O_WRONLY));
+    close(fds[1]);
+    *j = (RunnerJob){ .pid = pid, .fd = fds[0] };
+    return 0;
+}
+
+static void job_reap(RunnerJob *j)
+{
+    int status = 0;
+    close(j->fd);
+    while (waitpid(j->pid, &status, 0) < 0 && errno == EINTR)
+        ;
+    j->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    j->pid = 0;
+}
+
+int runner_job_pump(RunnerJob *j)
+{
+    char chunk[8192];
+    while (j->pid) {
+        ssize_t n = read(j->fd, chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return 0;
+        if (n > 0 && append(&j->out, &j->len, &j->cap, chunk, (size_t)n) == 0)
+            continue;
+        if (n > 0)
+            kill(j->pid, SIGTERM); /* out of memory: give up on it */
+        job_reap(j);
+    }
+    return 1;
+}
+
+void runner_job_stop(RunnerJob *j)
+{
+    if (j->pid) {
+        kill(j->pid, SIGTERM);
+        job_reap(j);
+    }
+    free(j->out);
+    *j = (RunnerJob){ 0 };
 }
 
 /* ---- argv splitting ------------------------------------------------------------ */

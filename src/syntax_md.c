@@ -98,7 +98,7 @@ int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int in_fence,
         return 0;
     }
     size_t from = 0;
-    if (d->markdown == SYN_MD_WIKI_LIST && ind == 2 && is_name_char(s[2])) {
+    if (d->rules == SYN_MD_WIKI_LIST && ind == 2 && is_name_char(s[2])) {
         size_t j = 2;
         while (j < len && (is_name_char(s[j]) || s[j] == ':'))
             j++;

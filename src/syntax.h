@@ -22,6 +22,8 @@ typedef enum {
     TOK_HEADING,  /* Markdown */
     TOK_LINK,
     TOK_CODE,
+    TOK_ADD,      /* diffs */
+    TOK_DEL,
     TOK_COUNT
 } TokType;
 
@@ -34,10 +36,10 @@ typedef struct SyntaxDef {
     const char *block_open;       /* "/" "*" pair, or NULL */
     const char *block_close;
     int c_preproc;                /* lines starting with '#' are preprocessor */
-    int markdown;                 /* SYN_MD_*: use the Markdown rules instead */
+    int rules;                    /* SYN_*: whole-line rules instead of the above */
 } SyntaxDef;
 
-enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2 };
+enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3 };
 
 const SyntaxDef *syntax_for_path(const char *path);
 const SyntaxDef *syntax_named(const char *name);   /* "markdown", "wiki-list", ... */

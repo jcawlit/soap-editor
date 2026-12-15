@@ -116,6 +116,9 @@ static const KeyActionDef actions[] = {
     { "tree_rename",    act_tree_rename,        T,     "r",        "Rename / move the selection" },
     { "tree_delete",    act_tree_delete,        T,     "d",        "Delete the selection" },
     { "tree_rescan",    act_tree_rescan,        T,     "R",        "Reread the folders from disk" },
+    { "git_changes",    act_git_changes,        T,     "c",        "List only the git changes / all files" },
+    { "git_stage",      act_git_stage,          T,     "s",        "git: stage / unstage the selection" },
+    { "git_diff",       act_git_diff,           T,     "v",        "git: diff of the selection" },
     { "term_leave",     act_term_leave,         TM,    "C-\\",    "Terminal: back to NORMAL" },
 };
 

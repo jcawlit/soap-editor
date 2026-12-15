@@ -12,6 +12,8 @@
 #include "complete.h"
 #include "history.h"
 #include "jumps.h"
+#include "editor_git.h"
+#include "editor_refresh.h"
 #include "editor_term.h"
 #include "syntax.h"
 #include "termpane.h"
@@ -36,6 +38,7 @@ SoapEditor *editor_new(void)
 int editor_start(SoapEditor *ed, const char *arg)
 {
     struct stat st;
+    editor_refresh_soon(ed); /* the event loop asks git for its status */
     if (stat(arg, &st) == 0 && S_ISDIR(st.st_mode)) {
         if (tree_open(&ed->tree, arg) < 0)
             return -1;
@@ -63,6 +66,7 @@ void editor_free(SoapEditor *ed)
         return;
     layout_free(&ed->layout);
     tree_free(&ed->tree);
+    git_panel_free(ed);
     free(ed->reg.text);
     complete_reset(ed);
     history_free(&ed->hist[0]);
@@ -193,7 +197,16 @@ static void scroll_tab(View *t, size_t rows, size_t cols)
         t->coloff = x - cols + 1;
 }
 
-/* Keep every visible cursor (and the tree selection) on screen. */
+/* Keep a list's selection among its `rows` visible rows. */
+static void scroll_list(size_t sel, size_t *scroll, size_t rows)
+{
+    if (sel < *scroll)
+        *scroll = sel;
+    if (rows && sel >= *scroll + rows)
+        *scroll = sel - rows + 1;
+}
+
+/* Keep every visible cursor (and the sidebar's selection) on screen. */
 void editor_scroll(SoapEditor *ed)
 {
     Geometry g;
@@ -216,12 +229,9 @@ void editor_scroll(SoapEditor *ed)
         scroll_tab(t, rows, cols > 0 ? (size_t)cols : 0);
         syntax_update(t->buf, t->rowoff + rows); /* highlighter state for visible rows */
     }
-    Tree *tr = &ed->tree;
     size_t rows = g.body_rows > 1 ? (size_t)g.body_rows - 1 : 0; /* minus its title */
-    if (tr->sel < tr->scroll)
-        tr->scroll = tr->sel;
-    if (rows && tr->sel >= tr->scroll + rows)
-        tr->scroll = tr->sel - rows + 1;
+    scroll_list(ed->tree.sel, &ed->tree.scroll, rows);
+    scroll_list(ed->git.sel, &ed->git.scroll, rows);
 }
 
 const char *editor_display_path(const SoapEditor *ed, const char *path)

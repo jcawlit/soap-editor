@@ -39,7 +39,8 @@ most 5000 results. Quotes are not needed: `:grep two words` searches for
 ## :wa — save everything
 
 :wa writes every changed file in every window and workspace; :wqa does
-that and quits.
+that and quits. Like :w, it skips a file that another program changed on
+disk and says so; :wa! overwrites it (:wiki git).
 
 {{commands}}
 

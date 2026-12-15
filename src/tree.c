@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 /* Free n's children recursively, keeping n itself. */
 static void node_clear(TreeNode *n)
@@ -52,9 +53,27 @@ static int node_cmp(const void *a, const void *b)
     return strcmp(x->name, y->name);
 }
 
+/* Clocks on files tick coarsely: a folder changed just now could change again
+ * without a new mtime. Forget such a time, so tree_changed() looks again. */
+static void remember_mtime(TreeNode *n)
+{
+    struct stat st;
+    struct timespec now;
+    n->mtime_sec = n->mtime_nsec = -1;
+    if (stat(n->path, &st) < 0 || clock_gettime(CLOCK_REALTIME, &now) < 0)
+        return;
+    double age = difftime(now.tv_sec, st.st_mtim.tv_sec) +
+                 (double)(now.tv_nsec - st.st_mtim.tv_nsec) / 1e9;
+    if (age < 0.05)
+        return;
+    n->mtime_sec = (long long)st.st_mtim.tv_sec;
+    n->mtime_nsec = st.st_mtim.tv_nsec;
+}
+
 static int node_scan(TreeNode *n)
 {
     node_clear(n);
+    remember_mtime(n); /* before reading: later changes then show as new */
     DIR *d = opendir(n->path);
     if (!d)
         return -1;
@@ -274,6 +293,21 @@ int tree_rescan(Tree *t)
     free(keep);
     return rc;
 }
+
+static int node_changed(const TreeNode *n)
+{
+    struct stat st;
+    if (stat(n->path, &st) < 0 || st.st_mtim.tv_nsec != n->mtime_nsec ||
+        (long long)st.st_mtim.tv_sec != n->mtime_sec)
+        return 1;
+    for (size_t i = 0; i < n->nchildren; i++)
+        if (n->children[i].expanded && node_changed(&n->children[i]))
+            return 1;
+    return 0;
+}
+
+/* Cheap: one stat() per open folder. */
+int tree_changed(const Tree *t) { return node_changed(&t->root); }
 
 /* Open the folders on the way to `path` and select it. 1 if it is shown. */
 int tree_reveal(Tree *t, const char *path)

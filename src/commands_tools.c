@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_refresh.h"
 #include "editor_term.h"
 #include "lookup.h"
 #include "runner.h"
@@ -208,6 +209,7 @@ static int run_tool(SoapEditor *ed, char *const argv[])
         editor_error(ed, "Cannot run %s: %s", argv[0], strerror(errno));
         return -1;
     }
+    editor_refresh_soon(ed); /* it may have changed files */
     int rc = show_output(ed, argv, out, len, code);
     free(out);
     if (rc == 0 && code == 0)

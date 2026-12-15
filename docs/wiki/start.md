@@ -133,7 +133,8 @@ commands.
 
 ## Save and quit
 
-    :w         save
+    :w         save (refuses if another program changed the file since;
+               :w! overwrites it, :e! loads it: :wiki git)
     :wa        save every changed file (all windows and workspaces)
     :q         close the window; closing the last one quits soap
     :qa        quit soap (:qa! throws away unsaved changes)
@@ -148,5 +149,6 @@ Ctrl+c only reminds you how to quit.
 
 `:wiki windows` (windows, moving and resizing them, workspaces),
 `:wiki terminal` (run code),
+`:wiki git` (branch, changes, staging and diffs in the sidebar),
 `:wiki keybindings` (change keys, e.g. jj for Esc),
 `:wiki hacking` (change soap itself: build, debug, recipes).

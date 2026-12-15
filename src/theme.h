@@ -32,6 +32,11 @@ typedef struct {
     const char *tree_file;
     const char *tree_active;   /* the file shown in the focused tab */
     const char *tree_sel;      /* selection while the sidebar is focused */
+    const char *git_staged;    /* git letters in the sidebar */
+    const char *git_modified;
+    const char *git_untracked;
+    const char *git_conflict;
+    const char *git_ignored;   /* files git ignores */
     const char *status;        /* bottom status bar */
     const char *mode_normal;
     const char *mode_insert;
@@ -50,6 +55,8 @@ typedef struct {
     const char *syn_preproc;
     const char *syn_heading;   /* Markdown / wiki headings */
     const char *syn_link;      /* links: :wiki page, [text](url) */
+    const char *syn_add;       /* diffs: added / removed lines */
+    const char *syn_del;
     const char *syn_code;      /* `code`, fenced blocks, key columns */
 } Theme;
 
@@ -83,6 +90,11 @@ static inline const Theme *theme_warm(void)
         .tree_file     = SGR(FG(200, 190, 178) ";" BG(26, 24, 23)),
         .tree_active   = SGR("1;" FG(230, 192, 123) ";" BG(26, 24, 23)),
         .tree_sel      = SGR(FG(240, 232, 220) ";" BG(62, 54, 46)),
+        .git_staged    = SGR(FG(150, 185, 120) ";" BG(26, 24, 23)),
+        .git_modified  = SGR(FG(224, 172, 100) ";" BG(26, 24, 23)),
+        .git_untracked = SGR(FG(122, 170, 200) ";" BG(26, 24, 23)),
+        .git_conflict  = SGR("1;" FG(224, 122, 107) ";" BG(26, 24, 23)),
+        .git_ignored   = SGR(FG(98, 91, 84) ";" BG(26, 24, 23)),
         .status        = SGR(FG(184, 173, 161) ";" BG(42, 39, 36)),
         .mode_normal   = SGR("1;" FG(31, 29, 27) ";" BG(143, 179, 163)),
         .mode_insert   = SGR("1;" FG(31, 29, 27) ";" BG(212, 163, 115)),
@@ -100,6 +112,8 @@ static inline const Theme *theme_warm(void)
         .syn_preproc   = SGR(FG(122, 156, 184) ";" BG(31, 29, 27)),
         .syn_heading   = SGR("1;" FG(230, 192, 123) ";" BG(31, 29, 27)),
         .syn_link      = SGR("4;" FG(122, 170, 200) ";" BG(31, 29, 27)),
+        .syn_add       = SGR(FG(150, 185, 120) ";" BG(31, 29, 27)),
+        .syn_del       = SGR(FG(224, 122, 107) ";" BG(31, 29, 27)),
         .syn_code      = SGR(FG(176, 184, 124) ";" BG(31, 29, 27)),
     };
     return &t;
@@ -122,7 +136,9 @@ static inline const Theme *theme_plain(void)
         .msg_error = SGR("1"), .syn_keyword = SGR("1"), .syn_type = SGR(""),
         .syn_string = SGR(""), .syn_number = SGR(""), .syn_comment = SGR(""),
         .syn_preproc = SGR(""), .syn_heading = SGR("1"), .syn_link = SGR("4"),
-        .syn_code = SGR(""),
+        .syn_code = SGR(""), .syn_add = SGR("1"), .syn_del = SGR(""),
+        .git_staged = SGR(""), .git_modified = SGR("1"), .git_untracked = SGR(""),
+        .git_conflict = SGR("1;7"), .git_ignored = SGR("2"),
     };
     return &t;
 }

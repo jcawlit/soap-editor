@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "editor_refresh.h"
 #include "syntax.h"
 #include "termpane.h"
 
@@ -41,10 +42,24 @@ static int other_window(SoapEditor *ed)
     return -1;
 }
 
+/* `b` was already loaded when it was opened again: reread it if it is out of
+ * date, or (:e!) to drop the edits. Undo brings the old text back. */
+static int refresh_open(SoapEditor *ed, Buffer *b, int force)
+{
+    DiskState now = buffer_disk_state(b);
+    int on_disk = now == DISK_CHANGED || (now == DISK_SAME && b->disk.exists);
+    if (!on_disk || !(force || (now == DISK_CHANGED && !b->dirty)) || buffer_reload(b) == 0)
+        return 0;
+    editor_error(ed, "Cannot reload %s: %s", b->path, strerror(errno));
+    return -1;
+}
+
 int editor_open(SoapEditor *ed, const char *path, int force)
 {
     char *full = layout_normalize_path(path); /* owned here */
     const View *v = layout_view(&ed->layout);
+    Buffer *open = full ? layout_find_buffer(&ed->layout, full) : NULL;
+    int was_here = open && v && v->buf == open; /* :e! on the file in this window */
     int keep = full && keeps_view(ed, full, force);
     if (keep && v->buf) {
         editor_error(ed, "No write since last change in %s (:w, or :e! %s to discard)",
@@ -60,6 +75,8 @@ int editor_open(SoapEditor *ed, const char *path, int force)
         return -1;
     }
     Buffer *b = editor_buf(ed);
+    if (open == b && refresh_open(ed, b, force && was_here) < 0)
+        return -1;
     if (!b->syntax)
         b->syntax = syntax_for_path(b->path);
     tree_select_path(&ed->tree, b->path);
@@ -126,7 +143,22 @@ Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const cha
     return b;
 }
 
-int editor_save(SoapEditor *ed)
+long editor_write(SoapEditor *ed, Buffer *b, int force)
+{
+    const char *name = editor_display_path(ed, b->path);
+    if (!force && buffer_disk_state(b) == DISK_CHANGED) {
+        editor_error(ed, "%s changed on disk (:w! overwrites it, :e! loads it)", name);
+        return -1;
+    }
+    long bytes = buffer_save(b);
+    if (bytes < 0)
+        editor_error(ed, "Cannot write %s: %s", name, strerror(errno));
+    else
+        editor_refresh_soon(ed);
+    return bytes;
+}
+
+int editor_save(SoapEditor *ed, int force)
 {
     Buffer *b = editor_buf(ed);
     if (!b) {
@@ -137,11 +169,9 @@ int editor_save(SoapEditor *ed)
         editor_error(ed, "%s is not a file; nothing to write", b->path);
         return -1;
     }
-    long bytes = buffer_save(b);
-    if (bytes < 0) {
-        editor_error(ed, "Cannot write %s: %s", b->path, strerror(errno));
+    long bytes = editor_write(ed, b, force);
+    if (bytes < 0)
         return -1;
-    }
     editor_msg(ed, "\"%s\" %zuL, %ldB written", editor_display_path(ed, b->path), b->nlines,
                bytes);
     return 0;

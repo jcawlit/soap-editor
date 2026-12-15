@@ -28,6 +28,7 @@ workspace for the terminal.
 
     :e path        show a file in this window instead
     :e! path       the same, throwing away unsaved changes here
+    :e!            reread this file from disk (u undoes it)
     sidebar Enter  the same as :e
 
 :e refuses to drop unsaved changes (:w first, or :e!). A running
@@ -35,7 +36,7 @@ terminal is never replaced: the file opens in another window instead.
 The same file in two windows is one buffer: edits show in both.
 
 Tools open in their own window: the wiki, K (man page), :funcs, and the
-output of :run / :make. Each kind reuses its window; q closes it.
+output of :run / :make, git diffs. Each kind reuses its window; q closes it.
 
 ## Move around: Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l
 
@@ -105,6 +106,8 @@ window_prev in :keys (they have no key by default; :wiki keybindings).
     r              rename or move the selection
     d              delete the selection (a file or an empty folder)
     R              reread the folders from disk
+    c s v          git: list the changes, stage / unstage, show the
+                   diff (:wiki git, also for the letters M S ? U)
     Esc or Ctrl+l  back to the windows
 
 a, r and d fill in the : prompt (":create src/", ":rename old old",

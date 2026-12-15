@@ -9,6 +9,7 @@
 #include "actions.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "editor_refresh.h"
 #include "editor_term.h"
 #include "keymap.h"
 #include "render.h"
@@ -75,7 +76,8 @@ static void handle_key(SoapEditor *ed, int key)
     free(text);
 }
 
-#define MAX_POLL (2 + 64)
+#define FIXED_POLL 3 /* stdin, resizes, git status; then the terminals */
+#define MAX_POLL (FIXED_POLL + 64)
 
 /* Read every terminal tab that has output; 1 if anything changed. */
 static int pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const *terms,
@@ -85,13 +87,15 @@ static int pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const 
     for (size_t i = 0; i < n; i++)
         if (fds[i].revents)
             changed |= termpane_pump(terms[i]) != 0; /* -1 (exited) also redraws */
-    if (changed)
+    if (changed) {
         editor_term_sync(ed); /* an exited program drops TERM mode */
+        editor_refresh_later(ed); /* a command may have changed files */
+    }
     return changed;
 }
 
-/* The event loop: block in poll() on stdin, SIGWINCH and every terminal
- * tab's pty, so the editor uses no CPU while idle. */
+/* The event loop: block in poll() on stdin, SIGWINCH, a background git
+ * status and every terminal tab's pty, so the editor uses no CPU while idle. */
 static void run(SoapEditor *ed)
 {
     ABuf frame = { 0 };
@@ -101,6 +105,7 @@ static void run(SoapEditor *ed)
             update_size(ed);
             dirty = 1;
         }
+        dirty |= editor_refresh_tick(ed);
         if (dirty) {
             editor_scroll(ed);
             render_frame(ed, &frame);
@@ -108,18 +113,22 @@ static void run(SoapEditor *ed)
                 term_write(frame.data, frame.len);
             dirty = 0;
         }
-        TermPane *terms[MAX_POLL - 2];
+        TermPane *terms[MAX_POLL - FIXED_POLL];
         struct pollfd fds[MAX_POLL] = { { .fd = STDIN_FILENO, .events = POLLIN },
-                                        { .fd = term_resize_fd(), .events = POLLIN } };
-        size_t n = editor_terms(ed, terms, MAX_POLL - 2);
+                                        { .fd = term_resize_fd(), .events = POLLIN },
+                                        { .fd = editor_refresh_fd(ed), .events = POLLIN } };
+        size_t n = editor_terms(ed, terms, MAX_POLL - FIXED_POLL);
         for (size_t i = 0; i < n; i++)
-            fds[2 + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
-        int ready = poll(fds, 2 + n, term_key_pending() ? 0 : -1);
+            fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
+        int ready = poll(fds, FIXED_POLL + n,
+                         term_key_pending() ? 0 : editor_refresh_timeout(ed));
         if (ready < 0 && errno != EINTR)
             break;
         if (ready < 0)
             continue; /* EINTR (SIGWINCH): handled at the top */
-        dirty |= pump_terms(ed, fds + 2, terms, n);
+        dirty |= pump_terms(ed, fds + FIXED_POLL, terms, n);
+        if (fds[2].revents)
+            dirty |= editor_refresh_pump(ed);
         if ((fds[0].revents & POLLIN) || term_key_pending()) {
             int key = term_read_key();
             if (key != KEY_NONE) {

@@ -2503,6 +2503,7 @@ int main(void)
     RUN(test_pty_keys_resize_hangup);
     RUN(test_term_tabs);
     run_editing_tests();
+    run_git_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

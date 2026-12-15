@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 /* ---- line storage ------------------------------------------------------ */
@@ -118,10 +119,35 @@ int buffer_set_path(Buffer *b, const char *path)
     return 0;
 }
 
+static DiskStamp stamp_of(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) < 0)
+        return (DiskStamp){ 0 };
+    return (DiskStamp){ 1, (long long)st.st_size, (long long)st.st_mtim.tv_sec,
+                        st.st_mtim.tv_nsec };
+}
+
+static void remember_disk(Buffer *b)
+{
+    b->disk = stamp_of(b->path);
+    b->disk_warned = 0;
+}
+
+DiskState buffer_disk_state(const Buffer *b)
+{
+    DiskStamp now = stamp_of(b->path), was = b->disk;
+    if (!now.exists)
+        return was.exists ? DISK_GONE : DISK_SAME;
+    return was.exists && now.size == was.size && now.sec == was.sec && now.nsec == was.nsec
+               ? DISK_SAME : DISK_CHANGED;
+}
+
 int buffer_load(Buffer *b, const char *path)
 {
     if (buffer_set_path(b, path) < 0)
         return -1;
+    remember_disk(b); /* before reading: a write during the read shows up later */
     FILE *f = fopen(b->path, "r"); /* not `path`: it may be the old b->path */
     if (!f)
         return errno == ENOENT ? 0 : -1; /* new file: start empty */
@@ -153,6 +179,20 @@ int buffer_load(Buffer *b, const char *path)
     b->hl_valid = 0;
     buffer_undo_clear(b);
     errno = saved;
+    return rc;
+}
+
+int buffer_reload(Buffer *b)
+{
+    Pos cur = b->cur;
+    if (buffer_snapshot(b) < 0)
+        return -1;
+    SnapStack undo = b->undo; /* buffer_load() would clear it */
+    b->undo = (SnapStack){ 0 };
+    int rc = buffer_load(b, b->path);
+    b->undo = undo;
+    b->cur = cur;
+    buffer_clamp(b, 0);
     return rc;
 }
 
@@ -192,6 +232,7 @@ long buffer_save(Buffer *b)
     if (fclose(f) != 0)
         return -1;
     b->dirty = 0;
+    remember_disk(b);
     return bytes;
 }
 

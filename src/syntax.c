@@ -33,15 +33,18 @@ static const char *const sh_keywords[] = {
 
 static const char *const md_match[] = { ".md", ".markdown", NULL };
 
+static const char *const diff_match[] = { ".diff", ".patch", NULL };
+
 static const char *const none[] = { NULL };
 
 static const SyntaxDef languages[] = {
-    /* name        match       keywords       types    line  block open/close  preproc md */
+    /* name        match       keywords       types    line  block open/close  preproc rules */
     { "c",         c_match,    c_keywords,    c_types, "//", "/*", "*/",       1,      0 },
     { "make",      make_match, make_keywords, none,    "#",  NULL, NULL,       0,      0 },
     { "sh",        sh_match,   sh_keywords,   none,    "#",  NULL, NULL,       0,      0 },
     { "markdown",  md_match,   none,          none,    NULL, NULL, NULL,       0,      SYN_MD_FILE },
     { "wiki-list", none,       none,          none,    NULL, NULL, NULL,       0,      SYN_MD_WIKI_LIST },
+    { "diff",      diff_match, none,          none,    NULL, NULL, NULL,       0,      SYN_DIFF },
 };
 
 const SyntaxDef *syntax_named(const char *name)
@@ -117,10 +120,31 @@ static size_t scan_string(const char *s, size_t len, size_t i)
     return (j < len ? j + 1 : len) - i;
 }
 
+/* A diff line is one colour, chosen by how it starts. */
+static int diff_line(const char *s, size_t len, unsigned char *out)
+{
+    static const struct {
+        const char *with;
+        int tok;
+    } rules[] = { /* the first match wins */
+        { "diff ", TOK_HEADING }, { "+++ ", TOK_COMMENT }, { "--- ", TOK_COMMENT },
+        { "index ", TOK_COMMENT }, { "@@", TOK_PREPROC },  { "+", TOK_ADD },
+        { "-", TOK_DEL },
+    };
+    int tok = TOK_NORMAL;
+    for (size_t i = 0; i < sizeof rules / sizeof rules[0] && tok == TOK_NORMAL; i++)
+        if (starts(s, len, 0, rules[i].with))
+            tok = rules[i].tok;
+    mark(out, 0, len, tok);
+    return 0;
+}
+
 int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_comment,
                          unsigned char *out)
 {
-    if (d->markdown)
+    if (d->rules == SYN_DIFF)
+        return diff_line(s, len, out);
+    if (d->rules)
         return syntax_md_line(d, s, len, in_comment, out);
     size_t i = 0;
     while (i < len && (s[i] == ' ' || s[i] == '\t'))

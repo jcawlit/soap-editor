@@ -15,7 +15,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    │          └─► keyconf.c ◄────────────┘ (via keymap.h)  │   motion.c, textobj.c, search.c
    │                       ├─► lookup.c ─► runner.c        │   tree.c, syntax.c (standalone)
    │                       └─► editor_term.c ──────────────┴─► termpane.c ─► vterm.c
-   ├─► render.c, render_text.c, render_term.c, render_status.c ─► editor.c, syntax.c, vterm.c
+   ├─► editor_refresh.c ─► editor_git.c ─► git.c, runner.c (background job)
+   ├─► render.c, render_sidebar.c, render_text.c, render_term.c, render_status.c ─► editor.c, syntax.c, vterm.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -25,6 +26,9 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `buffer.c`, `buffer_cursor.c`, `undo.c` | Lines, cursor, dirty flag, load/save, undo/redo snapshots | Terminal, layout, modes |
 | `motion.c`, `textobj.c` | `h j k l w b e 0 ^ $ gg G % f t F T` and the text objects (`iw`, `i"`, `i(` ...) on a Buffer | Modes, screen |
 | `search.c` | Literal `/` search, `:s` parsing and replacing | Editor state |
+| `git.c` | Parsing `git status --porcelain=v2 -z`, the mark of a path or folder, and which file and line a diff row shows. Pure | Processes, editor state |
+| `editor_git.c` | Runs git: `git status` as a background job, stage / unstage, diffs, the sidebar's list of changes (`ed->git`) and its keys `c s v` | Parsing, drawing |
+| `editor_refresh.c` | When to look at the disk again (`ed->refresh`): reloads clean buffers that changed, warns about dirty ones, rescans the tree, starts `git status` | Key decoding, drawing |
 | `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list, rescanning (keeping open folders open) and revealing a path | Editing, terminal |
 | `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns. `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
 | `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
@@ -46,7 +50,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `syntax_md.c` | Markdown colours (headings, code, links) for `.md` files and the wiki. Pure | Editor state |
 | `commands_ws.c` | `:workspace` / `:ws` and its subcommands | Drawing |
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
-| `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output, splits argv, parses `file:line:col:` | Editor state, terminal |
+| `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output (blocking, or as a `RunnerJob` in the background), splits argv, parses `file:line:col:` | Editor state, terminal |
 | `vterm.c`, `vterm_csi.c` | The VT100/xterm emulator: byte parser, cell grid, scrollback ring, resize (pure, no I/O) | Processes, files, drawing |
 | `termpane.c` | A shell on a pty: `forkpty`, non-blocking reads, key encoding, `TIOCSWINSZ`, SIGHUP + reaping | Editor state |
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
@@ -54,7 +58,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
-| `render.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars, sidebar and windows; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
+| `render.c`, `render_sidebar.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
 The rules: use bounded `snprintf` (never `strcpy`, `sprintf` or `strcat`), check
@@ -115,6 +119,29 @@ index, a page (expanding `{{keys}}` from the live `ed->keys` and
 `wiki_link()` to open the page or `page:line` under the cursor. Each jump
 pushes the previous page onto `ed->wiki_back`; `q` (`act_close_tool`)
 pops it, and closes the window when the history is empty.
+
+## How soap notices changes on disk
+
+There are no file watchers and no timers while idle. `editor_refresh_soon()`
+(saves, file operations, `:make` / `:run`, staging) and
+`editor_refresh_later()` (terminal output, rate-limited) set
+`ed->refresh.due`; the event loop passes the time left to `poll()` and calls
+`editor_refresh_tick()`. A tick
+
+1. compares each open file with its `Buffer.disk` stamp (size and mtime,
+   recorded by `buffer_load()` and `buffer_save()`). A clean buffer is
+   reloaded with `buffer_reload()`, which keeps undo; a dirty one gets one
+   warning, and `editor_write()` refuses to save over it unless forced;
+2. rescans the tree if an open folder's mtime changed (`tree_changed()`);
+3. starts `git status` as a `RunnerJob`. Its pipe is in the `poll()` set, and
+   `git_panel_pump()` swaps in the new `GitStatus` when it ends. A request
+   during a run sets `again`, so the last state always wins.
+
+Automatic refreshes are at least 2 s apart, or 20 times what `git status`
+took. Status runs with `--no-optional-locks`, so it never blocks git in a
+terminal, and with `core.fsmonitor=false`, because a repository's own config
+could name a program there. `GitStatus` entries are sorted and point into git's
+output, so the mark of a row is a few binary searches.
 
 ## How keys.conf is wired
 
@@ -301,7 +328,8 @@ Every `tests/*.c` file is compiled into one dependency-free test binary.
 `tests/test.h` has `CHECK(cond)`, `CHECK_STR(got, want)`, `RUN()` and the
 shared helpers; `tests/test_main.c` has `main()` and most tests;
 `tests/test_editing.c` covers operators, motions, editing keys, history,
-jumps, `:grep`, `:wa`, file operations, paste and the clipboard. Write a
+jumps, `:grep`, `:wa`, file operations, paste and the clipboard;
+`tests/test_git.c` covers git, background jobs and files changing on disk. Write a
 `static void test_x(void)`, then add `RUN(test_x);` to `main` (or to
 `run_editing_tests()`). Tests that drive the whole editor use
 `editor_in(path)` plus `type(ed, "keys")` and `command(ed, "wq")`, which go

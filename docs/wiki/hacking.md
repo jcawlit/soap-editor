@@ -102,6 +102,11 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     commands_files.c  :create :rename :delete, sidebar a r d R
     commands_grep.c   :grep (built in, no grep program needed)
     commands_ws.c     :ws / :workspace
+    editor_git.c      git in the sidebar: runs status / add / reset /
+                      diff, the list of changes, keys c s v
+    git.c             parses git status and diffs (pure)
+    editor_refresh.c  when to look at the disk again; reloads files
+                      that changed there
     complete.c        Tab completion in the : prompt
     editor.c          lifecycle, messages, geometry, scrolling
     editor_files.c    where files and tools open, save, :q, :qa
@@ -116,6 +121,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tree.c            the sidebar's file tree, rescan, reveal
     runner.c          run programs: fork + pipe + execvp, diagnostics
     termpane.c        a shell on a pty; vterm*.c is the emulator (pure)
+    render_sidebar.c  the file tree with git marks, list of changes
     render*.c         draw a frame (only reads state); theme.h colours
     term.c            raw mode, key decoding, resize signal
     wiki.c            this wiki; tools/wikigen.c embeds docs/wiki/*.md
@@ -123,10 +129,13 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_main.c most tests, main()
     tests/test_editing.c  operators, motions, r R J P, history, jumps,
                       :grep, :wa, file ops, paste, clipboard
+    tests/test_git.c  git, background jobs, files changing on disk
 
 ## How a key press flows
 
-    main.c run():  poll(stdin, resize pipe, every terminal's pty)
+    main.c run():  editor_refresh_tick() if due (:wiki git), then
+                   poll(stdin, resize pipe, git status, every
+                   terminal's pty)
       term_read_key()            bytes -> int key (term.h: KEY_*,
                                  CTRL_KEY('x'), KEY_ALT('h'))
         KEY_PASTE                the terminal pasted: term_read_paste()
@@ -181,11 +190,13 @@ Output from a terminal's program goes termpane_pump() -> vterm_feed()
     Buffer (buffer.h)     lines[0..nlines), cur (row, byte col), dirty,
                           path, kind, readonly, link, undo / redo
     BufKind               BUF_FILE, and read-only BUF_MAN BUF_FUNCS
-                          BUF_OUTPUT BUF_WIKI BUF_TERM
+                          BUF_OUTPUT BUF_WIKI BUF_DIFF BUF_TERM
     Pos                   { row, col }; col is a BYTE offset (UTF-8)
     Register (ed->reg)    text, len, linewise: what y / d / p use
                           (one unnamed register; yanks also go to
                           the system clipboard)
+    GitPanel (ed->git)    git's last answer (st), the running job, the
+                          list of changes and its selection
     KeyConf (ed->keys)    the live bindings, per mode section
 
 Getting at things:
@@ -243,7 +254,11 @@ Operators (operator.h):
 Files and windows (editor.h, layout.h):
 
     editor_open(ed, path, force)  show a file (refuses to lose changes)
-    editor_save(ed)               :w
+    editor_save(ed, force)        :w, :w!
+    editor_write(ed, b, force)    the same for any buffer; refuses if
+                                  it changed on disk
+    editor_refresh_soon(ed)       call after changing files on disk:
+                                  updates the tree, git, open files
     editor_close_view(ed, force)  :q
     editor_scratch(ed, kind, "*name*", text, len, link)  tool window
     layout_split(&ed->layout, SPLIT_RIGHT / SPLIT_BELOW / SPLIT_AUTO)
@@ -262,6 +277,8 @@ Jumps, history, sidebar:
     history_add(&ed->hist[0], "line")       [0] ':' and [1] '/'
     tree_rescan(&ed->tree)        reread every open folder
     tree_reveal(&ed->tree, abs_path)        open folders, select it
+    sidebar_selection(ed, buf, cap, &is_dir)  its path, also in the
+                                  list of changes (editor_git.h)
 
 Other helpers: search_next() (search.h), lookup_word_at() (lookup.h),
 runner_capture() / runner_split_args() / parse_diagnostic_line()
@@ -452,6 +469,11 @@ Never through a shell. Split a command line, or build argv yourself:
 commands_tools.c does all of this plus "Running…", Ctrl+C to cancel and
 an output window; a new command there can just call it.
 
+For something slow that should not block typing, use a background job:
+runner_start(&job, argv, cwd), poll job.fd in main.c's loop, and
+runner_job_pump(&job) until it returns 1. `git status` does this
+(git_panel_start() and git_panel_pump() in editor_git.c).
+
 ## Recipe: highlight a new language
 
 In src/syntax.c, add the word lists and one row (Python as example):
@@ -462,7 +484,7 @@ In src/syntax.c, add the word lists and one row (Python as example):
         "import", "from", "as", "with", "try", "except", "None", NULL,
     };
 
-    /* name   match     keywords     types  line  block  preproc md */
+    /* name   match     keywords     types  line  block  preproc rules */
     { "python", py_match, py_keywords, none, "#", NULL, NULL, 0, 0 },
 
 `match` holds ".ext" suffixes or exact file names ("Makefile"). Then a
@@ -492,8 +514,8 @@ Drawing only reads state. Each frame is built into an ABuf (render.h):
     ab_pad(ab, n);                     n spaces
     ab_put_field(ab, colour, text, width)   clipped and padded
 
-Where things are drawn: render.c (top bar, sidebar, window title bars,
-cursor), render_text.c (file text, highlighting, selection),
+Where things are drawn: render.c (top bar, window title bars, cursor),
+render_sidebar.c (file tree, git changes), render_text.c (file text, highlighting, selection),
 render_term.c (terminal cells), render_status.c (status bar and the
 message / prompt line). editor_geometry() gives each window's
 rectangle: g.pane_x/y/w/h[i], text starting one row below pane_y.
@@ -531,8 +553,8 @@ pages as `:wiki name` so Enter follows them. A line that is exactly
 
 ## Recipe: a test
 
-Tests are split by topic: tests/test_main.c (with main()) and
-tests/test_editing.c; every tests/*.c is compiled in. Shared helpers
+Tests are split by topic: tests/test_main.c (with main()),
+tests/test_editing.c and tests/test_git.c; every tests/*.c is compiled in. Shared helpers
 and the CHECK macros are in tests/test.h. In test_editing.c, write a
 function and add it to run_editing_tests():
 

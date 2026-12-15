@@ -35,6 +35,8 @@ static const char *token_color(const Theme *th, int tok)
     case TOK_HEADING: return th->syn_heading;
     case TOK_LINK:    return th->syn_link;
     case TOK_CODE:    return th->syn_code;
+    case TOK_ADD:     return th->syn_add;
+    case TOK_DEL:     return th->syn_del;
     default:          return th->text;
     }
 }

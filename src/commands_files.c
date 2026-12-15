@@ -16,6 +16,8 @@
 
 #include "actions.h"
 #include "editor.h"
+#include "editor_git.h"
+#include "editor_refresh.h"
 #include "runner.h"
 
 /* "a/b/c": make a, a/b and a/b/c (it is fine if they exist). */
@@ -42,6 +44,7 @@ static int make_dirs(const char *path)
 /* Show the change in the sidebar and select `path` there. */
 static void refresh_tree(SoapEditor *ed, const char *path)
 {
+    editor_refresh_soon(ed);
     tree_rescan(&ed->tree);
     char *full = path ? layout_normalize_path(path) : NULL; /* owned here */
     if (full)
@@ -173,7 +176,7 @@ int cmd_delete(SoapEditor *ed, const CmdArgs *a)
     Buffer *open_buf = full ? layout_find_buffer(&ed->layout, full) : NULL;
     free(full);
     if (open_buf)
-        open_buf->dirty = 1; /* still in a window: :w would bring it back */
+        open_buf->dirty = open_buf->disk_warned = 1; /* still in a window: :w would bring it back */
     refresh_tree(ed, NULL);
     editor_msg(ed, "Deleted %s%s", path, open_buf ? "  ·  still open: :q! closes it" : "");
     return 0;
@@ -190,21 +193,22 @@ static void prefill(SoapEditor *ed, const char *cmd, const char *path, const cha
     ed->prompt_len = strlen(ed->prompt);
 }
 
-static const char *selected_path(SoapEditor *ed)
+/* The selection's path as shown to the user, in `buf`; NULL if there is none. */
+static const char *selected_path(SoapEditor *ed, char *buf, size_t cap)
 {
-    const TreeNode *n = tree_selected(&ed->tree);
-    return n ? editor_display_path(ed, n->path) : NULL;
+    return sidebar_selection(ed, buf, cap, NULL) ? editor_display_path(ed, buf) : NULL;
 }
 
 /* a: create next to the selection (inside it, for an open folder). */
 void act_tree_create(SoapEditor *ed)
 {
-    const TreeNode *n = tree_selected(&ed->tree);
-    char dir[4096] = "";
-    if (n) {
-        snprintf(dir, sizeof dir, "%s", editor_display_path(ed, n->path));
+    const TreeNode *n = ed->git.show_changes ? NULL : tree_selected(&ed->tree);
+    char path[4096], dir[4096] = "";
+    const char *p = selected_path(ed, path, sizeof path);
+    if (p) {
+        snprintf(dir, sizeof dir, "%s", p);
         char *slash = strrchr(dir, '/');
-        if (n->is_dir && n->expanded)
+        if (n && n->is_dir && n->expanded)
             strncat(dir, "/", sizeof dir - strlen(dir) - 1);
         else if (slash)
             slash[1] = '\0';
@@ -218,8 +222,8 @@ void act_tree_create(SoapEditor *ed)
 
 void act_tree_rename(SoapEditor *ed)
 {
-    const char *p = selected_path(ed);
-    char both[SOAP_PROMPT_MAX];
+    char path[4096], both[SOAP_PROMPT_MAX];
+    const char *p = selected_path(ed, path, sizeof path);
     if (!p)
         return;
     const char *quote = strchr(p, ' ') ? "\"" : "";
@@ -229,13 +233,15 @@ void act_tree_rename(SoapEditor *ed)
 
 void act_tree_delete(SoapEditor *ed)
 {
-    const char *p = selected_path(ed);
+    char path[4096];
+    const char *p = selected_path(ed, path, sizeof path);
     if (p)
         prefill(ed, "delete", p, "");
 }
 
 void act_tree_rescan(SoapEditor *ed)
 {
+    editor_refresh_soon(ed);
     if (tree_rescan(&ed->tree) < 0)
         editor_error(ed, "Cannot read a folder: %s", strerror(errno));
     else

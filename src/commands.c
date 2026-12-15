@@ -55,9 +55,9 @@ static int reload_keys(SoapEditor *ed, const Buffer *b)
 }
 
 /* Save the current file; saving keys.conf also applies it. */
-static int save_current(SoapEditor *ed)
+static int save_current(SoapEditor *ed, int force)
 {
-    if (editor_save(ed) < 0)
+    if (editor_save(ed, force) < 0)
         return -1;
     Buffer *b = editor_buf(ed);
     return is_keys_file(b) ? reload_keys(ed, b) : 0;
@@ -123,23 +123,20 @@ static int cmd_write(SoapEditor *ed, const CmdArgs *a)
         editor_error(ed, "Usage: :w  (writing to another path is not supported yet)");
         return -1;
     }
-    return save_current(ed);
+    return save_current(ed, a->bang);
 }
 
 /* :wa — save every changed file in every window and workspace. */
 static int cmd_write_all(SoapEditor *ed, const CmdArgs *a)
 {
-    (void)a;
     size_t saved = 0, failed = 0;
     for (size_t w = 0; w < ed->layout.nws; w++) {
         for (size_t p = 0; p < ed->layout.ws[w].npanes; p++) {
             Buffer *b = ed->layout.ws[w].panes[p].view.buf;
             if (!b || b->kind != BUF_FILE || !b->dirty)
                 continue; /* also skips a buffer shown twice, once saved */
-            if (buffer_save(b) < 0) {
-                failed++;
-                editor_error(ed, "Cannot write %s: %s", editor_display_path(ed, b->path),
-                             strerror(errno));
+            if (editor_write(ed, b, a->bang) < 0) {
+                failed++; /* the message says why */
                 continue;
             }
             saved++;
@@ -174,7 +171,7 @@ static int cmd_quit_all(SoapEditor *ed, const CmdArgs *a)
 /* A keys.conf that fails to apply stays open so the error can be fixed. */
 static int cmd_write_quit(SoapEditor *ed, const CmdArgs *a)
 {
-    if (editor_buf(ed) && save_current(ed) < 0)
+    if (editor_buf(ed) && save_current(ed, a->bang) < 0)
         return -1;
     return editor_close_view(ed, a->bang);
 }
@@ -185,11 +182,15 @@ static int cmd_edit(SoapEditor *ed, const CmdArgs *a)
     size_t n = strlen(a->args);
     while (n && a->args[n - 1] == ' ')
         n--;
+    const Buffer *cur = editor_buf(ed);
+    if (n == 0 && a->bang && cur && cur->kind == BUF_FILE) /* :e! rereads this file */
+        n = (size_t)snprintf(path, sizeof path, "%s", cur->path);
+    else if (n < sizeof path)
+        memcpy(path, a->args, n);
     if (n == 0 || n >= sizeof path) {
-        editor_error(ed, "Usage: :e <path>");
+        editor_error(ed, "Usage: :e <path>  (or :e! to reread this file)");
         return -1;
     }
-    memcpy(path, a->args, n);
     path[n] = '\0';
     if (editor_open(ed, path, a->bang) < 0)
         return -1;
@@ -263,13 +264,13 @@ static int cmd_substitute(SoapEditor *ed, const CmdArgs *a)
 
 /* name, handler, help, accepts '%' */
 static const Command commands[] = {
-    { "w",      cmd_write,      "Save the current file",                      0 },
+    { "w",      cmd_write,      "Save (:w! overwrites a file changed on disk)", 0 },
     { "q",      cmd_quit,       "Close the window (:q! discards changes)",    0 },
     { "qa",     cmd_quit_all,   "Quit soap (:qa! discards unsaved changes)",  0 },
     { "wq",     cmd_write_quit, "Save and close the window",                  0 },
     { "wa",     cmd_write_all,  "Save every changed file",                    0 },
     { "wqa",    cmd_write_quit_all, "Save every changed file and quit soap",  0 },
-    { "e",      cmd_edit,       "Show a file in this window: :e path (:e! discards)", 0 },
+    { "e",      cmd_edit,       "Show a file in this window: :e path (:e! rereads)", 0 },
     { "vs",     cmd_vsplit,     "Vertical split: window to the right, :vs [path]", 0 },
     { "hs",     cmd_hsplit,     "Horizontal split: window below, :hs [path]", 0 },
     { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },

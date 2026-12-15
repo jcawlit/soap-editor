@@ -8,8 +8,10 @@
 #define SOAP_H
 
 #include "buffer.h"
+#include "git.h"
 #include "keyconf.h"
 #include "layout.h"
+#include "runner.h"
 #include "theme.h"
 #include "tree.h"
 
@@ -69,9 +71,28 @@ typedef struct {
     int noted;      /* ed->msg holds a completion note ("No match") */
 } Completion;
 
+/* What git says about the sidebar's folder, and the sidebar's list of
+ * changes (editor_git.c). */
+typedef struct {
+    char *top;          /* the repository's top folder; NULL = not in one */
+    GitStatus st;
+    int ok;             /* st holds an answer from git */
+    RunnerJob job;      /* `git status` running in the background */
+    int again;          /* something changed meanwhile: run it once more */
+    long long started;  /* ms, when the job started */
+    int show_changes;   /* the sidebar lists st.changes instead of the tree */
+    size_t sel, scroll; /* ...its selection and first visible row */
+} GitPanel;
+
 typedef struct SoapEditor {
     Layout layout;
     Tree tree;
+    GitPanel git;
+    struct {
+        long long due;                 /* ms; 0 = nothing to do */
+        long long last;                /* when it ran last */
+        long long spacing;             /* least ms between automatic ones */
+    } refresh;                         /* looking at the disk (editor_refresh.c) */
     const Theme *theme;
     char *cwd;                         /* for showing paths relative to it */
 

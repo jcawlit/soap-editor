@@ -2,7 +2,8 @@
 
 A lean, zero-dependency modal text editor for the terminal, written in C11.
 Vim-style modes, an always-available file sidebar, split panes, workspaces,
-C syntax highlighting, `:make` with jump-to-error, and an embedded terminal.
+C syntax highlighting, git status and staging in the sidebar, `:make` with
+jump-to-error, and an embedded terminal.
 
 ## Build
 
@@ -42,6 +43,7 @@ soap src/main.c # edit a file
 | `K`, `gd`, `:funcs` | man page, go to definition, list functions |
 | `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open |
 | Sidebar `a r d R`, `:create :rename :delete` | New file / folder, rename, delete, reread |
+| Sidebar `c s v` | git: list the changes, stage / unstage, show the diff (`:wiki git`) |
 | Yank / `Ctrl+Shift+V` | Yanks go to the system clipboard; terminal paste arrives as text |
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |

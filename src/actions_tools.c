@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "commands.h"
 #include "editor.h"
@@ -125,6 +126,22 @@ static void follow_funcs(SoapEditor *ed, const Buffer *b)
     free(path);
 }
 
+/* Enter in a diff: the file, at the line under the cursor. */
+static void follow_diff(SoapEditor *ed, const Buffer *b)
+{
+    char rel[2048], path[4200];
+    size_t line;
+    int found = git_diff_target(b, b->cur.row, rel, sizeof rel, &line);
+    if (found)
+        snprintf(path, sizeof path, "%s/%s", b->link ? b->link : "", rel);
+    if (!found || access(path, F_OK) < 0) {
+        editor_error(ed, "There is no file to open for this line");
+        return;
+    }
+    focus_code_pane(ed);
+    jump_to(ed, NULL, path, line, 1);
+}
+
 /* Enter on a wiki line with a link opens it; returns 0 if there is none. */
 static int follow_wiki(SoapEditor *ed, const Buffer *b)
 {
@@ -148,6 +165,8 @@ void act_follow(SoapEditor *ed)
         follow_output(ed, b); /* file:line:col: in :make output or a terminal */
     else if (b->kind == BUF_FUNCS)
         follow_funcs(ed, b);
+    else if (b->kind == BUF_DIFF)
+        follow_diff(ed, b);
     else if (b->kind == BUF_WIKI && follow_wiki(ed, b))
         return;
     else {

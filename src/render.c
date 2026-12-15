@@ -91,11 +91,11 @@ static const char *basename_of(const char *path)
     return slash && slash[1] ? slash + 1 : path;
 }
 
-/* Label for a tab: the file's base name, or the terminal's title. */
+/* Label for a tab: the file's base name, a tool's name, or the terminal's title. */
 static const char *tab_name(const View *t, char *buf, size_t cap)
 {
     if (t->buf)
-        return basename_of(t->buf->path);
+        return t->buf->kind == BUF_FILE ? basename_of(t->buf->path) : t->buf->path;
     termpane_title(t->term, buf, cap);
     return buf;
 }
@@ -122,42 +122,6 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
     }
     ab_puts(ab, th->header);
     ab_pad(ab, cols - used);
-}
-
-/* ---- sidebar ------------------------------------------------------------------------- */
-
-static void draw_sidebar_row(const SoapEditor *ed, ABuf *ab, int r, int w, const char *active)
-{
-    const Theme *th = ed->theme;
-    const Tree *t = &ed->tree;
-    if (r == 0) {
-        char title[96];
-        snprintf(title, sizeof title, " %s/", t->root.name ? t->root.name : "");
-        ab_put_field(ab, th->sidebar_title, title, w);
-        return;
-    }
-    size_t idx = t->scroll + (size_t)(r - 1);
-    if (idx >= t->nvisible) {
-        ab_put_field(ab, th->sidebar, "", w);
-        return;
-    }
-    const TreeNode *n = t->visible[idx];
-    int is_active = !n->is_dir && active && strcmp(n->path, active) == 0;
-    const char *color = (idx == t->sel && ed->mode == MODE_TREE) ? th->tree_sel
-                        : is_active                              ? th->tree_active
-                        : n->is_dir                              ? th->tree_dir
-                                                                 : th->tree_file;
-    const char *icon = n->is_dir ? (n->expanded ? "▾ " : "▸ ") : is_active ? "● " : "  ";
-    int indent = 1 + 2 * n->depth;
-    if (indent > w)
-        indent = w;
-    ab_puts(ab, color);
-    ab_pad(ab, indent);
-    int used = indent + ab_put_clipped(ab, icon, w - indent);
-    used += ab_put_clipped(ab, n->name, w - used);
-    if (n->is_dir)
-        used += ab_put_clipped(ab, "/", w - used);
-    ab_pad(ab, w - used);
 }
 
 /* ---- panes ----------------------------------------------------------------------------- */
@@ -261,7 +225,7 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
     for (int r = 0; r < g.body_rows; r++) {
         ab_move(ab, g.body_top + r, 1);
         if (g.sidebar_w) {
-            draw_sidebar_row(ed, ab, r, g.sidebar_w, active);
+            render_sidebar_row(ed, ab, r, g.sidebar_w, active);
             ab_puts(ab, th->border);
             ab_puts(ab, "│");
         }

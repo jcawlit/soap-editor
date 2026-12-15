@@ -31,6 +31,10 @@ void render_frame(const SoapEditor *ed, ABuf *ab);
 void render_status(const SoapEditor *ed, ABuf *ab, int screen_row);
 void render_message(const SoapEditor *ed, ABuf *ab, int screen_row);
 
+/* render_sidebar.c: one row of the file tree or the list of git changes.
+ * `active` is the path shown in the focused window, or NULL. */
+void render_sidebar_row(const SoapEditor *ed, ABuf *ab, int row, int width, const char *active);
+
 struct TermPane;
 /* render_term.c: one row of a terminal tab's screen. */
 void render_term_row(const SoapEditor *ed, ABuf *ab, const struct TermPane *tp, int row,

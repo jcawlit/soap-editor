@@ -43,7 +43,10 @@ void editor_error(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
  * nowhere else (unless `force`); a running terminal is never replaced: the
  * file goes to another window instead. */
 int editor_open(SoapEditor *ed, const char *path, int force);
-int editor_save(SoapEditor *ed);
+/* Write a file. Refuses (-1 + message) when another program changed it since
+ * we read it, unless `force`. Returns the bytes written. */
+long editor_write(SoapEditor *ed, Buffer *b, int force);
+int editor_save(SoapEditor *ed, int force);         /* :w, :w! */
 int editor_close_view(SoapEditor *ed, int force);   /* :q: the window's view, then it */
 int editor_quit_all(SoapEditor *ed, int force);     /* :qa, :qa! */
 

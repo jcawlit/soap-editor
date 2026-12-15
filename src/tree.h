@@ -15,6 +15,8 @@ typedef struct TreeNode {
     int is_dir;
     int expanded;
     int depth;                /* 0 for entries directly under the root */
+    long long mtime_sec;      /* a folder's modification time when scanned */
+    long mtime_nsec;
     struct TreeNode *children;
     size_t nchildren;
 } TreeNode;
@@ -38,6 +40,7 @@ int tree_toggle(Tree *t);                  /* expand/collapse selected dir */
 int tree_toggle_hidden(Tree *t);
 int tree_select_path(Tree *t, const char *path); /* 1 if found among visible */
 int tree_rescan(Tree *t);                  /* reread every open folder from disk */
+int tree_changed(const Tree *t);            /* 1 if an open folder changed on disk */
 int tree_reveal(Tree *t, const char *path); /* open folders down to path, select it */
 
 #endif

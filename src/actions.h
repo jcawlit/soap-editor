@@ -136,5 +136,8 @@ void act_tree_create(SoapEditor *ed);       /* sidebar file ops (commands_files.
 void act_tree_rename(SoapEditor *ed);
 void act_tree_delete(SoapEditor *ed);
 void act_tree_rescan(SoapEditor *ed);
+void act_git_changes(SoapEditor *ed);       /* git in the sidebar (editor_git.c) */
+void act_git_stage(SoapEditor *ed);
+void act_git_diff(SoapEditor *ed);
 
 #endif

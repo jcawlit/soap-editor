@@ -35,7 +35,18 @@ typedef struct {
 
 /* What a buffer holds. Everything but BUF_FILE is a read-only scratch view
  * whose `path` is a display name like "*man:printf*". */
-typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_TERM } BufKind;
+typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF,
+               BUF_TERM } BufKind;
+
+/* What the file looked like when we last read or wrote it, to notice other
+ * programs (git checkout, a formatter) changing it. */
+typedef struct {
+    int exists;
+    long long size, sec;
+    long nsec;
+} DiskStamp;
+
+typedef enum { DISK_SAME, DISK_CHANGED, DISK_GONE } DiskState;
 
 struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
 
@@ -48,6 +59,8 @@ typedef struct Buffer {
     int dirty;
     int refs;         /* number of file tabs showing this buffer */
     char *path;
+    DiskStamp disk;   /* set by buffer_load / buffer_save */
+    int disk_warned;  /* the user was told it changed or vanished */
     SnapStack undo, redo;
     BufKind kind;
     int readonly;
@@ -69,6 +82,8 @@ void buffer_free(Buffer *b);
 int buffer_set_path(Buffer *b, const char *path);
 int buffer_load(Buffer *b, const char *path);
 long buffer_save(Buffer *b);               /* bytes written, or -1 (errno set) */
+int buffer_reload(Buffer *b);              /* reread b->path; undo brings the old text back */
+DiskState buffer_disk_state(const Buffer *b); /* changed since load / save? */
 int buffer_set_text(Buffer *b, const char *text, size_t len); /* replace all; clean */
 
 /* Text access and editing by position. All return 0 on success, -1 on OOM. */

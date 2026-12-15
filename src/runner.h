@@ -7,6 +7,7 @@
 #define SOAP_RUNNER_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 #define RUNNER_OUTPUT_MAX (8u << 20)  /* keep at most 8 MiB of output */
 
@@ -20,6 +21,21 @@ typedef int (*RunnerCancelFn)(void *ctx);
  * Returns 0, or -1 if the program could not be started at all. */
 int runner_capture(char *const argv[], const char *cwd, char *const env[],
                    RunnerCancelFn cancel, void *ctx, char **out, size_t *len, int *exit_code);
+
+/* A program running in the background, for work the user should not wait for.
+ * A zeroed RunnerJob is idle. Poll `fd` and call runner_job_pump() when it is
+ * readable; stderr is dropped. */
+typedef struct {
+    pid_t pid;        /* 0 = idle */
+    int fd;           /* the program's stdout, non-blocking */
+    char *out;        /* malloc'd, NUL-terminated; yours to take once done */
+    size_t len, cap;
+    int exit_code;    /* valid once done */
+} RunnerJob;
+
+int runner_start(RunnerJob *j, char *const argv[], const char *cwd); /* 0 or -1 */
+int runner_job_pump(RunnerJob *j);   /* 1 when it has finished (pid is 0 again) */
+void runner_job_stop(RunnerJob *j);  /* kill it if it still runs; frees `out` */
 
 /* Split a command line into a malloc'd, NULL-terminated argv. Supports
  * 'single' and "double" quotes and backslash escapes. Free with

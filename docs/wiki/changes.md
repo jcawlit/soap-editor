@@ -3,6 +3,22 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-14 — git in the sidebar; files that change on disk
+
+- The sidebar shows the git branch, commits to push / pull, the number
+  of changed files, and a letter per file: M modified, S staged, ? new,
+  U conflict. Ignored files are dim. See :wiki git
+- Sidebar: c lists only the changes, s stages / unstages, v shows the
+  diff (Enter in it opens the file at that line). See :wiki git
+- A file changed by another program (git checkout, a formatter) is
+  reloaded if you have no unsaved edits; u brings the old text back
+- :w refuses to overwrite a file that changed on disk since it was
+  opened; :w! does it anyway. :wa and :wq check too. See :wiki git
+- :e! rereads the current file, dropping unsaved edits (before, it did
+  nothing on a file that was already open)
+- The sidebar notices files created or deleted in a terminal window
+- .diff and .patch files are coloured
+
 ## 2026-12-13 — operators, text objects, clipboard, :grep, file ops
 
 - d c y take a motion or a text object: dw cw d$ dj dG dfx, diw ciw
