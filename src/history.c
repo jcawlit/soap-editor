@@ -52,6 +52,7 @@ static void set_prompt(SoapEditor *ed, const char *s)
 {
     snprintf(ed->prompt, sizeof ed->prompt, "%s", s);
     ed->prompt_len = strlen(ed->prompt);
+    search_preview(ed);
 }
 
 /* Step to the next entry (dir -1 older, +1 newer) that starts with the

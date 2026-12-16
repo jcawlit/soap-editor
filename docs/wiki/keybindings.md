@@ -29,6 +29,12 @@ The first j is typed as normal; if the next key is j too, it is taken back
 and you are in NORMAL. The file is not marked changed by it, and "j" then
 anything else types normally. Same trick for any INSERT sequence.
 
+## Your keys win over new ones
+
+When a soap update adds an action whose default key you already use for
+something else, your binding stays and the new action has no key in that
+mode. `:wiki keys` shows it without one; give it any key you like.
+
 ## Give an action several keys, or none
 
     down             = j Down C-n     # any of these

@@ -13,8 +13,13 @@
 enum { SEARCH_NOT_FOUND = 0, SEARCH_FOUND = 1, SEARCH_WRAPPED = 2 };
 
 /* Find the next (forward) or previous match strictly after/before `from`,
- * wrapping around the file. Returns one of the SEARCH_* values. */
+ * wrapping around the file. A pattern without capitals ignores case.
+ * Returns one of the SEARCH_* values. */
 int search_next(const Buffer *b, const char *pattern, Pos from, int forward, Pos *out);
+
+int search_ignores_case(const char *pattern);
+/* mask[0..l->len): 1 on every byte of a match. Returns how many there are. */
+int search_mark_line(const Line *l, const char *pattern, unsigned char *mask);
 
 typedef struct {
     char pattern[SEARCH_PATTERN_MAX];
@@ -29,5 +34,7 @@ int search_parse_sub(const char *spec, SubSpec *out);
 /* Apply a substitution to rows [first, last]. Takes one undo snapshot if
  * anything changes. Returns the number of replacements, or -1 on OOM. */
 long search_replace(Buffer *b, size_t first, size_t last, const SubSpec *s);
+/* The same for the text [from, to) only, e.g. a selection. */
+long search_replace_range(Buffer *b, Pos from, Pos to, const SubSpec *s);
 
 #endif

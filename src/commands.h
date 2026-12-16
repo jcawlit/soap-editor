@@ -34,7 +34,10 @@ int cmd_wiki(SoapEditor *ed, const CmdArgs *a);
 int cmd_create(SoapEditor *ed, const CmdArgs *a);
 int cmd_rename(SoapEditor *ed, const CmdArgs *a);
 int cmd_delete(SoapEditor *ed, const CmdArgs *a);
+int cmd_find(SoapEditor *ed, const CmdArgs *a);
 int cmd_grep(SoapEditor *ed, const CmdArgs *a);
+int cmd_substitute(SoapEditor *ed, const CmdArgs *a);   /* commands_text.c */
+int commands_goto_line(SoapEditor *ed, const char *line); /* ":42", ":$"; 0 = neither */
 /* commands_ws.c */
 int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
 int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */

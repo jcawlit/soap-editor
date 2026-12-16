@@ -19,6 +19,7 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
     case MODE_VLINE:  *color = th->mode_visual; return " V-LINE ";
     case MODE_TREE:   *color = th->mode_tree;   return " TREE ";
     case MODE_TERM:   *color = th->mode_term;   return " TERM ";
+    case MODE_FIND:   *color = th->mode_command; return " FIND ";
     case MODE_COMMAND:
     case MODE_SEARCH: *color = th->mode_command; return " COMMAND ";
     default:          *color = th->mode_normal; return " NORMAL ";
@@ -149,9 +150,9 @@ void render_message(const SoapEditor *ed, ABuf *ab, int screen_row)
 {
     const Theme *th = ed->theme;
     ab_move(ab, screen_row, 1);
-    if (ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH) {
+    if (editor_prompting(ed)) {
         ab_puts(ab, th->text);
-        ab_append(ab, ed->mode == MODE_COMMAND ? ":" : "/", 1);
+        ab_append(ab, ed->mode == MODE_COMMAND ? ":" : ed->mode == MODE_FIND ? ">" : "/", 1);
         ab_pad(ab, ed->screen_cols - 1 - ab_put_clipped(ab, ed->prompt, ed->screen_cols - 1));
         return;
     }

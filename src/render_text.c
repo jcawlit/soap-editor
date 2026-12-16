@@ -5,7 +5,9 @@
 #include <string.h>
 
 #include "editor.h"
+#include "linediff.h"
 #include "render.h"
+#include "search.h"
 #include "syntax.h"
 
 typedef struct {
@@ -37,32 +39,48 @@ static const char *token_color(const Theme *th, int tok)
     case TOK_CODE:    return th->syn_code;
     case TOK_ADD:     return th->syn_add;
     case TOK_DEL:     return th->syn_del;
+    case TOK_BOLD:    return th->syn_bold;
+    case TOK_ITALIC:  return th->syn_italic;
+    case TOK_QUOTE:   return th->syn_quote;
     default:          return th->text;
     }
 }
 
-/* One line of text from display column `coloff`, padded to `width`.
- * `toks` (may be NULL) holds a TokType per byte. */
-static void draw_text(ABuf *ab, const Theme *th, const Line *l, size_t row, size_t coloff,
-                      int width, const Selection *sel, const unsigned char *toks)
+/* The part of a line one screen row shows, and how to colour it. */
+typedef struct {
+    const Line *line;
+    size_t row;
+    size_t from, to;            /* bytes; from 0 to the end unless it is wrapped */
+    size_t coloff;              /* display columns scrolled off to the left */
+    int indent;                 /* blank columns before a wrapped part */
+    const Selection *sel;       /* each may be NULL */
+    const unsigned char *toks;  /* a TokType per byte */
+    const unsigned char *hits;  /* 1 = matches the search */
+} TextRow;
+
+/* Draw it, padded to `width`. */
+static void draw_text(ABuf *ab, const Theme *th, const TextRow *t, int width)
 {
-    size_t x = 0;
-    int used = 0;
+    const Line *l = t->line;
+    size_t x = (size_t)t->indent;
+    int used = t->indent < width ? t->indent : width;
     const char *color = th->text;
     ab_puts(ab, color);
-    for (size_t i = 0; i < l->len && used < width;) {
+    ab_pad(ab, used);
+    for (size_t i = t->from; i < t->to && used < width;) {
         size_t n = 1;
         while (i + n < l->len && utf8_cont(l->s[i + n]))
             n++;
         unsigned char c = (unsigned char)l->s[i];
-        const char *want = selected(sel, row, i) ? th->visual
-                           : toks                ? token_color(th, toks[i])
-                                                 : th->text;
+        const char *want = selected(t->sel, t->row, i) ? th->visual
+                           : t->hits && t->hits[i]     ? th->search
+                           : t->toks                   ? token_color(th, t->toks[i])
+                                                       : th->text;
         if (want != color)
             ab_puts(ab, color = want);
         size_t cells = c == '\t' ? SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH : 1;
         for (size_t k = 0; k < cells && used < width; k++, x++) {
-            if (x < coloff)
+            if (x < t->coloff)
                 continue;
             if (c == '\t')
                 ab_append(ab, " ", 1);
@@ -74,8 +92,8 @@ static void draw_text(ABuf *ab, const Theme *th, const Line *l, size_t row, size
         }
         i += n;
     }
-    if (used < width && selected(sel, row, l->len) &&
-        (sel->linewise || row < sel->end.row || l->len == 0)) {
+    if (used < width && t->to == l->len && selected(t->sel, t->row, l->len) &&
+        (t->sel->linewise || t->row < t->sel->end.row || l->len == 0)) {
         ab_puts(ab, th->visual); /* show that the line break is selected */
         ab_append(ab, " ", 1);
         used++;
@@ -84,8 +102,8 @@ static void draw_text(ABuf *ab, const Theme *th, const Line *l, size_t row, size
     ab_pad(ab, width - used);
 }
 
-void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *t, int r,
-                       int w)
+void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *t,
+                       WrapPos *at, int w)
 {
     const Theme *th = ed->theme;
     const Buffer *b = t->buf;
@@ -93,7 +111,7 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
         ab_put_field(ab, th->text, "", w);
         return;
     }
-    size_t row = t->rowoff + (size_t)r;
+    size_t row = at->row;
     int gw = editor_gutter_width(b);
     if (gw > w)
         gw = w;
@@ -102,20 +120,43 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
         return;
     }
     char num[32];
-    snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);
+    if (at->start) /* the line goes on: no number again */
+        snprintf(num, sizeof num, "%*s", gw, "");
+    else
+        snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);
     const Workspace *ws = layout_ws(&ed->layout);
     int focused = pane == ws->active && !editor_sidebar_focused(ed);
     ab_puts(ab, focused && row == t->cur.row ? th->line_nr_cur : th->line_nr);
-    ab_put_clipped(ab, num, gw);
+    int mark = row < b->nmarks ? b->marks[row] : LINE_SAME;
+    ab_put_clipped(ab, num, mark && gw > 1 ? gw - 1 : gw);
+    if (mark && gw > 1) { /* changed since the commit: in the gap before the text */
+        ab_puts(ab, mark == LINE_ADDED ? th->syn_add : mark == LINE_CHANGED ? th->syn_changed
+                                                                            : th->syn_del);
+        ab_puts(ab, mark == LINE_GONE_BELOW ? "▁" : mark == LINE_GONE_ABOVE ? "▔" : "▎");
+    }
 
     Selection sel;
     int has_sel = pane == ws->active && editor_visual_bounds(ed, &sel.start, &sel.end);
-    sel.linewise = ed->mode == MODE_VLINE;
+    sel.linewise = editor_visual_linewise(ed);
 
     const Line *l = &b->lines[row];
     unsigned char *toks = NULL; /* per-byte token types; freed below */
     if (b->syntax && row < b->hl_valid && l->len && (toks = malloc(l->len)))
         syntax_tokenize_line(b->syntax, l->s, l->len, l->in_comment, toks);
-    draw_text(ab, th, l, row, t->coloff, w - gw, has_sel ? &sel : NULL, toks);
+    const char *pat = editor_search_pattern(ed);
+    unsigned char *hits = pat && l->len ? malloc(l->len) : NULL; /* 1 = matches; freed below */
+    if (hits)
+        search_mark_line(l, pat, hits);
+    int width = w - gw, wraps = editor_wraps(b);
+    TextRow part = { .line = l, .row = row, .from = at->start, .to = l->len,
+                     .coloff = t->coloff, .sel = has_sel ? &sel : NULL, .toks = toks,
+                     .hits = hits };
+    if (wraps) {
+        part.to = wrap_next(l, at->start, width);
+        part.indent = wrap_indent(l, at->start, width);
+    }
+    draw_text(ab, th, &part, width);
+    *at = part.to < l->len ? (WrapPos){ row, part.to } : (WrapPos){ row + 1, 0 };
+    free(hits);
     free(toks);
 }

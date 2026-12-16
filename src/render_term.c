@@ -1,9 +1,12 @@
 /* render_term.c — draw a terminal tab's screen (or its scrollback) in a pane. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "editor_term.h"
+#include "editor.h"
 #include "render.h"
+#include "search.h"
 #include "termpane.h"
 
 /* ";38;5;N" or ";38;2;R;G;B" (base 48 for the background). */
@@ -51,12 +54,20 @@ void render_term_row(const SoapEditor *ed, ABuf *ab, const TermPane *tp, int r, 
     const VtCell *row = r < tp->vt.rows ? vterm_view_row(&tp->vt, tp->back, r, &len) : NULL;
     const VtCell *prev = NULL;
     size_t byte = 0; /* offset in the text copy's line, for v / V selections */
+    const char *pat = editor_search_pattern(ed);
+    const Line *l = pat ? editor_term_line(ed, tp, r) : NULL;
+    unsigned char *hits = l && l->len ? malloc(l->len) : NULL; /* freed below */
+    if (hits)
+        search_mark_line(l, pat, hits);
     ab_puts(ab, th->text);
     for (; row && used < len && used < w; used++) {
         const VtCell *c = &row[used];
         size_t n = c->ch[0] ? strnlen(c->ch, sizeof c->ch) : 1;
         if (editor_term_selected(ed, tp, r, byte)) {
             ab_puts(ab, th->visual);
+            prev = NULL;
+        } else if (hits && byte < l->len && hits[byte]) {
+            ab_puts(ab, th->search);
             prev = NULL;
         } else if (!prev || !same_look(prev, c)) {
             style(ab, th, c);
@@ -65,6 +76,7 @@ void render_term_row(const SoapEditor *ed, ABuf *ab, const TermPane *tp, int r, 
         ab_append(ab, c->ch[0] ? c->ch : " ", n);
         byte += n;
     }
+    free(hits);
     ab_puts(ab, th->text);
     ab_pad(ab, w - used);
 }

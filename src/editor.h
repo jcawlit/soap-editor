@@ -36,6 +36,7 @@ Buffer *editor_edit_buf(SoapEditor *ed);            /* NULL (+ message) if read-
 Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const char *text,
                        size_t len, const char *link);
 void editor_set_mode(SoapEditor *ed, Mode m);
+int editor_prompting(const SoapEditor *ed);  /* typing on the bottom line? */
 int editor_sidebar_focused(const SoapEditor *ed);   /* also while its ':' prompt is open */
 void editor_msg(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
 void editor_error(SoapEditor *ed, const char *fmt, ...) SOAP_PRINTF(2, 3);
@@ -54,8 +55,14 @@ int editor_quit_all(SoapEditor *ed, int force);     /* :qa, :qa! */
 void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise);
 void editor_clip_register(SoapEditor *ed);  /* yanks: copy to the system clipboard too */
 int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end);
+int editor_visual_linewise(const SoapEditor *ed);
+/* The selection as [from, to), or whole lines from.row..to.row. Returns
+ * whether it is linewise, or -1 if there is none. */
+int editor_visual_range(const SoapEditor *ed, Pos *from, Pos *to);
+const char *editor_search_pattern(const SoapEditor *ed); /* to highlight, or NULL */
 
 void editor_geometry(const SoapEditor *ed, Geometry *g);
+int editor_wraps(const Buffer *b);  /* are long lines shown over several rows? */
 int editor_gutter_width(const Buffer *b);
 void editor_scroll(SoapEditor *ed);
 const char *editor_display_path(const SoapEditor *ed, const char *path);

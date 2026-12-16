@@ -16,7 +16,9 @@
 
 #include "actions.h"
 #include "editor.h"
+#include "editor_find.h"
 #include "editor_git.h"
+#include "editor_paths.h"
 #include "editor_refresh.h"
 #include "runner.h"
 
@@ -52,19 +54,20 @@ static void refresh_tree(SoapEditor *ed, const char *path)
     free(full);
 }
 
-/* The one argument, with trailing spaces dropped. */
-static int one_arg(SoapEditor *ed, const CmdArgs *a, const char *usage, char *out, size_t cap)
+/* The one argument as a full path, with trailing spaces dropped. */
+static int one_arg(SoapEditor *ed, const CmdArgs *a, const char *usage, PathUse use, char *out,
+                   size_t cap)
 {
+    char typed[SOAP_PROMPT_MAX];
     size_t n = strlen(a->args);
     while (n && a->args[n - 1] == ' ')
         n--;
-    if (n == 0 || n >= cap) {
+    if (n == 0 || n >= sizeof typed) {
         editor_error(ed, "Usage: %s", usage);
         return -1;
     }
-    memcpy(out, a->args, n);
-    out[n] = '\0';
-    return 0;
+    snprintf(typed, sizeof typed, "%.*s", (int)n, a->args);
+    return path_resolve(ed, typed, use, out, cap);
 }
 
 /* :create path — a new empty file (folders on the way are made too);
@@ -72,7 +75,8 @@ static int one_arg(SoapEditor *ed, const CmdArgs *a, const char *usage, char *ou
 int cmd_create(SoapEditor *ed, const CmdArgs *a)
 {
     char path[4096];
-    if (one_arg(ed, a, ":create path/file  or  :create path/folder/", path, sizeof path) < 0)
+    if (one_arg(ed, a, ":create path/file  or  :create path/folder/", PATH_NEW, path,
+                sizeof path) < 0)
         return -1;
     size_t n = strlen(path);
     int dir = path[n - 1] == '/';
@@ -93,11 +97,11 @@ int cmd_create(SoapEditor *ed, const CmdArgs *a)
             close(fd);
     }
     if (rc < 0) {
-        editor_error(ed, "Cannot create %s: %s", path, strerror(errno));
+        editor_error(ed, "Cannot create %s: %s", editor_display_path(ed, path), strerror(errno));
         return -1;
     }
     refresh_tree(ed, path);
-    editor_msg(ed, "Created %s", path);
+    editor_msg(ed, "Created %s", editor_display_path(ed, path));
     return 0;
 }
 
@@ -122,6 +126,20 @@ static void rename_buffers(SoapEditor *ed, const char *from, const char *to)
     }
 }
 
+/* The new name is relative to the same folder the old one was found in. */
+static int rename_target(SoapEditor *ed, const char *typed_old, const char *old,
+                         const char *typed_new, char *out, size_t cap)
+{
+    size_t on = strlen(old), tn = strlen(typed_old);
+    if (typed_old[0] == '/' || typed_old[0] == '~' || typed_new[0] == '/' ||
+        typed_new[0] == '~' || on < tn)
+        return path_resolve(ed, typed_new, PATH_NEW, out, cap);
+    if ((size_t)snprintf(out, cap, "%.*s%s", (int)(on - tn), old, typed_new) < cap)
+        return 0;
+    editor_error(ed, "That path is too long");
+    return -1;
+}
+
 /* :rename old new — rename or move a file or folder. */
 int cmd_rename(SoapEditor *ed, const CmdArgs *a)
 {
@@ -134,24 +152,29 @@ int cmd_rename(SoapEditor *ed, const CmdArgs *a)
         return -1;
     }
     struct stat st;
-    int rc = -1;
-    char *from = layout_normalize_path(argv[0]); /* owned here */
-    if (stat(argv[1], &st) == 0)
-        editor_error(ed, "%s already exists", argv[1]);
-    else if (rename(argv[0], argv[1]) < 0)
-        editor_error(ed, "Cannot rename %s: %s", argv[0], strerror(errno));
+    char old[4096], new[4096];
+    int rc = -1, ok = path_resolve(ed, argv[0], PATH_EXISTING, old, sizeof old) == 0 &&
+                      rename_target(ed, argv[0], old, argv[1], new, sizeof new) == 0;
+    runner_free_args(argv);
+    if (!ok)
+        return -1;
+    char *from = layout_normalize_path(old); /* owned here */
+    if (stat(new, &st) == 0)
+        editor_error(ed, "%s already exists", editor_display_path(ed, new));
+    else if (rename(old, new) < 0)
+        editor_error(ed, "Cannot rename %s: %s", editor_display_path(ed, old), strerror(errno));
     else
         rc = 0;
-    char *to = rc == 0 ? layout_normalize_path(argv[1]) : NULL; /* owned here */
+    char *to = rc == 0 ? layout_normalize_path(new) : NULL; /* owned here */
     if (from && to)
         rename_buffers(ed, from, to);
     if (rc == 0) {
-        refresh_tree(ed, argv[1]);
-        editor_msg(ed, "Renamed %s -> %s", argv[0], argv[1]);
+        refresh_tree(ed, new);
+        editor_msg(ed, "Renamed %s -> %s", editor_display_path(ed, old),
+                   editor_display_path(ed, new));
     }
     free(from);
     free(to);
-    runner_free_args(argv);
     return rc;
 }
 
@@ -160,16 +183,17 @@ int cmd_delete(SoapEditor *ed, const CmdArgs *a)
 {
     char path[4096];
     struct stat st;
-    if (one_arg(ed, a, ":delete path", path, sizeof path) < 0)
+    if (one_arg(ed, a, ":delete path", PATH_EXISTING, path, sizeof path) < 0)
         return -1;
     size_t n = strlen(path);
     while (n > 1 && path[n - 1] == '/')
         path[--n] = '\0';
     if (lstat(path, &st) < 0 || (S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) < 0) {
         if (errno == ENOTEMPTY || errno == EEXIST)
-            editor_error(ed, "%s is not empty: delete what is inside first", path);
+            editor_error(ed, "%s is not empty: delete what is inside first",
+                         editor_display_path(ed, path));
         else
-            editor_error(ed, "Cannot delete %s: %s", path, strerror(errno));
+            editor_error(ed, "Cannot delete %s: %s", editor_display_path(ed, path), strerror(errno));
         return -1;
     }
     char *full = layout_normalize_path(path); /* owned here */
@@ -178,7 +202,7 @@ int cmd_delete(SoapEditor *ed, const CmdArgs *a)
     if (open_buf)
         open_buf->dirty = open_buf->disk_warned = 1; /* still in a window: :w would bring it back */
     refresh_tree(ed, NULL);
-    editor_msg(ed, "Deleted %s%s", path, open_buf ? "  ·  still open: :q! closes it" : "");
+    editor_msg(ed, "Deleted %s%s", editor_display_path(ed, path), open_buf ? "  ·  still open: :q! closes it" : "");
     return 0;
 }
 
@@ -247,3 +271,6 @@ void act_tree_rescan(SoapEditor *ed)
     else
         editor_msg(ed, "Sidebar reread from disk");
 }
+
+/* :find [text] — the file finder, with `text` already typed. */
+int cmd_find(SoapEditor *ed, const CmdArgs *a) { return find_open(ed, a->args); }

@@ -8,13 +8,14 @@
 #include <time.h>
 
 #include "editor.h"
+#include "editor_changes.h"
 #include "editor_git.h"
 
 #define SETTLE_MS 300     /* let a command finish before looking */
 #define SPACING_MS 2000   /* least time between refreshes caused by output */
 #define SPACING_COST 20   /* ...or this many times what git status took */
 
-static long long now_ms(void)
+long long now_ms(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -99,6 +100,7 @@ int editor_refresh_tick(SoapEditor *ed)
     if (!ed->refresh.spacing)
         ed->refresh.spacing = SPACING_MS;
     int redraw = editor_check_disk(ed);
+    editor_changes_check(ed);
     if (tree_changed(&ed->tree)) {
         tree_rescan(&ed->tree);
         redraw = 1;

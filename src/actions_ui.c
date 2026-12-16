@@ -1,4 +1,4 @@
-/* actions_ui.c — key actions for the ':'/'/' prompt, search, focus, tabs,
+/* actions_ui.c — key actions for the ':'/'/' prompt, focus, tabs,
  * workspaces and the sidebar tree. */
 #include "actions.h"
 
@@ -9,44 +9,19 @@
 #include "commands.h"
 #include "complete.h"
 #include "editor.h"
+#include "editor_find.h"
 #include "editor_git.h"
 #include "editor_refresh.h"
 #include "history.h"
-#include "search.h"
-
-/* ---- search --------------------------------------------------------------------- */
-
-static void search(SoapEditor *ed, int forward)
-{
-    Buffer *b = editor_buf(ed);
-    if (!b)
-        return;
-    if (!ed->last_search[0]) {
-        editor_error(ed, "No previous search");
-        return;
-    }
-    Pos at;
-    int r = search_next(b, ed->last_search, b->cur, forward, &at);
-    if (r == SEARCH_NOT_FOUND) {
-        editor_error(ed, "Pattern not found: %s", ed->last_search);
-        return;
-    }
-    b->cur = at;
-    if (r == SEARCH_WRAPPED)
-        editor_msg(ed, "search hit %s, continuing at %s", forward ? "BOTTOM" : "TOP",
-                   forward ? "TOP" : "BOTTOM");
-    else
-        editor_msg(ed, "/%s", ed->last_search);
-}
-
-void act_search_next(SoapEditor *ed) { search(ed, 1); }
-void act_search_prev(SoapEditor *ed) { search(ed, 0); }
 
 /* ---- the ':' and '/' prompt --------------------------------------------------------- */
 
-static void open_prompt(SoapEditor *ed, Mode kind)
+void act_open_prompt(SoapEditor *ed, Mode kind)
 {
     ed->prompt_return = ed->mode == MODE_TREE ? MODE_TREE : MODE_NORMAL;
+    ed->prompt_sel.on = kind == MODE_COMMAND &&
+                        (ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE);
+    ed->prompt_sel.linewise = ed->mode == MODE_VLINE && ed->prompt_sel.on;
     complete_reset(ed);
     history_reset(ed);
     ed->prompt_len = 0;
@@ -55,17 +30,15 @@ static void open_prompt(SoapEditor *ed, Mode kind)
     editor_set_mode(ed, kind);
 }
 
-void act_search_prompt(SoapEditor *ed)
-{
-    if (editor_buf(ed))
-        open_prompt(ed, MODE_SEARCH);
-}
-
-void act_command_prompt(SoapEditor *ed) { open_prompt(ed, MODE_COMMAND); }
+void act_command_prompt(SoapEditor *ed) { act_open_prompt(ed, MODE_COMMAND); }
 
 void act_prompt_cancel(SoapEditor *ed)
 {
     complete_reset(ed);
+    if (ed->mode == MODE_SEARCH)
+        search_cancel(ed);
+    find_close(ed);
+    ed->prompt_sel.on = 0;
     editor_set_mode(ed, ed->prompt_return);
 }
 
@@ -76,15 +49,26 @@ void act_prompt_submit(SoapEditor *ed)
 {
     Mode kind = ed->mode;
     complete_reset(ed);
+    if (kind == MODE_SEARCH)
+        search_cancel(ed); /* the search starts from there */
     history_add(&ed->hist[kind == MODE_COMMAND ? 0 : 1], ed->prompt);
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
     if (kind == MODE_COMMAND) {
         commands_execute(ed, ed->prompt);
+        ed->prompt_sel.on = 0;
         return;
     }
     if (ed->prompt_len)
         memcpy(ed->last_search, ed->prompt, ed->prompt_len + 1);
-    search(ed, 1);
+    act_search_next(ed);
+}
+
+/* The finder and the search follow what is typed. */
+static void prompt_changed(SoapEditor *ed)
+{
+    search_preview(ed);
+    if (ed->mode == MODE_FIND)
+        find_update(ed);
 }
 
 void act_prompt_backspace(SoapEditor *ed)
@@ -98,6 +82,7 @@ void act_prompt_backspace(SoapEditor *ed)
         ed->prompt_len--;
     while (ed->prompt_len > 0 && utf8_cont(ed->prompt[ed->prompt_len]));
     ed->prompt[ed->prompt_len] = '\0';
+    prompt_changed(ed);
 }
 
 void act_prompt_key(SoapEditor *ed, int key)
@@ -107,6 +92,7 @@ void act_prompt_key(SoapEditor *ed, int key)
     complete_reset(ed);
     ed->prompt[ed->prompt_len++] = (char)key;
     ed->prompt[ed->prompt_len] = '\0';
+    prompt_changed(ed);
 }
 
 void act_quit_hint(SoapEditor *ed)

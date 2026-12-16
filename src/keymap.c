@@ -11,9 +11,12 @@
 
 #include "actions.h"
 #include "editor.h"
+#include "editor_changes.h"
+#include "editor_find.h"
 #include "editor_term.h"
 #include "jumps.h"
 #include "operator.h"
+#include "repeat.h"
 #include "term.h"
 
 /* The ':'/'/' prompt keys are fixed (not in keys.conf). */
@@ -27,6 +30,21 @@ static const KeyBinding prompt_keys[] = {
     { {KEY_SHIFT_TAB}, act_prompt_complete_back, "Previous completion" },
     { {KEY_UP},        act_prompt_older,     "Earlier command / search (filtered by what is typed)" },
     { {KEY_DOWN},      act_prompt_newer,     "Later command / search" },
+};
+
+/* The file finder's, also fixed; keys it lacks come from prompt_keys. */
+static const KeyBinding find_keys[] = {
+    { {KEY_ENTER},     act_find_open,        "Open in this window" },
+    { {KEY_LF},        act_find_next,        "Next file" },
+    { {CTRL_KEY('v')}, act_find_vsplit,      "Open to the right" },
+    { {CTRL_KEY('s')}, act_find_hsplit,      "Open below" },
+    { {KEY_DOWN},      act_find_next,        "Next file" },
+    { {KEY_UP},        act_find_prev,        "Previous file" },
+    { {KEY_TAB},       act_find_next,        "Next file" },
+    { {KEY_SHIFT_TAB}, act_find_prev,        "Previous file" },
+    { {CTRL_KEY('n')}, act_find_next,        "Next file" },
+    { {CTRL_KEY('p')}, act_find_prev,        "Previous file" },
+    { {CTRL_KEY('k')}, act_find_prev,        "Previous file" },
 };
 
 /* ---- dispatch ------------------------------------------------------------------- */
@@ -67,6 +85,9 @@ static KeyAction find(const SoapEditor *ed, Mode mode, const int *keys, size_t n
         }
         return NULL;
     }
+    for (size_t i = 0; mode == MODE_FIND && i < sizeof find_keys / sizeof find_keys[0]; i++)
+        if (match(find_keys[i].keys, keys, n) == 2)
+            return find_keys[i].fn;
     for (size_t i = 0; i < sizeof prompt_keys / sizeof prompt_keys[0]; i++)
         if (match(prompt_keys[i].keys, keys, n) == 2)
             return prompt_keys[i].fn;
@@ -88,7 +109,7 @@ static int repeats(KeyAction fn)
     static const KeyAction list[] = {
         act_left, act_down, act_up, act_right, act_word_next, act_word_prev, act_half_down,
         act_half_up, act_search_next, act_search_prev, act_undo, act_redo, act_paste,
-        act_word_end, act_paste_before,
+        act_word_end, act_paste_before, act_change_next, act_change_prev,
         act_wider, act_narrower, act_taller, act_shorter,
     };
     for (size_t i = 0; i < sizeof list / sizeof list[0]; i++)
@@ -112,7 +133,8 @@ static int take_count(SoapEditor *ed, int key)
 static int is_jump(const SoapEditor *ed, KeyAction fn)
 {
     return fn == act_top || fn == act_bottom || fn == act_search_next ||
-           fn == act_search_prev || fn == act_match_pair ||
+           fn == act_search_prev || fn == act_match_pair || fn == act_change_next ||
+           fn == act_change_prev ||
            (fn == act_prompt_submit && ed->mode == MODE_SEARCH);
 }
 
@@ -132,7 +154,7 @@ static void run_counted(SoapEditor *ed, KeyAction fn)
 void keymap_run(SoapEditor *ed, KeyAction fn)
 {
     Buffer *b = is_jump(ed, fn) && !ed->op ? editor_buf(ed) : NULL;
-    Pos before = b ? b->cur : (Pos){ 0, 0 };
+    Pos before = b ? ed->mode == MODE_SEARCH ? ed->search_from.cur : b->cur : (Pos){ 0, 0 };
     run_counted(ed, fn);
     if (b && editor_buf(ed) == b && b->cur.row != before.row) { /* it really moved */
         Pos after = b->cur;
@@ -215,7 +237,7 @@ static void fallback(SoapEditor *ed, int key)
 {
     if (ed->mode == MODE_INSERT)
         act_insert_key(ed, key);
-    else if (ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH)
+    else if (editor_prompting(ed))
         act_prompt_key(ed, key);
     else if (ed->mode == MODE_TERM)
         editor_term_key(ed, key);
@@ -223,7 +245,7 @@ static void fallback(SoapEditor *ed, int key)
 
 static void dispatch(SoapEditor *ed, int key)
 {
-    if (ed->npending == 0 && ed->mode != MODE_COMMAND && ed->mode != MODE_SEARCH)
+    if (ed->npending == 0 && !editor_prompting(ed))
         ed->msg[0] = '\0'; /* a fresh keystroke clears the last message */
     if (ed->await) {
         give_char(ed, key);
@@ -285,7 +307,9 @@ static void dispatch(SoapEditor *ed, int key)
 
 void keymap_handle(SoapEditor *ed, int key)
 {
+    repeat_before_key(ed, key);
     dispatch(ed, key);
+    repeat_after_key(ed);
     editor_term_sync(ed); /* focus may have moved onto / off a terminal tab */
 }
 

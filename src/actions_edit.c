@@ -193,6 +193,7 @@ void act_paste(SoapEditor *ed)
 
 void act_undo(SoapEditor *ed)
 {
+    ed->repeat.off = 1; /* not a change for "." */
     Buffer *b = editor_edit_buf(ed);
     if (b && buffer_undo(b) < 0)
         editor_msg(ed, "Already at oldest change");
@@ -202,6 +203,7 @@ void act_undo(SoapEditor *ed)
 
 void act_redo(SoapEditor *ed)
 {
+    ed->repeat.off = 1; /* not a change for "." */
     Buffer *b = editor_edit_buf(ed);
     if (b && buffer_redo(b) < 0)
         editor_msg(ed, "Already at newest change");

@@ -58,6 +58,21 @@ After v the focus stays in the sidebar, so j v j v walks through the
 files. Inside the diff, Enter opens the file at that line, / searches
 and q closes it.
 
+## Marks beside changed lines
+
+In a file window, the gap between the line number and the text shows
+what differs from the last commit, also while you type:
+
+    green bar     a new line
+    amber bar     a changed line
+    red dash      lines were deleted here
+
+    ]c            to the next change (3]c: the third)
+    [c            to the previous one
+
+Files git does not track have no marks. A commit in a terminal clears
+them about 2 seconds later. Ctrl+o comes back from ]c and [c.
+
 ## Conflicts
 
 After a merge stops, conflicted files show U. Open the file, fix the
@@ -96,6 +111,9 @@ Commit, push, pull, log, rebase: use a terminal (Ctrl+t), or
 - Other keys: `:keys`, section [tree], git_changes, git_stage and
   git_diff (:wiki keybindings).
 - Colours: the git_* and syn_add / syn_del fields in src/theme.h.
+- Marks beside lines: render_buffer_row() in src/render_text.c draws
+  them, src/linediff.c compares, src/editor_changes.c asks git for the
+  committed text. To compare with another commit, change "HEAD:./%s".
 - Letters: letter[] in draw_tree_row(), src/render_sidebar.c.
 - How often a terminal triggers an update: SETTLE_MS and SPACING_MS in
   src/editor_refresh.c.

@@ -32,6 +32,7 @@ typedef enum {
     MODE_TREE,     /* sidebar focused */
     MODE_COMMAND,  /* typing after ':' */
     MODE_SEARCH,   /* typing after '/' */
+    MODE_FIND,     /* typing in the file finder */
     MODE_TERM,     /* keys go to the terminal tab's program */
     MODE_COUNT
 } Mode;
@@ -71,6 +72,21 @@ typedef struct {
     int noted;      /* ed->msg holds a completion note ("No match") */
 } Completion;
 
+/* The file finder (editor_find.c). Only filled while it is open. */
+#define FIND_HITS_MAX 200
+typedef struct {
+    size_t file;        /* index in files */
+    int score;
+} FindHit;
+
+typedef struct {
+    char **files;       /* malloc'd paths, relative to the sidebar's folder */
+    size_t nfiles, cap;
+    FindHit hits[FIND_HITS_MAX]; /* the best matches, best first */
+    size_t nhits, total;
+    size_t sel;
+} Finder;
+
 /* What git says about the sidebar's folder, and the sidebar's list of
  * changes (editor_git.c). */
 typedef struct {
@@ -88,6 +104,12 @@ typedef struct SoapEditor {
     Layout layout;
     Tree tree;
     GitPanel git;
+    Finder find;
+    struct {
+        RunnerJob job;                 /* git prints a committed file */
+        char *path;                    /* ...of this one */
+        unsigned long long head;       /* changes when HEAD moves */
+    } changes;                         /* marks beside lines (editor_changes.c) */
     struct {
         long long due;                 /* ms; 0 = nothing to do */
         long long last;                /* when it ran last */
@@ -110,6 +132,14 @@ typedef struct SoapEditor {
     size_t prompt_len;
     Completion comp;
     char last_search[SOAP_PROMPT_MAX];
+    int search_on;                     /* its matches are highlighted (Esc: off) */
+    struct {                           /* where / was pressed: typing previews matches */
+        Pos cur;
+        size_t rowoff, coloff, partoff;
+    } search_from;
+    struct {                           /* ':' over a selection, until its command is done */
+        int on, linewise;
+    } prompt_sel;
     History hist[2];                   /* [0] ':' commands, [1] '/' searches */
     char msg[SOAP_MSG_MAX];            /* bottom message line */
     int msg_error;
@@ -143,6 +173,17 @@ typedef struct SoapEditor {
     size_t ins_undo_len;               /*   ...and the state to restore if it completes */
     int ins_dirty, ins_snap_pending;
 
+    size_t alert_ws;                   /* the workspace on screen (editor_alert.c) */
+    struct {                           /* "." (repeat.c): the keys of a change */
+        int *keys;                     /* the last complete one */
+        size_t n;
+        int *rec;                      /* the one being typed */
+        size_t nrec, cap;
+        const Buffer *buf;             /* where it started, and buf->edits then */
+        unsigned long edits;
+        int off, replaying;
+    } repeat;
+    unsigned long block_edits;         /* buf->edits after J / K moved a block */
     const void *last_focus;            /* tab content focused last (see editor_term_sync) */
 
     /* NORMAL on a terminal: a read-only copy of its text (editor_term_copy.c) */
@@ -158,6 +199,7 @@ typedef struct SoapEditor {
     } wiki_back[SOAP_WIKI_BACK];
     size_t wiki_nback;
 
+    struct Painter *painter;           /* main.c: what the terminal shows; NULL in tests */
     /* Set by main.c; NULL in tests. Used while :make / :run block. */
     void (*redraw)(struct SoapEditor *ed);     /* draw a frame right now */
     int (*cancelled)(struct SoapEditor *ed);   /* 1 if the user pressed Ctrl+C */

@@ -2,8 +2,9 @@
 
 ## A shell inside soap
 
-    Ctrl+t or :term   open your $SHELL in a new window, in the project
-                      folder (placement: :wiki windows)
+    Ctrl+t or :term   open your $SHELL in a new window, in the folder
+                      of the window you are in (:wiki commands,
+                      "Paths"; placement: :wiki windows)
     :vs  /  :hs       open one to the right / below
     :tabterm          open one in a new workspace
 
@@ -56,6 +57,7 @@ the mouse (hold Shift in terminals that need it).
 ## One-shot commands with captured output
 
     :run ./app arg    run a program, wait, and show its output in a split
+                      (in the folder of the window you are in)
     :make [target]    run make in the project folder
 
 The output window shows the command, its output, and [ok] or [exit N].
@@ -63,6 +65,31 @@ Enter on a "file:line: error" line opens that file at that line.
 q closes the output. Ctrl+C cancels a running :run or :make.
 
 Commands are run directly (no shell), so pipes and && need :term.
+
+## Agents and long commands in another workspace
+
+Start a CLI agent or a long build, then work in another workspace (Tab).
+The top bar marks the workspace when it needs you:
+
+    [2: claude !]   it rang the bell, sent a notification, or went
+                    quiet for 3 seconds after working for a while: it
+                    probably waits for an answer
+    [2: sh ✓]       the command finished and the shell is back
+
+Going there clears the mark. "Went quiet" is a guess: a program that
+only thinks without printing anything gets a ! as well.
+
+A program that redraws its screen is shown one whole update at a time,
+so its cursor does not jump around. Output in other workspaces is read
+but costs no drawing.
+
+## Change it yourself
+
+- When a mark appears: PROMPT_MS, QUIET_MS and STREAK_MS in
+  src/editor_alert.c. The marks: draw_header() in src/render.c; their
+  colour: ws_alert in src/theme.h.
+- How long drawing waits for a program: PAUSE_MS, UPDATE_MS, CURSOR_MS
+  and SYNC_MS in src/main.c.
 
 ## soap inside soap
 

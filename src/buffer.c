@@ -79,6 +79,7 @@ static void lines_remove(Buffer *b, size_t row, size_t n)
 /* An edit at `row` invalidates highlighter state for the rows after it. */
 static void touched(Buffer *b, size_t row)
 {
+    b->edits++;
     if (b->hl_valid > row + 1)
         b->hl_valid = row + 1;
 }
@@ -104,6 +105,8 @@ void buffer_free(Buffer *b)
     lines_remove(b, 0, b->nlines);
     free(b->lines);
     free(b->path);
+    free(b->base);
+    free(b->marks);
     free(b->link);
     buffer_undo_clear(b);
     free(b);
@@ -177,6 +180,7 @@ int buffer_load(Buffer *b, const char *path)
     b->cur = (Pos){ 0, 0 };
     b->dirty = 0;
     b->hl_valid = 0;
+    b->edits++;
     buffer_undo_clear(b);
     errno = saved;
     return rc;
@@ -205,6 +209,7 @@ int buffer_set_text(Buffer *b, const char *text, size_t len)
     b->cur = (Pos){ 0, 0 };
     b->dirty = 0;
     b->hl_valid = 0;
+    b->edits++;
     buffer_undo_clear(b);
     return rc;
 }
@@ -371,6 +376,21 @@ int buffer_delete_lines(Buffer *b, size_t row, size_t count)
     b->dirty = 1;
     touched(b, row);
     return 0;
+}
+
+int buffer_move_lines(Buffer *b, size_t first, size_t last, int dir)
+{
+    if (first > last || last >= b->nlines || (dir < 0 ? first == 0 : last + 1 >= b->nlines))
+        return 0;
+    size_t n = last - first + 1, from = dir < 0 ? first - 1 : last + 1;
+    Line jumped = b->lines[from]; /* the neighbour goes to the other side */
+    memmove(b->lines + (dir < 0 ? first - 1 : first + 1), b->lines + first, n * sizeof(Line));
+    b->lines[dir < 0 ? last : first] = jumped;
+    b->dirty = 1;
+    touched(b, dir < 0 ? first - 1 : first);
+    if (b->hl_valid > (dir < 0 ? first - 1 : first)) /* states moved along with the lines */
+        b->hl_valid = dir < 0 ? first - 1 : first;
+    return 1;
 }
 
 int buffer_set_line(Buffer *b, size_t row, const char *s, size_t len)

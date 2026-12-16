@@ -4,6 +4,7 @@
 
 #include "editor.h"
 #include "motion.h"
+#include "wrap.h"
 
 static int allow_eol(const SoapEditor *ed) { return ed->mode == MODE_INSERT; }
 
@@ -95,6 +96,19 @@ static void half_page(SoapEditor *ed, int dir)
     size_t half = g.text_rows > 1 ? (size_t)g.text_rows / 2 : 1;
     if (!t || !b)
         return;
+    const Workspace *w = layout_ws(&ed->layout);
+    int width = g.pane_w[w->active] - editor_gutter_width(b);
+    if (!t->term && editor_wraps(b) && width > 0) { /* count rows, not lines */
+        WrapPos top = { t->rowoff, t->partoff };
+        WrapPos at = { b->cur.row, wrap_part_of(&b->lines[b->cur.row], b->cur.col, width) };
+        wrap_move(b, &at, dir * (long)half, width);
+        wrap_move(b, &top, dir * (long)half, width);
+        b->cur = (Pos){ at.row, at.start };
+        buffer_clamp(b, 0);
+        t->rowoff = top.row;
+        t->partoff = top.start;
+        return;
+    }
     motion_vertical(b, dir > 0 ? (long)half : -(long)half, 0);
     if (t->term)
         return;

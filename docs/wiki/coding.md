@@ -7,8 +7,11 @@
     ==         reindent this line; 10== reindents 10 lines
     q          close a read-only window (man, funcs, output, wiki)
 
-Syntax colours: C and headers (.c .h), Makefiles, shell scripts, and
-Markdown (.md: headings, `code`, links). Set NO_COLOR=1 for no colour.
+Syntax colours: C and headers (.c .h), Python (.py), JavaScript (.js
+.jsx .mjs), TypeScript (.ts .tsx), JSON, shell scripts, Makefiles, diffs
+and Markdown (:wiki markdown). Strings over several lines (""" in Python,
+` in JavaScript) are followed. Set NO_COLOR=1 for no colour. To add a
+language: :wiki hacking, "Recipe: highlight a new language".
 
 ## Reindent
 

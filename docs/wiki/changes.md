@@ -3,6 +3,34 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-15 — finder, live search, ".", change marks, Markdown, agents
+
+- The cursor no longer flickers while a program (such as a CLI agent)
+  redraws in a terminal window. soap waits for the end of an update and
+  sends only the rows that changed; terminals in other workspaces cause
+  no drawing at all. See :wiki terminal
+- The top bar marks a workspace whose terminal needs you: ! it wants
+  something, ✓ its command finished. See :wiki terminal
+- Paths are relative to the window you type in (its file's folder, or
+  the terminal's current folder), then to where soap started: :e :vs
+  :hs :tabnew :create :rename :delete, Tab, :run, new terminals. See
+  :wiki commands
+- Ctrl+f or :find opens a file by a few letters. See :wiki find
+- / jumps while you type, highlights all matches and ignores case
+  unless you type a capital; Esc stops the highlighting. See :wiki find
+- . repeats the last change. :42 goes to line 42. See :wiki start
+- VISUAL: : then s/old/new/g replaces only in the selection. See
+  :wiki start
+- VISUAL: J and K move the selected lines down / up, H and L shift them
+  left / right. See :wiki start
+- Lines changed since the last commit have a mark beside them; ]c and
+  [c jump between them. See :wiki git
+- Markdown: bold, italic, quotes, numbered and nested lists, checkboxes,
+  tables, real colours in code blocks, word wrap. See :wiki markdown
+- Colours for Python, JavaScript, TypeScript and JSON. See :wiki coding
+- A new default key never breaks an older keys.conf: your key wins. See
+  :wiki keybindings
+
 ## 2026-12-14 — git in the sidebar; files that change on disk
 
 - The sidebar shows the git branch, commits to push / pull, the number

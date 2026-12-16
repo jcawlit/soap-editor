@@ -11,6 +11,7 @@ Keys here are the defaults. `:wiki keys` shows the keys you have now.
     SIDEBAR    the file tree; Ctrl+h goes there, Esc leaves
     TERMINAL   a shell in a window (:wiki terminal)
     PROMPT     after : or /; Enter runs it, Esc cancels
+    FIND       the file finder, Ctrl+f (:wiki find)
 
 The status bar shows the mode, plus any count or keys typed so far
 (for example "3d" while you are typing 3dw).
@@ -20,7 +21,7 @@ The status bar shows the mode, plus any count or keys typed so far
     h j k l    left, down, up, right (arrow keys too)
     w b e      next word / previous word / end of the word
     0 ^ $      start of line / first non-blank / end of line
-    gg G       first / last line; 10G or 10gg goes to line 10
+    gg G       first / last line; 10G, 10gg or :10 goes to line 10
     Ctrl+d     half a page down (Ctrl+u up; PgDn / PgUp too)
     %          to the matching ( ) [ ] { } (from the first one on the line)
     f x  t x   to the next x on the line / to just before it
@@ -33,7 +34,7 @@ The status bar shows the mode, plus any count or keys typed so far
     Ctrl+p     forward again (Vim's Ctrl+i is Tab, which soap uses for
                workspaces)
 
-Jumps are gg, G, 10G, / n N, %, gd, and Enter on a :grep or :make line.
+Jumps are gg, G, 10G, :10, / n N, %, ]c [c, gd, and Enter on a :grep or :make line.
 Small moves (j, w, f) are not jumps. The list works across files.
 
 ## Edit (NORMAL)
@@ -51,7 +52,21 @@ Small moves (j, w, f) are not jumps. The list works across files.
     J          join the line below onto this one (3J: three lines)
     p  P       paste after / before the cursor (lines: below / above)
     u Ctrl+r   undo, redo (200 steps per file)
+    .          repeat the last change (see below)
     ==         reindent the line (:wiki coding)
+
+## Repeat with .
+
+. does your last change again, where the cursor is now:
+
+    ciwnew Esc     then w . w .    the same word change, again and again
+    A; Esc         then j . j .    a ; at the end of each line
+    dd . .         three lines gone
+    x  then 5.     five more (the count replaces the old one)
+
+Anything that changed the text counts, with what you typed in INSERT, a
+paste while typing, and VISUAL changes. Moves and undo in between do not
+matter. : commands are not repeated (Up in the : prompt recalls them).
 
 ## Operators: d c y + a motion or a text object
 
@@ -95,7 +110,15 @@ A lone 0 still means "start of line".
     p or P     paste over the selection (the register keeps the text
                you pasted, so you can paste it over several selections)
     =          reindent the selected lines
+    J  K       move the selected lines down / up; the line they pass
+               goes to the other side (5J: five lines)
+    H  L       shift the selected lines one indent left / right
+    :          a command for the selection: :s/old/new/g replaces
+               only in it
     Esc        back to NORMAL
+
+J K H L keep the selection, so press them again to go further; one u
+then undoes the whole trip. They move whole lines, with v as well.
 
 All the moves work in VISUAL too (e, %, f x ...).
 
@@ -126,9 +149,11 @@ commands.
 
 ## Search and replace
 
-    /text Enter    find forward (plain text, not regex); n next, N previous
+    /text Enter    find forward as you type; n next, N previous, Esc
+                   stops the highlighting (:wiki find)
     :grep text     search every file in the project (:wiki commands)
     :s/old/new/g   replace on this line
+    v or V, then :s/old/new/g   replace in the selection only
     :%s/old/new/g  replace in the whole file (drop g: first match per line)
 
 ## Save and quit
@@ -147,6 +172,7 @@ Ctrl+c only reminds you how to quit.
 
 ## Next
 
+`:wiki find` (open files by name, search),
 `:wiki windows` (windows, moving and resizing them, workspaces),
 `:wiki terminal` (run code),
 `:wiki git` (branch, changes, staging and diffs in the sidebar),

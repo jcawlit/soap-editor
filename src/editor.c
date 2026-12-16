@@ -12,10 +12,13 @@
 #include "complete.h"
 #include "history.h"
 #include "jumps.h"
+#include "editor_changes.h"
+#include "editor_find.h"
 #include "editor_git.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
 #include "syntax.h"
+#include "wrap.h"
 #include "termpane.h"
 
 SoapEditor *editor_new(void)
@@ -72,6 +75,10 @@ void editor_free(SoapEditor *ed)
     history_free(&ed->hist[0]);
     history_free(&ed->hist[1]);
     jumps_free(ed);
+    find_close(ed);
+    editor_changes_free(ed);
+    free(ed->repeat.keys);
+    free(ed->repeat.rec);
     buffer_free(ed->term_copy);
     free(ed->cwd);
     free(ed);
@@ -93,9 +100,14 @@ void editor_set_mode(SoapEditor *ed, Mode m)
     ed->replacing = 0; /* R sets it again after entering INSERT */
 }
 
+int editor_prompting(const SoapEditor *ed)
+{
+    return ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH || ed->mode == MODE_FIND;
+}
+
 int editor_sidebar_focused(const SoapEditor *ed)
 {
-    int prompt = ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH;
+    int prompt = editor_prompting(ed);
     return ed->sidebar_visible && (prompt ? ed->prompt_return : ed->mode) == MODE_TREE;
 }
 
@@ -139,7 +151,8 @@ void editor_clip_register(SoapEditor *ed)
 int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end)
 {
     const Buffer *b = editor_buf(ed);
-    if (!b || (ed->mode != MODE_VISUAL && ed->mode != MODE_VLINE))
+    int on = ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE || ed->prompt_sel.on;
+    if (!b || !on)
         return 0;
     Pos a = ed->vanchor, c = b->cur;
     if (a.row >= b->nlines)
@@ -147,6 +160,40 @@ int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end)
     *start = pos_before(c, a) ? c : a;
     *end = pos_before(c, a) ? a : c;
     return 1;
+}
+
+int editor_visual_linewise(const SoapEditor *ed)
+{
+    return ed->prompt_sel.on ? ed->prompt_sel.linewise : ed->mode == MODE_VLINE;
+}
+
+int editor_visual_range(const SoapEditor *ed, Pos *from, Pos *to)
+{
+    const Buffer *b = editor_buf(ed);
+    Pos s, e;
+    if (!editor_visual_bounds(ed, &s, &e))
+        return -1;
+    if (editor_visual_linewise(ed)) {
+        *from = (Pos){ s.row, 0 };
+        *to = (Pos){ e.row, 0 };
+        return 1;
+    }
+    const Line *l = buffer_line(b, e.row);
+    *from = s;
+    if (e.col < l->len)
+        *to = (Pos){ e.row, buffer_next_col(l, e.col) };
+    else if (e.row + 1 < b->nlines)
+        *to = (Pos){ e.row + 1, 0 }; /* the newline is selected too */
+    else
+        *to = (Pos){ e.row, l->len };
+    return 0;
+}
+
+const char *editor_search_pattern(const SoapEditor *ed)
+{
+    if (ed->mode == MODE_SEARCH && ed->prompt_len)
+        return ed->prompt;
+    return ed->search_on && ed->last_search[0] ? ed->last_search : NULL;
 }
 
 /* ---- geometry & scrolling --------------------------------------------------- */
@@ -187,11 +234,21 @@ int editor_gutter_width(const Buffer *b)
     return (digits < 3 ? 3 : digits) + 2; /* " 123 " */
 }
 
+int editor_wraps(const Buffer *b) { return b && syntax_is_prose(b->syntax); }
+
 static void scroll_tab(View *t, size_t rows, size_t cols)
 {
     const Buffer *b = t->buf;
     if (t->cur.row >= b->nlines)
         t->cur.row = b->nlines - 1;
+    if (editor_wraps(b)) {
+        WrapPos top = wrap_scroll(b, (WrapPos){ t->rowoff, t->partoff }, t->cur, rows, (int)cols);
+        t->rowoff = top.row;
+        t->partoff = top.start;
+        t->coloff = 0;
+        return;
+    }
+    t->partoff = 0;
     if (t->cur.row < t->rowoff)
         t->rowoff = t->cur.row;
     if (rows && t->cur.row >= t->rowoff + rows)
@@ -233,6 +290,7 @@ void editor_scroll(SoapEditor *ed)
         }
         int cols = g.pane_w[i] - editor_gutter_width(t->buf);
         scroll_tab(t, rows, cols > 0 ? (size_t)cols : 0);
+        editor_changes_update(t->buf);
         syntax_update(t->buf, t->rowoff + rows); /* highlighter state for visible rows */
     }
     size_t rows = g.body_rows > 1 ? (size_t)g.body_rows - 1 : 0; /* minus its title */

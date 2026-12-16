@@ -1,73 +1,11 @@
-/* syntax.c — language tables and the line tokenizer. See syntax.h.
- * To add a language: write its word lists and one SyntaxDef row below. */
+/* syntax.c — the line tokenizer. See syntax.h; the languages themselves are
+ * in syntax_langs.c. */
 #include "syntax.h"
 
 #include <ctype.h>
 #include <string.h>
 
-/* ---- language tables ------------------------------------------------------------ */
-
-static const char *const c_match[] = { ".c", ".h", NULL };
-static const char *const c_keywords[] = {
-    "auto", "break", "case", "const", "continue", "default", "do", "else", "enum",
-    "extern", "for", "goto", "if", "inline", "register", "restrict", "return", "sizeof",
-    "static", "struct", "switch", "typedef", "union", "volatile", "while", "NULL",
-    "true", "false", "_Static_assert", "_Noreturn", "_Alignof", NULL,
-};
-static const char *const c_types[] = {
-    "void", "char", "short", "int", "long", "float", "double", "signed", "unsigned",
-    "bool", "_Bool", "FILE", "va_list", "DIR", NULL,
-};
-
-static const char *const make_match[] = { "Makefile", "makefile", "GNUmakefile", ".mk", NULL };
-static const char *const make_keywords[] = {
-    "ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include", "define", "endef",
-    "export", "override", ".PHONY", NULL,
-};
-
-static const char *const sh_match[] = { ".sh", ".bash", NULL };
-static const char *const sh_keywords[] = {
-    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case",
-    "esac", "in", "function", "return", "local", "export", "exit", "set", NULL,
-};
-
-static const char *const md_match[] = { ".md", ".markdown", NULL };
-
-static const char *const diff_match[] = { ".diff", ".patch", NULL };
-
-static const char *const none[] = { NULL };
-
-static const SyntaxDef languages[] = {
-    /* name        match       keywords       types    line  block open/close  preproc rules */
-    { "c",         c_match,    c_keywords,    c_types, "//", "/*", "*/",       1,      0 },
-    { "make",      make_match, make_keywords, none,    "#",  NULL, NULL,       0,      0 },
-    { "sh",        sh_match,   sh_keywords,   none,    "#",  NULL, NULL,       0,      0 },
-    { "markdown",  md_match,   none,          none,    NULL, NULL, NULL,       0,      SYN_MD_FILE },
-    { "wiki-list", none,       none,          none,    NULL, NULL, NULL,       0,      SYN_MD_WIKI_LIST },
-    { "diff",      diff_match, none,          none,    NULL, NULL, NULL,       0,      SYN_DIFF },
-};
-
-const SyntaxDef *syntax_named(const char *name)
-{
-    for (size_t i = 0; i < sizeof languages / sizeof languages[0]; i++)
-        if (strcmp(languages[i].name, name) == 0)
-            return &languages[i];
-    return NULL;
-}
-
-const SyntaxDef *syntax_for_path(const char *path)
-{
-    const char *base = strrchr(path, '/');
-    base = base ? base + 1 : path;
-    const char *ext = strrchr(base, '.');
-    for (size_t i = 0; i < sizeof languages / sizeof languages[0]; i++) {
-        for (const char *const *m = languages[i].match; *m; m++) {
-            if ((*m)[0] == '.' ? (ext && strcmp(ext, *m) == 0) : strcmp(base, *m) == 0)
-                return &languages[i];
-        }
-    }
-    return NULL;
-}
+#define STATE_MULTI 2 /* line state: 0, 1 = in a block comment, 2 + k = in multi[k] */
 
 /* ---- tokenizer -------------------------------------------------------------------- */
 
@@ -139,6 +77,40 @@ static int diff_line(const char *s, size_t len, unsigned char *out)
     return 0;
 }
 
+/* Which multi-line string starts at i? Its index in d->multi, or -1. */
+static int multi_at(const SyntaxDef *d, const char *s, size_t len, size_t i)
+{
+    for (int k = 0; d->multi && d->multi[k]; k++)
+        if (starts(s, len, i, d->multi[k]))
+            return k;
+    return -1;
+}
+
+/* From i inside a comment or a long string: where it ends on this line.
+ * *state becomes 0 if it does. */
+static size_t finish_block(const SyntaxDef *d, const char *s, size_t len, size_t i, int *state)
+{
+    const char *close = *state == 1 ? d->block_close : d->multi[*state - STATE_MULTI];
+    size_t n = strlen(close);
+    for (; i < len; i++) {
+        if (*state != 1 && s[i] == '\\') {
+            i++; /* an escaped character does not close it */
+        } else if (starts(s, len, i, close)) {
+            *state = 0;
+            return i + n;
+        }
+    }
+    return len;
+}
+
+/* Is the string that ended at i a JSON key ("name": ...)? */
+static int before_colon(const char *s, size_t len, size_t i)
+{
+    while (i < len && (s[i] == ' ' || s[i] == '\t'))
+        i++;
+    return i < len && s[i] == ':';
+}
+
 int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_comment,
                          unsigned char *out)
 {
@@ -152,14 +124,23 @@ int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_c
     int base = (d->c_preproc && !in_comment && i < len && s[i] == '#') ? TOK_PREPROC : TOK_NORMAL;
     mark(out, 0, i, base);
     while (i < len) {
+        int multi = in_comment ? -1 : multi_at(d, s, len, i);
         if (in_comment) {
-            size_t j = i;
-            while (j < len && !starts(s, len, j, d->block_close))
-                j++;
-            size_t end = j < len ? j + strlen(d->block_close) : len;
-            mark(out, i, end, TOK_COMMENT);
-            in_comment = j >= len;
+            int tok = in_comment == 1 ? TOK_COMMENT : TOK_STRING;
+            size_t end = finish_block(d, s, len, i, &in_comment);
+            mark(out, i, end, tok);
             i = end;
+        } else if (multi >= 0) {
+            size_t n = strlen(d->multi[multi]);
+            mark(out, i, i + n, TOK_STRING);
+            i += n;
+            in_comment = STATE_MULTI + multi;
+        } else if (d->decorators && s[i] == '@' && i + 1 < len && is_ident(s[i + 1])) {
+            size_t j = i + 1;
+            while (j < len && (is_ident(s[j]) || s[j] == '.'))
+                j++;
+            mark(out, i, j, TOK_PREPROC);
+            i = j;
         } else if (starts(s, len, i, d->block_open)) {
             mark(out, i, i + strlen(d->block_open), TOK_COMMENT);
             i += strlen(d->block_open);
@@ -170,7 +151,8 @@ int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_c
             i = len;
         } else if (s[i] == '"' || s[i] == '\'') {
             size_t n = scan_string(s, len, i);
-            mark(out, i, i + n, TOK_STRING);
+            mark(out, i, i + n, d->key_strings && before_colon(s, len, i + n) ? TOK_TYPE
+                                                                              : TOK_STRING);
             i += n;
         } else if (isdigit((unsigned char)s[i]) && (i == 0 || !is_ident(s[i - 1]))) {
             size_t j = i;

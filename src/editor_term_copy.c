@@ -153,9 +153,16 @@ int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t
     size_t h = (size_t)hl;
     if (h < s.row || h > e.row)
         return 0;
-    if (ed->mode == MODE_VLINE)
+    if (editor_visual_linewise(ed))
         return 1;
     return (h > s.row || byte >= s.col) && (h < e.row || byte <= e.col);
+}
+
+const Line *editor_term_line(const SoapEditor *ed, const TermPane *tp, int r)
+{
+    const Buffer *b = copy_of(ed, tp);
+    long h = (long)tp->vt.sb_count - tp->back + r;
+    return b && h >= 0 && (size_t)h < b->nlines ? &b->lines[h] : NULL;
 }
 
 int editor_term_paste(SoapEditor *ed)

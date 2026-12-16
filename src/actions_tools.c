@@ -10,6 +10,7 @@
 
 #include "commands.h"
 #include "editor.h"
+#include "editor_paths.h"
 #include "jumps.h"
 #include "editor_term.h"
 #include "lookup.h"
@@ -108,7 +109,9 @@ static void follow_output(SoapEditor *ed, const Buffer *b)
         editor_error(ed, "Not a file:line diagnostic");
         return;
     }
-    char *base = b->link ? strdup(b->link) : NULL; /* b may be reused by the jump */
+    char dir[4096];
+    const char *from = b->link ? b->link : window_dir(ed, dir, sizeof dir) ? dir : NULL;
+    char *base = from ? strdup(from) : NULL; /* b may be reused by the jump */
     focus_code_pane(ed);
     jump_to(ed, base, d.path, d.line, d.col);
     free(base);

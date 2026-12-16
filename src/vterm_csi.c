@@ -119,6 +119,7 @@ static void set_modes(VTerm *vt, int on)
         case 1: vt->app_cursor = on; break;
         case 25: vt->cursor_hidden = !on; break;
         case 2004: vt->bracketed_paste = on; break;
+        case 2026: vt->sync = on; break;
         case 47: case 1047: case 1049: alt_screen(vt, on); break;
         default: break;
         }
@@ -136,6 +137,17 @@ static void report(VTerm *vt, unsigned char final)
     } else if (final == 'c' && vt->priv == 0) {
         vt_reply(vt, "\x1b[?1;2c"); /* "VT100 with advanced video" */
     }
+}
+
+/* DECRQM: "do you know mode N?" Programs ask before using ?2026. */
+static void report_mode(VTerm *vt)
+{
+    char buf[48];
+    int m = vt->params[0];
+    int on = m == 1 ? vt->app_cursor : m == 25 ? !vt->cursor_hidden
+             : m == 2004 ? vt->bracketed_paste : m == 2026 ? vt->sync : -1;
+    snprintf(buf, sizeof buf, "\x1b[?%d;%d$y", m, on < 0 ? 0 : on ? 1 : 2);
+    vt_reply(vt, buf);
 }
 
 static void set_region(VTerm *vt)
@@ -193,6 +205,7 @@ void vt_csi(VTerm *vt, unsigned char f)
     case 'h': set_modes(vt, 1); break;
     case 'l': set_modes(vt, 0); break;
     case 'n': case 'c': report(vt, f); break;
+    case 'p': if (vt->priv == '?' && vt->interm == '$') report_mode(vt); break;
     default: break;
     }
 }

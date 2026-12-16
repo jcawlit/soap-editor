@@ -20,6 +20,9 @@ typedef struct TermPane {
     int status;      /* exit code, or 128+signal; valid once reaped */
     int back;        /* lines scrolled back in the view (0 = live) */
     unsigned long gen; /* bumped whenever output changes the screen */
+    int working;     /* a program runs in it, out of sight (editor_alert.c) */
+    int alert;       /* ALERT_*: something to see there */
+    long long streak, last_output; /* ms: when this run of output began / was last seen */
     char name[32];   /* program name, for the tab title */
 } TermPane;
 
@@ -37,6 +40,9 @@ int termpane_send_key(TermPane *tp, int key);  /* soap key code -> bytes */
 int termpane_paste(TermPane *tp, const char *text, size_t len);
 int termpane_resize(TermPane *tp, int rows, int cols);
 void termpane_title(const TermPane *tp, char *out, size_t cap);
+
+/* Is the shell itself waiting for a command (no program running in it)? */
+int termpane_at_prompt(const TermPane *tp);
 
 /* Hang up (SIGHUP to the session), reap the child, free everything. */
 void termpane_free(TermPane *tp);

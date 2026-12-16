@@ -48,6 +48,9 @@ typedef struct {
 
 typedef enum { DISK_SAME, DISK_CHANGED, DISK_GONE } DiskState;
 
+/* Do we have the committed version of the file? */
+typedef enum { BASE_UNKNOWN, BASE_NONE, BASE_READY } BaseState;
+
 struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
 
 typedef struct Buffer {
@@ -57,6 +60,7 @@ typedef struct Buffer {
     size_t want_col;  /* sticky column for j/k; SIZE_MAX means "end of line" */
     Pos want_at;      /* want_col only applies while the cursor is still here */
     int dirty;
+    unsigned long edits;  /* counts changes to the text, undo and reload too */
     int refs;         /* number of file tabs showing this buffer */
     char *path;
     DiskStamp disk;   /* set by buffer_load / buffer_save */
@@ -67,6 +71,12 @@ typedef struct Buffer {
     char *link;       /* scratch buffers: the file/dir their lines refer to */
     const struct SyntaxDef *syntax; /* NULL = no highlighting */
     size_t hl_valid;  /* lines[0..hl_valid) have a valid in_comment */
+    char *base;       /* the file as last committed (editor_changes.c), owned */
+    size_t base_len;
+    BaseState base_state;
+    unsigned char *marks; /* LINE_* per line (linediff.h), owned; valid for marks_edits */
+    size_t nmarks;
+    unsigned long marks_edits;
 } Buffer;
 
 static inline int utf8_cont(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
@@ -92,6 +102,9 @@ int buffer_insert_text(Buffer *b, Pos at, const char *text, size_t len, Pos *end
 int buffer_delete_range(Buffer *b, Pos from, Pos to);   /* [from, to) */
 char *buffer_get_range(const Buffer *b, Pos from, Pos to, size_t *len);
 int buffer_delete_lines(Buffer *b, size_t row, size_t count);
+/* Move rows first..last up (-1) or down (+1) past the neighbouring line.
+ * Returns 1 if they moved, 0 at the edge of the file. No undo step. */
+int buffer_move_lines(Buffer *b, size_t first, size_t last, int dir);
 int buffer_set_line(Buffer *b, size_t row, const char *s, size_t len);
 
 /* Editing at the cursor. backspace/delete_char return 1 if text changed. */

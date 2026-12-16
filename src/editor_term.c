@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_paths.h"
 #include "keymap.h"
 
 TermPane *editor_term(const SoapEditor *ed)
@@ -57,13 +58,15 @@ static int make_room(SoapEditor *ed, TermWhere where)
 int editor_term_open(SoapEditor *ed, TermWhere where)
 {
     Layout *L = &ed->layout;
+    char dir[4096]; /* start where the focused window is */
+    int has_dir = window_dir(ed, dir, sizeof dir);
     if (make_room(ed, where) < 0)
         return -1;
     Geometry g;
     editor_geometry(ed, &g);
     int rows = g.text_rows > 0 ? g.text_rows : 24;
     int cols = g.pane_w[layout_ws(L)->active] > 0 ? g.pane_w[layout_ws(L)->active] : 80;
-    TermPane *tp = termpane_spawn(NULL, ed->tree.root.path, rows, cols);
+    TermPane *tp = termpane_spawn(NULL, has_dir ? dir : ed->tree.root.path, rows, cols);
     if (!tp) {
         editor_error(ed, "Cannot start a terminal: %s", strerror(errno));
         return -1;

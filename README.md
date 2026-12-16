@@ -2,8 +2,9 @@
 
 A lean, zero-dependency modal text editor for the terminal, written in C11.
 Vim-style modes, an always-available file sidebar, split panes, workspaces,
-C syntax highlighting, git status and staging in the sidebar, `:make` with
-jump-to-error, and an embedded terminal.
+a file finder, syntax highlighting (C, Python, JS/TS, JSON, shell, Markdown),
+git status, staging and changed-line marks, `:make` with jump-to-error, and
+embedded terminals that tell you when an agent or a build needs you.
 
 ## Build
 
@@ -31,7 +32,11 @@ soap src/main.c # edit a file
 | `d c y` + motion or `iw aw i" i( i{ ...` | Operators: `dw`, `cw`, `ciw`, `di"`, `da(`, `d3j` |
 | `Ctrl+o` / `Ctrl+p` | Jump back / forward (after `gg G / n % gd`, `:grep`) |
 | `10dd`, `5j`, `3x`, `10G` | Counts work on moves and edits (`10G` = line 10) |
-| `v V`, `/ n N` | Visual mode (`viw`, `c`, `p` over the selection), search |
+| `v V` | Visual mode (`viw`, `c`, `p` over the selection); `J K` move the lines, `H L` shift them, `:s/old/new/g` replaces in the selection |
+| `/ n N` | Search as you type, matches highlighted; `Esc` clears them |
+| `Ctrl+f`, `:find` | Find a file by a few letters of its name |
+| `.`, `:42` | Repeat the last change; go to line 42 |
+| `]c` `[c` | Next / previous line changed since the last commit |
 | `:grep text` | Search every file in the project; `Enter` on a result jumps |
 | `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
@@ -41,7 +46,7 @@ soap src/main.c # edit a file
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |
 | `:ws rename NAME`, `:ws new` | Name workspaces (shown in the top bar), add more |
 | `K`, `gd`, `:funcs` | man page, go to definition, list functions |
-| `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open |
+| `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open (paths are relative to the window you are in) |
 | Sidebar `a r d R`, `:create :rename :delete` | New file / folder, rename, delete, reread |
 | Sidebar `c s v` | git: list the changes, stage / unstage, show the diff (`:wiki git`) |
 | Yank / `Ctrl+Shift+V` | Yanks go to the system clipboard; terminal paste arrives as text |

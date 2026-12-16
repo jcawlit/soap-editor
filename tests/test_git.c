@@ -31,7 +31,7 @@ static void done(SoapEditor *ed)
 /* A status from records separated by '\n' (git uses NUL). */
 static GitStatus status_of(const char *records)
 {
-    GitStatus s;
+    GitStatus s = { 0 };
     size_t n = strlen(records);
     char *t = strdup(records);
     for (size_t i = 0; t && i < n; i++)

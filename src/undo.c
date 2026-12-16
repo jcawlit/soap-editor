@@ -49,6 +49,7 @@ static void snap_restore(Buffer *b, Snapshot *s)
     b->nlines = b->cap = s->nlines;
     b->cur = s->cursor;
     b->dirty = 1;
+    b->edits++;
     b->hl_valid = 0;
     s->lines = NULL;
     s->nlines = 0;

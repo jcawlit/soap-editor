@@ -14,6 +14,7 @@
 void editor_refresh_soon(SoapEditor *ed);    /* at the next turn of the loop */
 void editor_refresh_later(SoapEditor *ed);   /* terminal output: shortly, rate-limited */
 
+long long now_ms(void);                      /* a steady clock */
 int editor_refresh_timeout(const SoapEditor *ed); /* ms until it is due; -1 = never */
 int editor_refresh_tick(SoapEditor *ed);     /* run it if due; 1 = redraw */
 int editor_refresh_fd(const SoapEditor *ed); /* to poll for git's answer; -1 = none */

@@ -902,17 +902,17 @@ static void test_keys_command(void)
     const char *disk = read_file(conf);
     CHECK(disk && strstr(disk, "[normal]") && strstr(disk, "#   :keys"));
 
-    command(ed, "%s/= h Left/= H Left/");             /* edit + :w = hot reload */
+    command(ed, "%s/= h Left/= Q Left/");             /* edit + :w = hot reload */
     command(ed, "w");
     CHECK_STR(ed->msg, "Keybindings reloaded");
-    CHECK(lookup(ed, MODE_NORMAL, "H") == act_left);
+    CHECK(lookup(ed, MODE_NORMAL, "Q") == act_left);
     CHECK(lookup(ed, MODE_NORMAL, "h") == NULL);
 
     command(ed, "%s/= u /= x /");                     /* duplicate: rejected */
     command(ed, "w");
     CHECK(ed->msg_error && strstr(ed->msg, "keys.conf line") && strstr(ed->msg, "bound to both"));
     CHECK(lookup(ed, MODE_NORMAL, "u") == act_undo);  /* previous keymap still live */
-    CHECK(lookup(ed, MODE_NORMAL, "H") == act_left);
+    CHECK(lookup(ed, MODE_NORMAL, "Q") == act_left);
     command(ed, "wq");                                 /* broken config stays open */
     CHECK(!ed->quit && strstr(editor_buf(ed)->path, "keys.conf"));
 
@@ -2041,9 +2041,9 @@ static void test_markdown_syntax(void)
     CHECK(t[0] == TOK_NORMAL && t[4] == TOK_CODE && t[5] == TOK_LINK && t[14] == TOK_LINK);
     CHECK(t[15] == TOK_CODE && t[20] == TOK_LINK && t[25] == TOK_LINK && t[31] == TOK_CODE);
     const char *k = "    C-h C-l    focus";                      /* key tables */
-    syntax_md_line(md, k, strlen(k), 0, t);
+    syntax_md_line(syntax_named("wiki"), k, strlen(k), 0, t);
     CHECK(t[4] == TOK_CODE && t[10] == TOK_CODE && t[16] == TOK_NORMAL);
-    CHECK(syntax_md_line(md, "```c", 4, 0, t) == 1 && t[0] == TOK_CODE);   /* fences */
+    CHECK(syntax_md_line(md, "```", 3, 0, t) == 1 && t[0] == TOK_COMMENT); /* fences */
     CHECK(syntax_md_line(md, "# not a heading", 15, 1, t) == 1 && t[0] == TOK_CODE);
     CHECK(syntax_md_line(md, "```", 3, 1, t) == 0);
     const char *e = "  keys:12  escape = Esc";                  /* wiki list rows */
@@ -2092,23 +2092,23 @@ static void test_complete(void)
     write_file(tmp_path("comp/.hidden"), "h\n");
     char **items;
     size_t n;
-    CHECK(complete_files(tmp_path("comp/al"), &items, &n) == 0 && n == 2);
+    CHECK(complete_files(NULL, tmp_path("comp/al"), &items, &n) == 0 && n == 2);
     CHECK(strstr(items[0], "comp/alpha.c") && strstr(items[1], "comp/alpine.c"));
     CHECK(complete_common_prefix(items, n) == strlen(tmp_path("comp/alp")));
     for (size_t i = 0; i < n; i++)
         free(items[i]);
     free(items);
-    CHECK(complete_files(tmp_path("comp/"), &items, &n) == 0 && n == 3); /* no dotfiles */
+    CHECK(complete_files(NULL, tmp_path("comp/"), &items, &n) == 0 && n == 3); /* no dotfiles */
     CHECK(strstr(items[2], "comp/beta/") != NULL);                       /* dirs end in / */
     for (size_t i = 0; i < n; i++)
         free(items[i]);
     free(items);
-    CHECK(complete_files(tmp_path("comp/."), &items, &n) == 0 && n == 1);
+    CHECK(complete_files(NULL, tmp_path("comp/."), &items, &n) == 0 && n == 1);
     free(items[0]);
     free(items);
     char here[4096];
     CHECK(getcwd(here, sizeof here) && chdir(tmp_path("comp")) == 0);
-    CHECK(complete_files("alp", &items, &n) == 0 && n == 2);     /* relative: this folder */
+    CHECK(complete_files(NULL, "alp", &items, &n) == 0 && n == 2);     /* relative: this folder */
     CHECK_STR(items[0], "alpha.c");
     for (size_t i = 0; i < n; i++)
         free(items[i]);
@@ -2544,6 +2544,7 @@ int main(void)
     RUN(test_term_tabs);
     run_editing_tests();
     run_git_tests();
+    run_feature_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

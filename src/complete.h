@@ -19,7 +19,7 @@ const char *complete_label(const char *item); /* "src/a.c" -> "a.c", "src/" -> "
 
 /* Entries of `partial`'s directory starting with its last part, sorted,
  * directories with a trailing '/', dotfiles only when asked for ('.').
- * Each item is the whole path as typed. 0 or -1 (out of memory). */
-int complete_files(const char *partial, char ***out, size_t *n);
+ * Relative to `base` (NULL = the current folder). Each item is as typed. 0 or -1 (out of memory). */
+int complete_files(const char *base, const char *partial, char ***out, size_t *n);
 
 #endif

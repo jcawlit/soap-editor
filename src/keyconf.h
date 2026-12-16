@@ -23,6 +23,9 @@ enum { KM_NORMAL, KM_INSERT, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };
 /* In KeyActionDef.modes: an operator (d c y). Its key may start longer
  * sequences ("d" and "dd"): the operator itself handles what follows. */
 #define KM_OPERATOR (1u << 15)
+/* On actions added after the first release: their default keys give way to
+ * keys an existing keys.conf already uses for something else. */
+#define KM_LATER (1u << 14)
 
 struct SoapEditor;
 typedef void (*KeyAction)(struct SoapEditor *ed);

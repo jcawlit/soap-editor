@@ -9,8 +9,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "editor.h"
+#include "editor_paths.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
 #include "lookup.h"
@@ -95,7 +97,7 @@ int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push)
     if (!b)
         return -1;
     snprintf(ed->wiki_topic, sizeof ed->wiki_topic, "%s", topic);
-    b->syntax = syntax_named(p ? "markdown" : "wiki-list");
+    b->syntax = syntax_named(p ? "wiki" : "wiki-list");
     b->hl_valid = 0;
     b->cur = (Pos){ row < b->nlines ? row : 0, 0 };
     editor_set_mode(ed, MODE_NORMAL);
@@ -174,8 +176,8 @@ static void cursor_to_first_diagnostic(Buffer *b)
     }
 }
 
-static int show_output(SoapEditor *ed, char *const argv[], const char *out, size_t len,
-                       int code)
+static int show_output(SoapEditor *ed, char *const argv[], const char *dir, const char *out,
+                       size_t len, int code)
 {
     size_t total;
     char name[64], *text = format_output(argv, out, len, code, &total); /* owned here */
@@ -183,7 +185,7 @@ static int show_output(SoapEditor *ed, char *const argv[], const char *out, size
         snprintf(name, sizeof name, "*output* [ok]");
     else
         snprintf(name, sizeof name, "*output* [exit %d]", code);
-    Buffer *b = text ? editor_scratch(ed, BUF_OUTPUT, name, text, total, ed->tree.root.path)
+    Buffer *b = text ? editor_scratch(ed, BUF_OUTPUT, name, text, total, dir)
                      : NULL; /* the output window: reused, or a new one */
     if (!text)
         editor_error(ed, "Out of memory");
@@ -196,8 +198,8 @@ static int show_output(SoapEditor *ed, char *const argv[], const char *out, size
     return 0;
 }
 
-/* Run argv in the workspace root and show its output. */
-static int run_tool(SoapEditor *ed, char *const argv[])
+/* Run argv in `dir` and show its output. */
+static int run_tool(SoapEditor *ed, char *const argv[], const char *dir)
 {
     char *out;
     size_t len;
@@ -205,12 +207,12 @@ static int run_tool(SoapEditor *ed, char *const argv[])
     editor_msg(ed, "Running %s…  (Ctrl+C cancels)", argv[0]);
     if (ed->redraw)
         ed->redraw(ed);
-    if (runner_capture(argv, ed->tree.root.path, NULL, poll_cancel, ed, &out, &len, &code) < 0) {
+    if (runner_capture(argv, dir, NULL, poll_cancel, ed, &out, &len, &code) < 0) {
         editor_error(ed, "Cannot run %s: %s", argv[0], strerror(errno));
         return -1;
     }
     editor_refresh_soon(ed); /* it may have changed files */
-    int rc = show_output(ed, argv, out, len, code);
+    int rc = show_output(ed, argv, dir, out, len, code);
     free(out);
     if (rc == 0 && code == 0)
         editor_msg(ed, "%s finished  ·  q closes the output", argv[0]);
@@ -220,21 +222,12 @@ static int run_tool(SoapEditor *ed, char *const argv[])
     return rc;
 }
 
-/* ":make args" == ":run make args" */
-int cmd_make(SoapEditor *ed, const CmdArgs *a)
+static int run_line(SoapEditor *ed, const char *line, int in_project)
 {
-    char line[SOAP_PROMPT_MAX + 8];
-    snprintf(line, sizeof line, "make %s", a->args);
-    CmdArgs run = *a;
-    run.args = line;
-    return cmd_run(ed, &run);
-}
-
-int cmd_run(SoapEditor *ed, const CmdArgs *a)
-{
-    char **argv;
+    char **argv, dir[4096], prog[4096 + SOAP_PROMPT_MAX];
     size_t argc;
-    if (runner_split_args(a->args, &argv, &argc) < 0) {
+    const char *root = ed->tree.root.path;
+    if (runner_split_args(line, &argv, &argc) < 0) {
         editor_error(ed, "Unterminated quote in command");
         return -1;
     }
@@ -243,10 +236,26 @@ int cmd_run(SoapEditor *ed, const CmdArgs *a)
         editor_error(ed, "Usage: :run <program> [args...]");
         return -1;
     }
-    int rc = run_tool(ed, argv);
+    int here = !in_project && window_dir(ed, dir, sizeof dir);
+    if (here && argv[0][0] != '/' && strchr(argv[0], '/')) { /* ./soap: built in the project? */
+        snprintf(prog, sizeof prog, "%s/%s", dir, argv[0]);
+        here = access(prog, X_OK) == 0;
+    }
+    int rc = run_tool(ed, argv, here ? dir : root);
     runner_free_args(argv);
     return rc;
 }
+
+/* :make [args] always runs at the top of the project. */
+int cmd_make(SoapEditor *ed, const CmdArgs *a)
+{
+    char line[SOAP_PROMPT_MAX + 8];
+    snprintf(line, sizeof line, "make %s", a->args);
+    return run_line(ed, line, 1);
+}
+
+/* :run program args: in the focused window's folder. */
+int cmd_run(SoapEditor *ed, const CmdArgs *a) { return run_line(ed, a->args, 0); }
 
 int cmd_term(SoapEditor *ed, const CmdArgs *a)
 {

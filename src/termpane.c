@@ -195,6 +195,11 @@ int termpane_resize(TermPane *tp, int rows, int cols)
     return tp->fd >= 0 ? ioctl(tp->fd, TIOCSWINSZ, &ws) : 0; /* the kernel sends SIGWINCH */
 }
 
+int termpane_at_prompt(const TermPane *tp)
+{
+    return tp->exited || (tp->fd >= 0 && tcgetpgrp(tp->fd) == tp->pid);
+}
+
 void termpane_title(const TermPane *tp, char *out, size_t cap)
 {
     const char *t = tp->vt.title_len ? tp->vt.title : tp->name;

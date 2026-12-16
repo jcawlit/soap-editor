@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "commands.h"
+#include "editor_paths.h"
 #include "editor.h"
 #include "wiki.h"
 
@@ -88,17 +89,19 @@ static void free_items(char **items, size_t n)
 
 /* ---- candidate lists ------------------------------------------------------- */
 
-int complete_files(const char *partial, char ***out, size_t *n)
+int complete_files(const char *from, const char *partial, char ***out, size_t *n)
 {
     *out = NULL;
     *n = 0;
-    const char *slash = strrchr(partial, '/');
+    const char *slash = strrchr(partial, '/'), *home = getenv("HOME");
     size_t dlen = slash ? (size_t)(slash - partial) + 1 : 0;
     char dir[4096];
-    if (dlen)
+    if (home && partial[0] == '~' && partial[1] == '/')
+        snprintf(dir, sizeof dir, "%s%.*s", home, (int)dlen - 1, partial + 1);
+    else if (partial[0] == '/')
         snprintf(dir, sizeof dir, "%.*s", (int)dlen, partial);
     else
-        snprintf(dir, sizeof dir, ".");
+        snprintf(dir, sizeof dir, "%s/%.*s", from ? from : ".", (int)dlen, partial);
     const char *base = partial + dlen;
     size_t blen = strlen(base);
     DIR *d = opendir(dir);
@@ -112,8 +115,8 @@ int complete_files(const char *partial, char ***out, size_t *n)
             continue;
         char path[4096 + 256], full[4096 + 256];
         struct stat st;
-        snprintf(path, sizeof path, "%s%s", dlen ? dir : "", name);
-        int is_dir = stat(dlen ? path : name, &st) == 0 && S_ISDIR(st.st_mode);
+        snprintf(path, sizeof path, "%s/%s", dir, name);
+        int is_dir = stat(path, &st) == 0 && S_ISDIR(st.st_mode);
         snprintf(full, sizeof full, "%.*s%s", (int)dlen, partial, name);
         rc = push(out, n, full, strlen(full), is_dir ? "/" : "");
     }
@@ -200,8 +203,13 @@ void complete_prompt(SoapEditor *ed, int dir)
         start = name + strspn(p + name, " ");
         if (len == 4 && strncmp(p, "wiki", 4) == 0)
             rc = complete_wiki(p + start, &items, &n);
-        else if (complete_takes_path(p, len))
-            rc = complete_files(p + start, &items, &n);
+        else if (complete_takes_path(p, len)) {
+            char base[4096]; /* the window's folder, else where soap started */
+            rc = path_base(ed, 0, base, sizeof base) ? complete_files(base, p + start, &items, &n)
+                                                     : 0;
+            if (rc == 0 && n == 0 && path_base(ed, 1, base, sizeof base))
+                rc = complete_files(base, p + start, &items, &n);
+        }
         else {
             note(ed, "No completion for this command");
             return;

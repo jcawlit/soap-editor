@@ -3,6 +3,8 @@
 #include "keymap.h"
 
 #include "actions.h"
+#include "editor_changes.h"
+#include "editor_find.h"
 
 #define N KM_BIT(KM_NORMAL)
 #define V KM_BIT(KM_VISUAL)
@@ -10,6 +12,7 @@
 #define TM KM_BIT(KM_TERM)
 #define I KM_BIT(KM_INSERT)
 #define OP KM_OPERATOR
+#define LATER KM_LATER /* use it on new rows: see keyconf.h */
 
 /* One row per remappable action. The name is what keys.conf uses; the keys
  * are the built-in defaults (syntax: see keyconf.h / README). */
@@ -57,6 +60,7 @@ static const KeyActionDef actions[] = {
     { "join",           act_join,               N,     "J",        "Join the line below" },
     { "paste",          act_paste,              N,     "p",        "Paste" },
     { "paste_before",   act_paste_before,       N,     "P",        "Paste before the cursor" },
+    { "repeat",         act_repeat,             N | LATER, ".", "Repeat the last change" },
     { "undo",           act_undo,               N,     "u",        "Undo" },
     { "redo",           act_redo,               N,     "C-r",      "Redo" },
     { "visual",         act_visual,             N,     "v",        "Visual mode" },
@@ -64,13 +68,17 @@ static const KeyActionDef actions[] = {
     { "search",         act_search_prompt,      N,     "/",        "Search forward" },
     { "search_next",    act_search_next,        N,     "n",        "Next match" },
     { "search_prev",    act_search_prev,        N,     "N",        "Previous match" },
+    { "clear_search",   act_clear_search,       N | LATER, "Esc", "Stop highlighting search matches" },
+    { "change_next",    act_change_next,        N | LATER, "]c",   "Next line changed since the commit" },
+    { "change_prev",    act_change_prev,        N | LATER, "[c",   "Previous changed line" },
+    { "find_file",      act_find_file,          N | T | LATER, "C-f", "Find a file by a few letters of its name" },
     { "man_lookup",     act_lookup_man,         N,     "K",        "man page for the word under cursor" },
     { "goto_definition", act_goto_def,          N,     "gd",       "Go to C definition" },
     { "follow",         act_follow,             N,     "Enter",    "Jump from :funcs / *output* line" },
     { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only window (wiki: go back)" },
     { "reindent_lines", act_reindent_lines,     N,     "==",       "Reindent line (5== for 5 lines)" },
     { "terminal",       act_open_terminal,      N | T, "C-t",      "Open a terminal in a split" },
-    { "command",        act_command_prompt,     N | T, ":",        "Command line" },
+    { "command",        act_command_prompt,     N | V | T, ":",    "Command line (VISUAL: :s works on the selection)" },
     { "focus_left",     act_focus_left,         N | T | TM, "C-h", "Focus the window to the left (sidebar too)" },
     { "focus_down",     act_focus_down,         N | T | TM, "C-j", "Focus the window below" },
     { "focus_up",       act_focus_up,           N | T | TM, "C-k", "Focus the window above" },
@@ -96,6 +104,10 @@ static const KeyActionDef actions[] = {
     { "reindent",       act_visual_reindent,    V,     "=",        "Reindent selected lines" },
     { "change",         act_visual_change,      V,     "c s",      "Change the selection" },
     { "put",            act_visual_put,         V,     "p P",      "Replace the selection with the register" },
+    { "block_down",     act_block_down,         V | LATER, "J", "Move the selected lines down" },
+    { "block_up",       act_block_up,           V | LATER, "K", "Move the selected lines up" },
+    { "block_left",     act_block_left,         V | LATER, "H", "Move the selected lines one indent left" },
+    { "block_right",    act_block_right,        V | LATER, "L", "Move the selected lines one indent right" },
     { "escape",         act_insert_escape,      I,     "Esc",      "Back to NORMAL (e.g. Esc jj)" },
     { "backspace",      act_insert_backspace,   I,     "BS C-h",   "Delete before cursor" },
     { "delete_forward", act_insert_delete,      I,     "Del",      "Delete under cursor" },
@@ -128,6 +140,7 @@ static const KeyActionDef actions[] = {
 #undef TM
 #undef I
 #undef OP
+#undef LATER
 
 /* Lockout protection: configs that break these are rejected. */
 static const KeyRequirement required[] = {

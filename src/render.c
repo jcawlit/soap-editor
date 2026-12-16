@@ -13,6 +13,8 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_alert.h"
+#include "editor_find.h"
 #include "editor_term.h"
 #include "termpane.h"
 
@@ -117,7 +119,13 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
                            : !view_empty(&p->view) ? tab_name(&p->view, tbuf, sizeof tbuf)
                                                    : "empty";
         snprintf(label, sizeof label, " [%zu: %s] ", i + 1, name);
+        int alert = editor_alert_of(&L->ws[i]);
         ab_puts(ab, i == L->active ? th->ws_active : th->header);
+        if (alert && i != L->active) { /* " [2: claude !] " */
+            snprintf(label, sizeof label, " [%zu: %s %s] ", i + 1, name,
+                     alert == ALERT_DONE ? "✓" : "!");
+            ab_puts(ab, th->ws_alert);
+        }
         used += ab_put_clipped(ab, label, cols - used);
     }
     ab_puts(ab, th->header);
@@ -145,7 +153,8 @@ static void draw_titlebar(const SoapEditor *ed, ABuf *ab, const Pane *p, int foc
     ab_pad(ab, w - used); /* the focused bar is lit across its whole width */
 }
 
-static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int w)
+static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int w,
+                          WrapPos *at)
 {
     const Workspace *ws = layout_ws(&ed->layout);
     const Pane *p = &ws->panes[pi];
@@ -161,14 +170,14 @@ static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int 
     else if (p->view.term)
         render_term_row(ed, ab, p->view.term, r - 1, w);
     else
-        render_buffer_row(ed, ab, pi, &p->view, r - 1, w);
+        render_buffer_row(ed, ab, pi, &p->view, at, w);
 }
 
 /* ---- cursor ---------------------------------------------------------------------------------- */
 
 static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
 {
-    if (ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH) {
+    if (editor_prompting(ed)) {
         int x = 2;
         for (size_t i = 0; i < ed->prompt_len; i++)
             x += !utf8_cont(ed->prompt[i]);
@@ -197,6 +206,20 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
         return;
     }
     const Buffer *b = t->buf;
+    if (editor_wraps(b)) {
+        const Line *l = &b->lines[t->cur.row];
+        int width = g->pane_w[ws->active] - editor_gutter_width(b), down = 0;
+        size_t part = wrap_part_of(l, t->cur.col, width);
+        for (WrapPos at = { t->rowoff, t->partoff };
+             (at.row != t->cur.row || at.start != part) && down < g->text_rows &&
+             wrap_move(b, &at, 1, width);)
+            down++;
+        ab_move(ab, g->pane_y[ws->active] + 1 + down,
+                g->pane_x[ws->active] + editor_gutter_width(b) +
+                    wrap_column(l, part, t->cur.col, width));
+        ab_puts(ab, ed->mode == MODE_INSERT ? "\x1b[6 q\x1b[?25h" : "\x1b[2 q\x1b[?25h");
+        return;
+    }
     size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, SOAP_TAB_WIDTH);
     int col = g->pane_x[ws->active] + editor_gutter_width(b) + (int)(x - t->coloff);
     int row = g->pane_y[ws->active] + 1 + (int)(t->cur.row - t->rowoff);
@@ -223,7 +246,6 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
 {
     ab->len = 0;
     ab->oom = 0;
-    ab_puts(ab, "\x1b[?25l\x1b[H");
     if (ed->screen_rows < 6 || ed->screen_cols < 30 || !layout_ws(&ed->layout)) {
         ab_puts(ab, "\x1b[0m\x1b[2J\x1b[Hsoap: terminal too small");
         return;
@@ -233,9 +255,20 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
     const Buffer *cur = editor_buf(ed);
     const char *active = cur ? cur->path : NULL;
 
+    WrapPos at[LAYOUT_MAX_PANES]; /* the next text row of each window */
+    for (int p = 0; p < g.npanes; p++) {
+        const View *v = &layout_ws(&ed->layout)->panes[p].view;
+        at[p] = (WrapPos){ v->rowoff, v->partoff };
+    }
+
+    int nfind = find_rows(ed, g.body_rows);
     draw_header(ed, ab);
     for (int r = 0; r < g.body_rows; r++) {
         ab_move(ab, g.body_top + r, 1);
+        if (r >= g.body_rows - nfind) { /* the file finder covers the windows */
+            render_find_row(ed, ab, r - (g.body_rows - nfind), nfind, ed->screen_cols);
+            continue;
+        }
         if (g.sidebar_w) {
             render_sidebar_row(ed, ab, r, g.sidebar_w, active);
             draw_border(ed, ab, &g, g.sidebar_w + 1, g.body_top + r);
@@ -249,10 +282,11 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
                 continue;
             if (g.pane_x[p] > (g.sidebar_w ? g.sidebar_w + 2 : 1))
                 draw_border(ed, ab, &g, g.pane_x[p] - 1, y);
-            draw_pane_row(ed, ab, (size_t)p, y - g.pane_y[p], g.pane_w[p]);
+            draw_pane_row(ed, ab, (size_t)p, y - g.pane_y[p], g.pane_w[p], &at[p]);
         }
     }
     render_status(ed, ab, g.body_top + g.body_rows);
     render_message(ed, ab, ed->screen_rows);
+    ab_puts(ab, FRAME_END);
     place_cursor(ed, ab, &g);
 }

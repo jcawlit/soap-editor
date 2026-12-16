@@ -46,6 +46,8 @@ typedef struct {
     VtCell pen;               /* attributes for new characters */
     int app_cursor;           /* DECCKM: arrows send ESC O x */
     int cursor_hidden;
+    int sync;                 /* ?2026: the program is in the middle of an update */
+    int bell;                 /* BEL or a notification (OSC 9 / 777); the reader clears it */
     int bracketed_paste;      /* ?2004: the program wants pastes marked */
 
     VtLine sb[VT_SCROLLBACK]; /* scrollback ring; sb_count valid lines */
@@ -55,6 +57,9 @@ typedef struct {
     int state;
     int params[16], nparams;
     char priv;                /* '?' or '>' after CSI */
+    char interm;              /* '$' before the final byte (DECRQM) */
+    char osc_head[2];         /* first bytes of an OSC text */
+    int osc_len;
     char utf[4];
     int utf_len, utf_need;
     char title[64];           /* from OSC 0/2 */

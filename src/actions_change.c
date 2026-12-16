@@ -9,6 +9,7 @@
 #include "editor_term.h"
 #include "motion.h"
 #include "operator.h"
+#include "repeat.h"
 #include "term.h"
 #include "termpane.h"
 
@@ -157,34 +158,12 @@ void act_paste_before(SoapEditor *ed)
 
 /* ---- VISUAL c and p ------------------------------------------------------------------ */
 
-/* The selection as [from, to), the way yank and delete see it. */
-static int selection(SoapEditor *ed, const Buffer *b, Pos *from, Pos *to)
-{
-    Pos s, e;
-    if (!editor_visual_bounds(ed, &s, &e))
-        return -1;
-    if (ed->mode == MODE_VLINE) {
-        *from = (Pos){ s.row, 0 };
-        *to = (Pos){ e.row, 0 };
-        return 1;
-    }
-    const Line *l = buffer_line(b, e.row);
-    *from = s;
-    if (e.col < l->len)
-        *to = (Pos){ e.row, buffer_next_col(l, e.col) };
-    else if (e.row + 1 < b->nlines)
-        *to = (Pos){ e.row + 1, 0 };
-    else
-        *to = (Pos){ e.row, l->len };
-    return 0;
-}
-
 /* c: delete the selection and type in its place. */
 void act_visual_change(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     Pos from, to;
-    int linewise = b ? selection(ed, b, &from, &to) : -1;
+    int linewise = b ? editor_visual_range(ed, &from, &to) : -1;
     if (linewise < 0)
         return;
     editor_set_mode(ed, MODE_NORMAL);
@@ -197,7 +176,7 @@ void act_visual_put(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     Pos from, to;
-    int linewise = b ? selection(ed, b, &from, &to) : -1;
+    int linewise = b ? editor_visual_range(ed, &from, &to) : -1;
     if (linewise < 0)
         return;
     editor_set_mode(ed, MODE_NORMAL);
@@ -249,7 +228,8 @@ void act_paste_text(SoapEditor *ed, const char *text, size_t len)
         termpane_paste(tp, text, len);
         return;
     }
-    if (ed->mode == MODE_COMMAND || ed->mode == MODE_SEARCH) {
+    repeat_paste(ed, text, len);
+    if (editor_prompting(ed)) {
         for (size_t i = 0; i < len && text[i] != '\n' && text[i] != '\r'; i++)
             act_prompt_key(ed, (unsigned char)text[i]);
         return;

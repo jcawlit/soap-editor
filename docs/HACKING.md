@@ -16,7 +16,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    │                       ├─► lookup.c ─► runner.c        │   tree.c, syntax.c (standalone)
    │                       └─► editor_term.c ──────────────┴─► termpane.c ─► vterm.c
    ├─► editor_refresh.c ─► editor_git.c ─► git.c, runner.c (background job)
-   ├─► render.c, render_sidebar.c, render_text.c, render_term.c, render_status.c ─► editor.c, syntax.c, vterm.c
+   ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
+   ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -25,7 +26,14 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 |---|---|---|
 | `buffer.c`, `buffer_cursor.c`, `undo.c` | Lines, cursor, dirty flag, load/save, undo/redo snapshots | Terminal, layout, modes |
 | `motion.c`, `textobj.c` | `h j k l w b e 0 ^ $ gg G % f t F T` and the text objects (`iw`, `i"`, `i(` ...) on a Buffer | Modes, screen |
-| `search.c` | Literal `/` search, `:s` parsing and replacing | Editor state |
+| `search.c` | Literal `/` search (ignores case unless the pattern has a capital), marking matches on a line, `:s` parsing and replacing in a range | Editor state |
+| `repeat.c` | `.`: records the keys between two rests in NORMAL; if `Buffer.edits` moved, they are the last change. Replays them through `keymap_handle()` | What the keys do |
+| `fuzzy.c`, `linediff.c`, `wrap.c` | Scoring a path against typed letters; which lines differ between two texts (Myers); where prose wraps. All pure | Editor state |
+| `editor_find.c` | The file finder: lists files (`git ls-files`, or a walk), keeps the best matches, opens the chosen one | Drawing (`render_find.c`) |
+| `editor_paths.c` | `path_resolve()`: typed paths relative to the window's folder, then the launch folder | Opening files |
+| `editor_changes.c` | The committed text of each shown file (`git cat-file`, background), the line marks, `]c` / `[c` | Comparing, drawing |
+| `editor_alert.c` | Alerts for terminals in other workspaces (bell, finished, went quiet) | Drawing, the pty |
+| `paint.c` | Compares a frame with the last one row by row and returns the bytes to send | What is drawn |
 | `git.c` | Parsing `git status --porcelain=v2 -z`, the mark of a path or folder, and which file and line a diff row shows. Pure | Processes, editor state |
 | `editor_git.c` | Runs git: `git status` as a background job, stage / unstage, diffs, the sidebar's list of changes (`ed->git`) and its keys `c s v` | Parsing, drawing |
 | `editor_refresh.c` | When to look at the disk again (`ed->refresh`): reloads clean buffers that changed, warns about dirty ones, rescans the tree, starts `git status` | Key decoding, drawing |
@@ -36,6 +44,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
 | `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
 | `commands_files.c` | `:create`, `:rename`, `:delete` and the sidebar keys `a r d R` that pre-fill them in the `:` prompt | Drawing |
+| `commands_text.c` | `:s` (line, selection or whole file) and `:42` | Key handling |
 | `commands_grep.c` | `:grep`: a built-in recursive literal search whose `path:line:col:` results go to the `*output*` window | Key handling |
 | `keymap_table.c` | The remappable action table and the lockout `required[]` rules (the keys.conf "schema") | Dispatch |
 | `keymap.c`, `keymap_conf.c` | Dispatch: counts, INSERT/TERM sequences, operator-pending (`ed->op`), keys that wait for a character (`ed->await`), the jump list hook, the fixed prompt keys; `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
@@ -43,11 +52,11 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `history.c`, `jumps.c` | `:` / `/` prompt history (Up/Down); the jump list (`Ctrl+o` / `Ctrl+p`) | Drawing |
 | `clipboard.c` | Copying yanks to the system clipboard: `wl-copy`, `xclip`, `xsel`, `clip.exe` via fork + execvp, else an OSC 52 escape | Editor state |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
-| `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
+| `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_search.c`, `actions_block.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
 | `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |
-| `syntax.c` | Highlighting: one `SyntaxDef` table per language, a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
+| `syntax.c`, `syntax_langs.c` | Highlighting: one `SyntaxDef` row per language (`syntax_langs.c`), a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
 | `wiki.c` | `:wiki` text: page index, pages (with live `{{keys}}` / `{{commands}}` tables), search, links. Pages are `docs/wiki/*.md`, compiled in by `tools/wikigen.c` | Editor state, I/O |
-| `syntax_md.c` | Markdown colours (headings, code, links) for `.md` files and the wiki. Pure | Editor state |
+| `syntax_md.c` | Markdown colours (headings, emphasis, lists, tables, code blocks in their own language) for `.md` files and the wiki. Pure | Editor state |
 | `commands_ws.c` | `:workspace` / `:ws` and its subcommands | Drawing |
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output (blocking, or as a `RunnerJob` in the background), splits argv, parses `file:line:col:` | Editor state, terminal |
@@ -58,7 +67,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
-| `render.c`, `render_sidebar.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
+| `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
 The rules: use bounded `snprintf` (never `strcpy`, `sprintf` or `strcat`), check
@@ -167,7 +176,9 @@ output, so the mark of a row is a few binary searches.
 - `syntax_for_path()` picks a `SyntaxDef` by file name when a file is opened
   (`editor_open`) and stores it in `Buffer.syntax`.
 - Each `Line` has a one-byte `in_comment`: is the line's start inside a `/* */`
-  comment? `Buffer.hl_valid` counts how many leading lines have a correct
+  comment (1) or a string that spans lines (2 + which)? In Markdown it says
+  list, table or code block, with the block's language and that language's
+  own state packed in (`syntax_md.c`). `Buffer.hl_valid` counts how many leading lines have a correct
   value. Every edit lowers it to the edited row (`touched()` in `buffer.c`),
   and undo/reload reset it to 0.
 - `editor_scroll()` calls `syntax_update(b, last_visible_row)`, which
@@ -175,8 +186,22 @@ output, so the mark of a row is a few binary searches.
 - `render_text.c` calls `syntax_tokenize_line()` on each visible row to get one
   `TokType` per byte, then maps it to a `theme->syn_*` colour.
 
-To add a language, add a keyword list and a `SyntaxDef` row in `syntax.c`
-(`match` holds file names or `.ext` suffixes), then a `test_syntax_*` case.
+To add a language, add a keyword list and a `SyntaxDef` row in `syntax_langs.c`
+(`match` holds file names or `.ext` suffixes), then lines in `test_languages`.
+
+## How drawing avoids flicker
+
+`render_frame()` always builds the whole screen as a string; every row starts
+with its own cursor move. `paint_update()` finds the rows, compares them with
+the frame on screen and returns only the changed ones plus the cursor, inside
+`?2026` (synchronized update) marks.
+
+When to draw is decided in `main.c`. A key or a git answer sets `Redraw.now`.
+Terminal output only notes the time, and `redraw_wait()` gives it a few
+milliseconds: until output pauses, until the program shows its cursor again,
+or until it ends its own `?2026` update, each with a limit. Output from a
+terminal that is not on screen never causes a frame, unless its title or its
+alert mark changed.
 
 ## Read-only tool windows
 
@@ -329,6 +354,8 @@ Every `tests/*.c` file is compiled into one dependency-free test binary.
 shared helpers; `tests/test_main.c` has `main()` and most tests;
 `tests/test_editing.c` covers operators, motions, editing keys, history,
 jumps, `:grep`, `:wa`, file operations, paste and the clipboard;
+`tests/test_features.c` covers search, `.`, block moves, the finder, change
+marks, window paths, wrapping, languages, alerts and painting;
 `tests/test_git.c` covers git, background jobs and files changing on disk. Write a
 `static void test_x(void)`, then add `RUN(test_x);` to `main` (or to
 `run_editing_tests()`). Tests that drive the whole editor use

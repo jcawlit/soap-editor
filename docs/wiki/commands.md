@@ -14,6 +14,26 @@ part they share is filled in; Tab again steps through them (S-Tab goes
 back), and Enter runs what is shown. Folders end in / so another Tab
 looks inside. Dotfiles show up once you type the dot.
 
+## Paths are relative to the window
+
+A path means "from the folder of the window I am in":
+
+    a file        the folder the file is in
+    a terminal    the folder its shell is in now (after cd)
+    otherwise     (sidebar, empty window, output) where soap started
+
+So with ../other/a.c open, `:e b.c` opens ../other/b.c. If it is not
+there, soap looks in the folder it was started in, so `:e src/main.c`
+still works from everywhere. A new file goes beside the current one,
+unless only the other place has the folder you typed. / and ~/ start a
+full path. This holds for :e :vs :hs :tabnew :create :rename :delete and
+for Tab. :run and new terminals start in the window's folder too.
+:make, :grep and Ctrl+f always work on the whole project.
+
+## Line numbers
+
+`:42` goes to line 42, `:$` to the last one; Ctrl+o comes back.
+
 ## Up and Down: earlier commands
 
 Up brings back the previous command (Down the next one); what you typed
@@ -25,7 +45,7 @@ The / prompt has its own history.
     :grep needle
 
 searches every file under the sidebar's top folder for the plain text
-"needle" (not a regex; case matters, like /). Results open in the output
+"needle" (not a regex; case always matters). Results open in the output
 window as
 
     src/main.c:42:7: the line with needle

@@ -255,6 +255,28 @@ static int overlap(const KeyBind *a, const KeyBind *b)
     return na == nb ? 2 : 1;
 }
 
+/* Actions added later (KM_LATER) give up a default key (line 0) that the file
+ * already uses, so new features never break an older keys.conf. */
+static void yield_defaults(Loader *L, int m)
+{
+    KeyBind *bs = L->kc->binds[m];
+    size_t keep = 0, n = L->kc->nbinds[m];
+    for (size_t i = 0; i < n; i++) {
+        int taken = 0, yields = !bs[i].line && (L->s->actions[bs[i].action].modes & KM_LATER);
+        for (size_t j = 0; j < n && yields && !taken; j++) {
+            int op_i = (L->s->actions[bs[i].action].modes & KM_OPERATOR) != 0;
+            int op_j = (L->s->actions[bs[j].action].modes & KM_OPERATOR) != 0;
+            int ij = overlap(&bs[i], &bs[j]), ji = overlap(&bs[j], &bs[i]);
+            taken = bs[j].line && (ij == 2 || (ij == 1 && !op_i) || (ji == 1 && !op_j));
+        }
+        bs[i].line = taken ? -1 : bs[i].line; /* dropped below, once all are compared */
+    }
+    for (size_t i = 0; i < n; i++)
+        if (bs[i].line >= 0)
+            bs[keep++] = bs[i];
+    L->kc->nbinds[m] = keep;
+}
+
 static int check_conflicts(Loader *L, int m)
 {
     const KeyBind *bs = L->kc->binds[m];
@@ -335,8 +357,10 @@ int keyconf_load(const KeySchema *s, const char *text, KeyConf *out, KeyConfErro
         }
         p += len + (p[len] == '\n');
     }
-    for (int m = 0; rc == 0 && m < KM_COUNT; m++)
+    for (int m = 0; rc == 0 && m < KM_COUNT; m++) {
+        yield_defaults(L, m);
         rc = check_conflicts(L, m);
+    }
     if (rc == 0)
         rc = check_requirements(L);
     free(L);

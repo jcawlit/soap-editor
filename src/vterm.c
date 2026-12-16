@@ -105,7 +105,8 @@ static void control(VTerm *vt, unsigned char b)
     case '\n': case '\v': case '\f': vt_linefeed(vt); break;
     case '\r': vt->cx = 0; vt->wrap_pending = 0; break;
     case 0x1b: vt->state = ST_ESC; break;
-    default: break; /* BEL, SO/SI and the rest are ignored */
+    case 0x07: vt->bell = 1; break;
+    default: break; /* SO/SI and the rest are ignored */
     }
 }
 
@@ -160,7 +161,7 @@ void vt_reset(VTerm *vt)
     vt->cx = vt->cy = vt->wrap_pending = vt->saved_cx = vt->saved_cy = 0;
     vt->top = 0;
     vt->bot = vt->rows - 1;
-    vt->app_cursor = vt->cursor_hidden = 0;
+    vt->app_cursor = vt->cursor_hidden = vt->sync = 0;
 }
 
 static void esc(VTerm *vt, unsigned char b)
@@ -170,7 +171,7 @@ static void esc(VTerm *vt, unsigned char b)
     case '[':
         vt->state = ST_CSI;
         vt->nparams = 0;
-        vt->priv = 0;
+        vt->priv = vt->interm = 0;
         memset(vt->params, 0, sizeof vt->params);
         break;
     case ']': vt->state = ST_OSC; vt->params[0] = 0; break;
@@ -199,20 +200,26 @@ static void osc(VTerm *vt, unsigned char b)
             esc(vt, b);
         return;
     }
-    if (end) {
+    if (end) { /* OSC 9 and 777 are notifications; "9;4;..." is only progress */
+        int progress = vt->osc_len >= 2 && vt->osc_head[0] == '4' && vt->osc_head[1] == ';';
+        if (vt->state == ST_OSC_TEXT && (vt->params[0] == 777 || (vt->params[0] == 9 && !progress)))
+            vt->bell = 1;
         vt->state = b == 0x1b ? ST_OSC_ESC : ST_GROUND;
         return;
     }
     if (vt->state == ST_OSC) {
         if (b >= '0' && b <= '9')
-            vt->params[0] = vt->params[0] * 10 + (b - '0');
+            vt->params[0] = vt->params[0] < 10000 ? vt->params[0] * 10 + (b - '0') : 10000;
         else if (b == ';') {
             vt->state = ST_OSC_TEXT;
+            vt->osc_len = 0;
             if (vt->params[0] == 0 || vt->params[0] == 2)
                 vt->title_len = 0;
         }
         return;
     }
+    if (vt->osc_len < 2)
+        vt->osc_head[vt->osc_len++] = (char)b;
     if ((vt->params[0] == 0 || vt->params[0] == 2) && b >= 0x20 &&
         vt->title_len < (int)sizeof vt->title - 1) {
         vt->title[vt->title_len++] = (char)b;
@@ -231,6 +238,8 @@ static void csi(VTerm *vt, unsigned char b)
             vt->nparams++;
     } else if (b == '?' || b == '>' || b == '=') {
         vt->priv = (char)b;
+    } else if (b >= 0x20 && b <= 0x2F) {
+        vt->interm = (char)b;
     } else if (b >= 0x40 && b <= 0x7E) {
         vt->state = ST_GROUND;
         vt_csi(vt, b);

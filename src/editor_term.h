@@ -30,6 +30,8 @@ void editor_term_copy_sync(SoapEditor *ed);   /* refresh it; after every key / o
 void editor_term_follow(SoapEditor *ed, TermPane *tp, int rows); /* scroll to its cursor */
 int editor_term_copy_cursor(const SoapEditor *ed, const TermPane *tp, int *row, int *col);
 int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t byte);
+/* Screen row r of the copy, or NULL: to highlight search matches. */
+const Line *editor_term_line(const SoapEditor *ed, const TermPane *tp, int r);
 int editor_term_paste(SoapEditor *ed);        /* p: type the register into it; 1 if handled */
 
 #endif

@@ -9,6 +9,8 @@
 #include "actions.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "editor_alert.h"
+#include "editor_changes.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
 #include "keymap.h"
@@ -33,14 +35,20 @@ static void update_size(SoapEditor *ed)
     }
 }
 
-/* Hook for blocking tools: draw the current state now. */
+/* Draw the current state; only what changed goes to the terminal. Also the
+ * hook for blocking tools. */
 static void redraw_now(SoapEditor *ed)
 {
     ABuf frame = { 0 };
     editor_scroll(ed);
     render_frame(ed, &frame);
-    if (!frame.oom)
-        term_write(frame.data, frame.len);
+    if (!frame.oom) {
+        const ABuf *out = paint_update(ed->painter, &frame, ed->screen_rows, ed->screen_cols);
+        if (out->oom)
+            ed->painter->rows = 0; /* unknown: the next one draws everything */
+        else if (out->len)
+            term_write(out->data, out->len);
+    }
     ab_free(&frame);
 }
 
@@ -76,70 +84,152 @@ static void handle_key(SoapEditor *ed, int key)
     free(text);
 }
 
-#define FIXED_POLL 3 /* stdin, resizes, git status; then the terminals */
+#define FIXED_POLL 4 /* stdin, resizes, git status; then the terminals */
 #define MAX_POLL (FIXED_POLL + 64)
 
-/* Read every terminal tab that has output; 1 if anything changed. */
-static int pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const *terms,
-                      size_t n)
+/* ---- when to draw ------------------------------------------------------------------
+ * Our own changes are drawn at once. A terminal program's output often comes
+ * in pieces (hide the cursor, draw, move it back, show it): drawing in between
+ * makes the cursor flicker, so its output waits until the update is whole. */
+
+#define PAUSE_MS 4        /* output stopped for this long: the update is over */
+#define UPDATE_MS 24      /* steady output: draw at least this often */
+#define CURSOR_MS 40      /* it just hid the cursor: expect it back by then */
+#define SYNC_MS 150       /* it said "update begins" (?2026): wait for the end */
+
+typedef struct {
+    int now;              /* draw at the next turn */
+    long long since;      /* first output not drawn yet; 0 = none */
+    long long last;       /* latest output */
+    int cursor_was_hidden; /* the focused program's cursor in the last frame */
+} Redraw;
+
+static int focused_cursor_hidden(const SoapEditor *ed)
 {
-    int changed = 0;
-    for (size_t i = 0; i < n; i++)
-        if (fds[i].revents)
-            changed |= termpane_pump(terms[i]) != 0; /* -1 (exited) also redraws */
-    if (changed) {
+    const TermPane *tp = ed->mode == MODE_TERM ? editor_term(ed) : NULL;
+    return tp && tp->vt.cursor_hidden;
+}
+
+/* ms until the collected output should be drawn; -1 = there is none. */
+static int redraw_wait(const SoapEditor *ed, const Redraw *d, long long now)
+{
+    if (d->now)
+        return 0;
+    if (!d->since)
+        return -1;
+    long long at = d->last + PAUSE_MS, most = d->since + UPDATE_MS;
+    if (focused_cursor_hidden(ed) && !d->cursor_was_hidden)
+        at = most = d->since + CURSOR_MS;
+    const Workspace *w = layout_ws(&ed->layout);
+    for (size_t p = 0; w && p < w->npanes; p++)
+        if (w->panes[p].view.term && w->panes[p].view.term->vt.sync)
+            at = most = d->since + SYNC_MS;
+    at = at < most ? at : most;
+    return at > now ? (int)(at - now) : 0;
+}
+
+/* Is `tp` in the workspace on screen? */
+static int visible(const SoapEditor *ed, const TermPane *tp)
+{
+    const Workspace *w = layout_ws(&ed->layout);
+    for (size_t p = 0; w && p < w->npanes; p++)
+        if (w->panes[p].view.term == tp)
+            return 1;
+    return 0;
+}
+
+/* Read every terminal window that has output. */
+static void pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const *terms,
+                       size_t n, Redraw *d)
+{
+    int any = 0;
+    for (size_t i = 0; i < n; i++) {
+        char before[64], after[64];
+        if (!fds[i].revents)
+            continue;
+        termpane_title(terms[i], before, sizeof before);
+        int r = termpane_pump(terms[i]);
+        if (r == 0)
+            continue;
+        any = 1;
+        long long now = now_ms();
+        editor_alert_output(ed, terms[i], now);
+        termpane_title(terms[i], after, sizeof after); /* the top bar shows it */
+        if (r < 0)
+            d->now = 1; /* it exited */
+        else if (visible(ed, terms[i]) || strcmp(before, after) != 0 || terms[i]->alert) {
+            d->since = d->since ? d->since : now;
+            d->last = now;
+        }
+    }
+    if (any) {
         editor_term_sync(ed); /* an exited program drops TERM mode */
         editor_refresh_later(ed); /* a command may have changed files */
     }
-    return changed;
 }
+
+/* A key typed into a terminal changes nothing here until the program answers;
+ * anything else is drawn at once. */
+static void take_key(SoapEditor *ed, int key, Redraw *d)
+{
+    const void *focus = editor_term(ed);
+    size_t ws = ed->layout.active;
+    int plain = ed->mode == MODE_TERM && !ed->msg[0];
+    handle_key(ed, key);
+    if (!plain || ed->mode != MODE_TERM || ed->msg[0] || editor_term(ed) != focus ||
+        ed->layout.active != ws)
+        d->now = 1;
+}
+
+/* The soonest of several poll() timeouts, where -1 means never. */
+static int sooner(int a, int b) { return a < 0 ? b : b < 0 || a < b ? a : b; }
 
 /* The event loop: block in poll() on stdin, SIGWINCH, a background git
  * status and every terminal tab's pty, so the editor uses no CPU while idle. */
 static void run(SoapEditor *ed)
 {
-    ABuf frame = { 0 };
-    int dirty = 1;
+    Redraw d = { .now = 1 };
     while (!ed->quit) {
         if (term_take_resize()) {
             update_size(ed);
-            dirty = 1;
+            ed->painter->rows = 0; /* the terminal may have reflowed the text */
+            d.now = 1;
         }
-        dirty |= editor_refresh_tick(ed);
-        if (dirty) {
-            editor_scroll(ed);
-            render_frame(ed, &frame);
-            if (!frame.oom)
-                term_write(frame.data, frame.len);
-            dirty = 0;
+        d.now |= editor_refresh_tick(ed);
+        d.now |= editor_alert_tick(ed, now_ms());
+        if (redraw_wait(ed, &d, now_ms()) == 0) {
+            redraw_now(ed);
+            d = (Redraw){ .cursor_was_hidden = focused_cursor_hidden(ed) };
         }
+        editor_changes_start(ed);
         TermPane *terms[MAX_POLL - FIXED_POLL];
         struct pollfd fds[MAX_POLL] = { { .fd = STDIN_FILENO, .events = POLLIN },
                                         { .fd = term_resize_fd(), .events = POLLIN },
-                                        { .fd = editor_refresh_fd(ed), .events = POLLIN } };
+                                        { .fd = editor_refresh_fd(ed), .events = POLLIN },
+                                        { .fd = editor_changes_fd(ed), .events = POLLIN } };
         size_t n = editor_terms(ed, terms, MAX_POLL - FIXED_POLL);
         for (size_t i = 0; i < n; i++)
             fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
-        int ready = poll(fds, FIXED_POLL + n,
-                         term_key_pending() ? 0 : editor_refresh_timeout(ed));
+        int wait = sooner(redraw_wait(ed, &d, now_ms()),
+                          sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
+        int ready = poll(fds, FIXED_POLL + n, term_key_pending() ? 0 : wait);
         if (ready < 0 && errno != EINTR)
             break;
         if (ready < 0)
             continue; /* EINTR (SIGWINCH): handled at the top */
-        dirty |= pump_terms(ed, fds + FIXED_POLL, terms, n);
+        pump_terms(ed, fds + FIXED_POLL, terms, n, &d);
         if (fds[2].revents)
-            dirty |= editor_refresh_pump(ed);
+            d.now |= editor_refresh_pump(ed);
+        if (fds[3].revents)
+            d.now |= editor_changes_pump(ed);
         if ((fds[0].revents & POLLIN) || term_key_pending()) {
             int key = term_read_key();
-            if (key != KEY_NONE) {
-                handle_key(ed, key);
-                dirty = 1;
-            }
+            if (key != KEY_NONE)
+                take_key(ed, key, &d);
         }
         if (fds[0].revents & (POLLHUP | POLLERR))
             break; /* our own terminal went away */
     }
-    ab_free(&frame);
 }
 
 int main(int argc, char **argv)
@@ -175,12 +265,15 @@ int main(int argc, char **argv)
         return 1;
     }
     atexit(term_restore);
+    Painter painter = { 0 };
+    ed->painter = &painter;
     ed->redraw = redraw_now;
     ed->cancelled = ctrl_c_pressed;
     ed->clip_copy = copy_to_clipboard;
     update_size(ed);
     run(ed);
     term_restore();
+    paint_free(&painter);
     editor_free(ed);
     return 0;
 }

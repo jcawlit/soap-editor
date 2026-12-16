@@ -49,5 +49,6 @@ void command(SoapEditor *ed, const char *line);  /* ':' line Enter */
 
 void run_editing_tests(void);                    /* test_editing.c */
 void run_git_tests(void);                        /* test_git.c */
+void run_feature_tests(void);                    /* test_features.c */
 
 #endif

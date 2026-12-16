@@ -24,6 +24,9 @@ typedef enum {
     TOK_CODE,
     TOK_ADD,      /* diffs */
     TOK_DEL,
+    TOK_BOLD,     /* Markdown again */
+    TOK_ITALIC,
+    TOK_QUOTE,
     TOK_COUNT
 } TokType;
 
@@ -36,16 +39,29 @@ typedef struct SyntaxDef {
     const char *block_open;       /* "/" "*" pair, or NULL */
     const char *block_close;
     int c_preproc;                /* lines starting with '#' are preprocessor */
+    const char *const *multi;     /* delimiters of strings that span lines, or NULL */
+    int decorators;               /* @name is coloured */
+    int key_strings;              /* a string before ':' is a key (JSON) */
     int rules;                    /* SYN_*: whole-line rules instead of the above */
 } SyntaxDef;
 
-enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3 };
+enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4 };
+#define SYNTAX_LANGS_MAX 14
 
 const SyntaxDef *syntax_for_path(const char *path);
 const SyntaxDef *syntax_named(const char *name);   /* "markdown", "wiki-list", ... */
+const SyntaxDef *syntax_at(size_t i);              /* the i-th language, or NULL */
+long syntax_fence_language(const char *info, size_t len); /* ```js -> its index, or -1 */
 
-/* syntax_md.c: one Markdown line; `in_fence` is the ``` state, like in_comment. */
-int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int in_fence,
+/* Text to read, whose long lines wrap at words: Markdown and the wiki. */
+static inline int syntax_is_prose(const SyntaxDef *d)
+{
+    return d && d->rules && d->rules != SYN_DIFF;
+}
+
+/* syntax_md.c: one Markdown line. `state` is carried from line to line like
+ * in_comment: lists, tables and ``` blocks (with the code inside them). */
+int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int state,
                    unsigned char *out);
 
 /* Classify s[0..len) into out[0..len) (out may be NULL to only track state).

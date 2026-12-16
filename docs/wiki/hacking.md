@@ -97,10 +97,19 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     history.c         Up / Down in the : and / prompts
     jumps.c           the jump list, Ctrl+o / Ctrl+p
     clipboard.c       copy to the system clipboard (tools or OSC 52)
+    actions_search.c  / n N, matches while you type
+    actions_block.c   VISUAL J K H L: move / shift the selected lines
+    repeat.c          "." : records the keys of a change, types them again
+    editor_find.c     the file finder; fuzzy.c scores paths (pure)
+    editor_paths.c    which folder a typed path is relative to
+    editor_changes.c  marks beside changed lines, ]c [c; linediff.c
+                      compares two texts (pure)
+    editor_alert.c    marks for workspaces whose terminal needs you
     commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
     commands_files.c  :create :rename :delete, sidebar a r d R
     commands_grep.c   :grep (built in, no grep program needed)
+    commands_text.c   :s and :42
     commands_ws.c     :ws / :workspace
     editor_git.c      git in the sidebar: runs status / add / reset /
                       diff, the list of changes, keys c s v
@@ -118,6 +127,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     motion.c          moves on a Buffer, incl. e % f t (pure)
     textobj.c         text objects iw aw i" i( a{ ... (pure)
     search.c indent.c lookup.c syntax.c syntax_md.c   pure
+    syntax_langs.c    the languages: word lists and one row each (pure)
+    wrap.c            where long lines of prose break (pure)
+    paint.c           sends only the rows of a frame that changed
     tree.c            the sidebar's file tree, rescan, reveal
     runner.c          run programs: fork + pipe + execvp, diagnostics
     termpane.c        a shell on a pty; vterm*.c is the emulator (pure)
@@ -129,13 +141,15 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_main.c most tests, main()
     tests/test_editing.c  operators, motions, r R J P, history, jumps,
                       :grep, :wa, file ops, paste, clipboard
+    tests/test_features.c  search, ".", blocks, finder, change marks,
+                      paths, wrap, languages, alerts, paint
     tests/test_git.c  git, background jobs, files changing on disk
 
 ## How a key press flows
 
     main.c run():  editor_refresh_tick() if due (:wiki git), then
-                   poll(stdin, resize pipe, git status, every
-                   terminal's pty)
+                   poll(stdin, resize pipe, git status, git
+                   cat-file, every terminal's pty)
       term_read_key()            bytes -> int key (term.h: KEY_*,
                                  CTRL_KEY('x'), KEY_ALT('h'))
         KEY_PASTE                the terminal pasted: term_read_paste()
@@ -164,9 +178,15 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
                                  refresh a terminal's text copy
       editor_scroll(ed)          keep every cursor on screen
       render_frame(ed, &abuf)    one string of ANSI for the whole screen
+      paint_update(...)          what differs from the last frame; only
+                                 that is written to the terminal
+
+keymap_handle() also tells repeat.c about every key, for ".".
 
 Output from a terminal's program goes termpane_pump() -> vterm_feed()
--> its cell grid, and the next frame draws it.
+-> its cell grid, and the next frame draws it. redraw_wait() in main.c
+decides when: not in the middle of a program's update, and not at all
+for a terminal in another workspace.
 
 ## Core types and state
 
@@ -178,11 +198,14 @@ Output from a terminal's program goes termpane_pump() -> vterm_feed()
                           await_count and await_key (status bar)
     ed->op                OP_DELETE / OP_CHANGE / OP_YANK waiting for
                           a motion; op_count, op_from, op_motion
+    ed->repeat            the keys "." types again
+    ed->prompt_sel        the prompt was opened over a selection
+    ed->find              the file finder's files and matches
     ed->replacing         INSERT came from R: typing overwrites
     ed->last_find         the last f t F T, for ; and ,
     ed->clip_copy         hook to the system clipboard (NULL in tests)
     ed->mode              MODE_NORMAL INSERT VISUAL VLINE TREE COMMAND
-                          SEARCH TERM; change it with editor_set_mode()
+                          SEARCH FIND TERM; change it with editor_set_mode()
     Layout -> Workspace -> Pane -> View   (layout.h)
                           up to 9 workspaces, 6 panes ("windows") each;
                           a View shows a Buffer *buf OR a TermPane *term
@@ -229,7 +252,10 @@ Text (buffer.h; all return 0 or -1 on out-of-memory):
     buffer_insert_char(b, c)  buffer_newline(b)  buffer_backspace(b)
     buffer_clamp(b, 0)            put the cursor back on a character
     buffer_next_col(l, col) / buffer_prev_col(l, col)   UTF-8 steps
-    b->dirty = 1                  after changing a file's text
+    buffer_move_lines(b, first, last, 1)   swap with the line below (-1
+                                  above)
+    b->dirty = 1; b->edits++      only after changing b->lines directly;
+                                  the functions above do it for you
 
 Moving (motion.h; all pure, on a Buffer):
 
@@ -269,6 +295,7 @@ Registers and selection:
     editor_set_register(ed, malloc'd_text, len, linewise)  takes it
     editor_clip_register(ed)      copy the register to the clipboard
     editor_visual_bounds(ed, &start, &end)   1 in VISUAL / V-LINE
+    editor_visual_range(ed, &from, &to)      the same as [from, to)
     act_count(ed)                 count typed before the key, or 1
 
 Jumps, history, sidebar:
@@ -279,6 +306,13 @@ Jumps, history, sidebar:
     tree_reveal(&ed->tree, abs_path)        open folders, select it
     sidebar_selection(ed, buf, cap, &is_dir)  its path, also in the
                                   list of changes (editor_git.h)
+
+Paths (editor_paths.h):
+
+    path_resolve(ed, typed, PATH_EXISTING / PATH_NEW, buf, cap)
+                                  full path for what the user typed: use
+                                  it in every command that takes a file
+    window_dir(ed, buf, cap)      the focused window's folder
 
 Other helpers: search_next() (search.h), lookup_word_at() (lookup.h),
 runner_capture() / runner_split_args() / parse_diagnostic_line()
@@ -307,6 +341,7 @@ moves right (3~ does three).
            unsigned char c = (unsigned char)l->s[b->cur.col];
            l->s[b->cur.col] = (char)(isupper(c) ? tolower(c) : toupper(c));
            b->dirty = 1;
+           b->edits++;                             /* for . and the change marks */
            b->hl_valid = 0;                        /* text changed under the highlighter */
            motion_right(b, 0);
        }
@@ -314,7 +349,9 @@ moves right (3~ does three).
 3. One row in `actions[]` in src/keymap_table.c:
 
        /* name           function          modes  keys  help */
-       { "toggle_case",  act_toggle_case,  N,     "~",  "Toggle case" },
+       { "toggle_case",  act_toggle_case,  N | LATER, "~", "Toggle case" },
+
+   LATER means: if somebody's keys.conf already uses ~, theirs wins.
 
    Modes (combine with |): N normal, V visual, I insert, T sidebar,
    TM terminal; OP marks an operator (see Recipe: a motion). Several
@@ -408,6 +445,7 @@ Example: `:upper` upper-cases the current line.
            for (size_t i = 0; i < l->len; i++)
                l->s[i] = (char)toupper((unsigned char)l->s[i]);
            b->dirty = 1;
+           b->edits++;            /* for the change marks */
            b->hl_valid = 0;       /* text changed under the highlighter */
            editor_msg(ed, "Upper-cased line %zu", b->cur.row + 1);
            return 0;
@@ -428,7 +466,8 @@ removed), `a->bang` (:upper!), `a->whole_file` (:%upper). Return 0, or
 commands_ws.c: declare `int cmd_x(...)` in commands.h.
 
 If the argument is a file name, add the command's name to
-`path_cmds[]` in complete.c so Tab completes paths for it. Commands
+`path_cmds[]` in complete.c so Tab completes paths for it, and turn it
+into a full path with path_resolve() (editor_paths.h). Commands
 are added to the : history automatically (Up recalls them).
 
 A command that moves the cursor far (like :grep's Enter) should call
@@ -476,20 +515,26 @@ runner_job_pump(&job) until it returns 1. `git status` does this
 
 ## Recipe: highlight a new language
 
-In src/syntax.c, add the word lists and one row (Python as example):
+In src/syntax_langs.c, add the word lists and one row (Lua as example):
 
-    static const char *const py_match[] = { ".py", NULL };
-    static const char *const py_keywords[] = {
-        "def", "class", "return", "if", "elif", "else", "for", "while",
-        "import", "from", "as", "with", "try", "except", "None", NULL,
+    static const char *const lua_match[] = { ".lua", NULL };
+    static const char *const lua_keywords[] = {
+        "and", "do", "else", "elseif", "end", "for", "function", "if",
+        "local", "nil", "not", "or", "return", "then", "while", NULL,
     };
 
-    /* name   match     keywords     types  line  block  preproc rules */
-    { "python", py_match, py_keywords, none, "#", NULL, NULL, 0, 0 },
+    { .name = "lua", .match = lua_match, .keywords = lua_keywords,
+      .types = none, .line_comment = "--" },
 
-`match` holds ".ext" suffixes or exact file names ("Makefile"). Then a
-test like test_syntax_c (toks_of() shows one letter per byte: n normal,
-k keyword, t type, s string, # number, c comment, p preprocessor).
+`match` holds ".ext" suffixes or exact file names ("Makefile"). Other
+fields you may set: .block_open / .block_close (comments over several
+lines), .multi (strings over several lines that open and close with the
+same mark, like """ or `), .decorators (@name), .key_strings (JSON
+keys), .c_preproc (#include). The language also works in Markdown code
+blocks, by its name or extension. Then add lines to test_languages in
+tests/test_features.c (toks() shows one letter per byte: n normal,
+k keyword, t type, s string, # number, c comment, p preprocessor). There
+is room for SYNTAX_LANGS_MAX languages; the build says when it is full.
 
 ## Recipe: change or add colours
 
@@ -554,7 +599,7 @@ pages as `:wiki name` so Enter follows them. A line that is exactly
 ## Recipe: a test
 
 Tests are split by topic: tests/test_main.c (with main()),
-tests/test_editing.c and tests/test_git.c; every tests/*.c is compiled in. Shared helpers
+tests/test_editing.c, tests/test_features.c and tests/test_git.c; every tests/*.c is compiled in. Shared helpers
 and the CHECK macros are in tests/test.h. In test_editing.c, write a
 function and add it to run_editing_tests():
 
@@ -591,8 +636,9 @@ Leaks fail the run (LeakSanitizer), so free what you allocate.
   you never land inside a UTF-8 character.
 - A Buffer always has at least one line; nlines is never 0.
 - Call buffer_snapshot() once before an edit, not after, or undo will
-  not restore it. Set b->dirty = 1 for files and b->hl_valid = 0 if
-  you change text directly (the highlighter caches comment state).
+  not restore it. Set b->dirty = 1, b->edits++ and b->hl_valid = 0 if
+  you change text directly (the highlighter caches comment state;
+  "." and the change marks watch the counter).
 - editor_buf() can return a terminal's read-only text copy (BUF_TERM);
   use editor_edit_buf() for anything that edits.
 - Never write to stdout yourself: the frame is drawn there.

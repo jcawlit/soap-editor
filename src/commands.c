@@ -9,9 +9,9 @@
 #include <sys/stat.h>
 
 #include "editor.h"
+#include "editor_paths.h"
 #include "editor_term.h"
 #include "keymap.h"
-#include "search.h"
 
 /* ---- keys.conf glue: :keys, :keys reset, reload on save ------------------------------ */
 
@@ -176,26 +176,38 @@ static int cmd_write_quit(SoapEditor *ed, const CmdArgs *a)
     return editor_close_view(ed, a->bang);
 }
 
-static int cmd_edit(SoapEditor *ed, const CmdArgs *a)
+/* The path in `a`, resolved from the focused window. 1 if there is one, 0 if
+ * nothing was typed, -1 on error. :e! alone means the current file. */
+static int path_arg(SoapEditor *ed, const CmdArgs *a, char *out, size_t cap)
 {
-    char path[SOAP_PROMPT_MAX];
+    char typed[SOAP_PROMPT_MAX];
     size_t n = strlen(a->args);
     while (n && a->args[n - 1] == ' ')
         n--;
     const Buffer *cur = editor_buf(ed);
-    if (n == 0 && a->bang && cur && cur->kind == BUF_FILE) /* :e! rereads this file */
-        n = (size_t)snprintf(path, sizeof path, "%s", cur->path);
-    else if (n < sizeof path)
-        memcpy(path, a->args, n);
-    if (n == 0 || n >= sizeof path) {
-        editor_error(ed, "Usage: :e <path>  (or :e! to reread this file)");
-        return -1;
-    }
-    path[n] = '\0';
-    if (editor_open(ed, path, a->bang) < 0)
+    if (n == 0 && a->bang && cur && cur->kind == BUF_FILE)
+        return (size_t)snprintf(out, cap, "%s", cur->path) < cap ? 1 : -1;
+    if (n == 0)
+        return 0;
+    snprintf(typed, sizeof typed, "%.*s", (int)n, a->args);
+    return path_resolve(ed, typed, PATH_EXISTING, out, cap) < 0 ? -1 : 1;
+}
+
+static int open_path(SoapEditor *ed, const char *path, int bang)
+{
+    if (editor_open(ed, path, bang) < 0)
         return -1;
     editor_set_mode(ed, MODE_NORMAL);
     return 0;
+}
+
+static int cmd_edit(SoapEditor *ed, const CmdArgs *a)
+{
+    char path[4096];
+    int r = path_arg(ed, a, path, sizeof path);
+    if (r == 0)
+        editor_error(ed, "Usage: :e <path>  (or :e! to reread this file)");
+    return r > 0 ? open_path(ed, path, a->bang) : -1;
 }
 
 /* :vs / :hs [path] — a new window to the right / below showing path, or a
@@ -204,12 +216,16 @@ static int split(SoapEditor *ed, const CmdArgs *a, SplitDir dir)
 {
     if (!*a->args)
         return editor_term_open(ed, dir == SPLIT_RIGHT ? TERM_RIGHT : TERM_BELOW);
+    char path[4096]; /* before the split: relative to the window we are in */
+    CmdArgs plain = { .args = a->args };
+    if (path_arg(ed, &plain, path, sizeof path) <= 0)
+        return -1;
     if (layout_split(&ed->layout, dir) < 0) {
         editor_error(ed, "%d windows is the most: :q one first", LAYOUT_MAX_PANES);
         return -1;
     }
     editor_set_mode(ed, MODE_NORMAL);
-    if (cmd_edit(ed, a) == 0)
+    if (open_path(ed, path, a->bang) == 0)
         return 0;
     char err[sizeof ed->msg];
     snprintf(err, sizeof err, "%s", ed->msg); /* keep the reason, drop the new window */
@@ -223,42 +239,20 @@ static int cmd_hsplit(SoapEditor *ed, const CmdArgs *a) { return split(ed, a, SP
 
 static int cmd_tabnew(SoapEditor *ed, const CmdArgs *a)
 {
+    char path[4096];
+    CmdArgs plain = { .args = a->args };
+    int has_path = path_arg(ed, &plain, path, sizeof path);
+    if (has_path < 0)
+        return -1;
     if (layout_tabnew(&ed->layout) < 0) {
         editor_error(ed, "At most %d workspaces", LAYOUT_MAX_WORKSPACES);
         return -1;
     }
     editor_set_mode(ed, MODE_NORMAL);
-    if (*a->args)
-        return cmd_edit(ed, a);
+    if (has_path)
+        return open_path(ed, path, a->bang);
     editor_msg(ed, "Workspace %zu  ·  :e <path> or pick a file in the sidebar",
                ed->layout.active + 1);
-    return 0;
-}
-
-static int cmd_substitute(SoapEditor *ed, const CmdArgs *a)
-{
-    Buffer *b = editor_buf(ed);
-    SubSpec spec;
-    if (!b) {
-        editor_error(ed, "No file open");
-        return -1;
-    }
-    if (search_parse_sub(a->args, &spec) < 0) {
-        editor_error(ed, "Usage: :s/old/new/g  or  :%%s/old/new/g");
-        return -1;
-    }
-    size_t first = a->whole_file ? 0 : b->cur.row;
-    size_t last = a->whole_file ? b->nlines - 1 : b->cur.row;
-    long n = search_replace(b, first, last, &spec);
-    if (n < 0) {
-        editor_error(ed, "Out of memory");
-        return -1;
-    }
-    if (n == 0) {
-        editor_error(ed, "Pattern not found: %s", spec.pattern);
-        return -1;
-    }
-    editor_msg(ed, "%ld replacement%s", n, n == 1 ? "" : "s");
     return 0;
 }
 
@@ -276,8 +270,9 @@ static const Command commands[] = {
     { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
-    { "s",      cmd_substitute, "Replace: :s/old/new/g, :%s/old/new/g",        1 },
+    { "s",      cmd_substitute, "Replace on the line / selection; :%s whole file", 1 },
     { "grep",   cmd_grep,       "Search all files: :grep text; Enter jumps",  0 },
+    { "find",   cmd_find,       "Find a file by a few letters: :find [text]", 0 },
     { "create", cmd_create,     "New file (or folder/): :create path",        0 },
     { "rename", cmd_rename,     "Rename or move: :rename old new",            0 },
     { "delete", cmd_delete,     "Delete a file or empty folder: :delete path", 0 },
@@ -325,6 +320,8 @@ int commands_execute(SoapEditor *ed, const char *line)
     size_t n = 0;
     while (*line == ' ' || *line == ':')
         line++;
+    if (commands_goto_line(ed, line))
+        return 0;
     if (*line == '%') {
         a.whole_file = 1;
         line++;

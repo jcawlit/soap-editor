@@ -93,6 +93,10 @@ void act_prompt_complete(SoapEditor *ed);          /* Tab in the ':' prompt */
 void act_prompt_complete_back(SoapEditor *ed);     /* S-Tab */
 void act_prompt_key(SoapEditor *ed, int key);      /* fallback: type a char */
 void act_prompt_older(SoapEditor *ed);             /* Up: history (history.c) */
+void act_open_prompt(SoapEditor *ed, Mode kind);   /* MODE_COMMAND / MODE_SEARCH */
+void search_cancel(SoapEditor *ed);                /* back to where / was pressed */
+void search_preview(SoapEditor *ed);               /* jump to what is typed so far */
+void act_clear_search(SoapEditor *ed);             /* Esc: no more highlighting */
 void act_prompt_newer(SoapEditor *ed);             /* Down */
 
 /* UI: focus, sidebar, tabs, workspaces */
@@ -136,6 +140,11 @@ void act_tree_create(SoapEditor *ed);       /* sidebar file ops (commands_files.
 void act_tree_rename(SoapEditor *ed);
 void act_tree_delete(SoapEditor *ed);
 void act_tree_rescan(SoapEditor *ed);
+void act_repeat(SoapEditor *ed);            /* "." (repeat.c) */
+void act_block_down(SoapEditor *ed);        /* VISUAL J K H L (actions_block.c) */
+void act_block_up(SoapEditor *ed);
+void act_block_left(SoapEditor *ed);
+void act_block_right(SoapEditor *ed);
 void act_git_changes(SoapEditor *ed);       /* git in the sidebar (editor_git.c) */
 void act_git_stage(SoapEditor *ed);
 void act_git_diff(SoapEditor *ed);
