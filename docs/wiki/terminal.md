@@ -76,6 +76,8 @@ The top bar marks the workspace when it needs you:
                     probably waits for an answer
     [2: sh ✓]       the command finished and the shell is back
 
+The AI workspace gets the same marks (:wiki ai).
+
 Going there clears the mark. "Went quiet" is a guess: a program that
 only thinks without printing anything gets a ! as well.
 

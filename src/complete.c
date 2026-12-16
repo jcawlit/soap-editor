@@ -154,6 +154,34 @@ static int complete_wiki(const char *prefix, char ***out, size_t *n)
     return 0;
 }
 
+static int complete_ai(const char *prefix, char ***out, size_t *n)
+{
+    const char *name;
+    for (size_t i = 0; (name = cmd_ai_name(i)) != NULL; i++)
+        if (strncmp(name, prefix, strlen(prefix)) == 0 && push(out, n, name, strlen(name), "") < 0)
+            return -1;
+    sort_items(*out, *n);
+    return 0;
+}
+
+/* What can follow the command cmd[0..len). 0, -1 (out of memory), or 1 if
+ * its arguments cannot be completed. */
+static int complete_args(SoapEditor *ed, const char *cmd, size_t len, const char *typed,
+                         char ***out, size_t *n)
+{
+    char base[4096]; /* the window's folder, else where soap started */
+    if (len == 4 && strncmp(cmd, "wiki", 4) == 0)
+        return complete_wiki(typed, out, n);
+    if (len == 2 && strncmp(cmd, "ai", 2) == 0)
+        return complete_ai(typed, out, n);
+    if (!complete_takes_path(cmd, len))
+        return 1;
+    int rc = path_base(ed, 0, base, sizeof base) ? complete_files(base, typed, out, n) : 0;
+    if (rc == 0 && *n == 0 && path_base(ed, 1, base, sizeof base))
+        rc = complete_files(base, typed, out, n);
+    return rc;
+}
+
 /* ---- the prompt ------------------------------------------------------------ */
 
 void complete_reset(SoapEditor *ed)
@@ -201,16 +229,8 @@ void complete_prompt(SoapEditor *ed, int dir)
     } else {
         size_t len = name && p[name - 1] == '!' ? name - 1 : name; /* :e! */
         start = name + strspn(p + name, " ");
-        if (len == 4 && strncmp(p, "wiki", 4) == 0)
-            rc = complete_wiki(p + start, &items, &n);
-        else if (complete_takes_path(p, len)) {
-            char base[4096]; /* the window's folder, else where soap started */
-            rc = path_base(ed, 0, base, sizeof base) ? complete_files(base, p + start, &items, &n)
-                                                     : 0;
-            if (rc == 0 && n == 0 && path_base(ed, 1, base, sizeof base))
-                rc = complete_files(base, p + start, &items, &n);
-        }
-        else {
+        rc = complete_args(ed, p, len, p + start, &items, &n);
+        if (rc > 0) {
             note(ed, "No completion for this command");
             return;
         }

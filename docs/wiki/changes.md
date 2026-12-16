@@ -3,6 +3,21 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-16 — AI mode: chat with a model
+
+- `:ai` opens a workspace to talk to a language model (OpenRouter or any
+  OpenAI-style server, also a local one). The answer streams in while
+  you edit; Enter in NORMAL sends, Ctrl+c stops it. See :wiki ai
+- The AI workspace shows the file you came from on the right; :wiki,
+  :make and other tools open there too. See :wiki ai
+- :ai from VISUAL adds the selected code to the Prompt; :ai inspect
+  shows exactly what would be sent; :ai clear starts over. See :wiki ai
+- Settings are in ~/.config/soap/ai.conf; the key stays in an
+  environment variable. See :wiki ai
+- The top bar marks the AI workspace: ✓ answered, ! failed. See :wiki ai
+- A command may start with '<,'> as in Vim; it means the selection.
+  See :wiki commands
+
 ## 2026-12-15 — finder, live search, ".", change marks, Markdown, agents
 
 - The cursor no longer flickers while a program (such as a CLI agent)

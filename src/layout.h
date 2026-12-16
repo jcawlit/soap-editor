@@ -49,6 +49,7 @@ typedef struct {
     size_t npanes, active;
     int width[LAYOUT_MAX_COLS];      /* share of the width, per column */
     char name[LAYOUT_NAME_MAX];      /* "" = named after its file */
+    int alert;                       /* ALERT_*: an AI turn ended here (editor_alert.h) */
 } Workspace;
 
 typedef struct {

@@ -46,9 +46,12 @@ const char *text_of(const Buffer *b);            /* lines joined by '\n'; static
 SoapEditor *editor_in(const char *path);         /* a file or a directory */
 void type(SoapEditor *ed, const char *keys);     /* plain characters as keys */
 void command(SoapEditor *ed, const char *line);  /* ':' line Enter */
+int no_children(void);                           /* 1 if every child was reaped */
 
 void run_editing_tests(void);                    /* test_editing.c */
 void run_git_tests(void);                        /* test_git.c */
 void run_feature_tests(void);                    /* test_features.c */
+void run_ai_tests(void);                         /* test_ai.c */
+void run_ai_ui_tests(void);                      /* test_ai_ui.c */
 
 #endif

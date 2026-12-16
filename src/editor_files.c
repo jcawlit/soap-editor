@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "ai_ui.h"
 #include "editor_refresh.h"
 #include "syntax.h"
 #include "termpane.h"
@@ -33,7 +34,8 @@ static int other_window(SoapEditor *ed)
     Workspace *w = layout_ws(&ed->layout);
     for (size_t i = 0; i < w->npanes; i++) {
         const View *v = &w->panes[i].view;
-        if (i != w->active && (view_empty(v) || (v->buf && v->buf->readonly)))
+        if (i != w->active && (view_empty(v) || (v->buf && v->buf->readonly &&
+                                                 v->buf->kind != BUF_AI_TRANSCRIPT)))
             return layout_focus_pane(&ed->layout, i);
     }
     if (layout_split(&ed->layout, SPLIT_AUTO) == 0)
@@ -56,6 +58,8 @@ static int refresh_open(SoapEditor *ed, Buffer *b, int force)
 
 int editor_open(SoapEditor *ed, const char *path, int force)
 {
+    if (ai_ui_focus_viewport(ed) < 0) /* files do not replace the AI's windows */
+        return -1;
     char *full = layout_normalize_path(path); /* owned here */
     const View *v = layout_view(&ed->layout);
     Buffer *open = full ? layout_find_buffer(&ed->layout, full) : NULL;
@@ -112,14 +116,17 @@ static size_t find_tool(const SoapEditor *ed, BufKind kind)
 
 /* Show `text` read-only in the window for tools of this kind (one per kind
  * per workspace): the existing one, the active window if it is empty, or a
- * new window. */
+ * new window. The AI workspace keeps tools in its right column (ai_ui.h). */
 Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const char *text,
                        size_t len, const char *link)
 {
     size_t at = find_tool(ed, kind);
+    int placed = at == SIZE_MAX ? ai_ui_tool_window(ed) : 0;
+    if (placed < 0)
+        return NULL;
     if (at != SIZE_MAX)
         layout_focus_pane(&ed->layout, at);
-    else if (layout_view(&ed->layout) && layout_split(&ed->layout, SPLIT_AUTO) < 0) {
+    else if (!placed && layout_view(&ed->layout) && layout_split(&ed->layout, SPLIT_AUTO) < 0) {
         editor_error(ed, "%d windows is the most: :q one first", LAYOUT_MAX_PANES);
         return NULL;
     }

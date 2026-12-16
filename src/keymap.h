@@ -39,4 +39,8 @@ int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nno
 /* Add sections that are new since an existing keys.conf was written. */
 int keymap_upgrade_file(const char *path, int *changed);
 
+/* Small files under ~/.config/soap (keys.conf, ai.conf). */
+char *conf_read_text(const char *path);          /* malloc'd, at most 1 MiB; NULL + errno */
+int conf_make_parent_dirs(const char *path);     /* mkdir -p for its folder; 0 or -1 */
+
 #endif

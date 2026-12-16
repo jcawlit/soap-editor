@@ -1,0 +1,49 @@
+/* ai_sse.h — read a streamed chat answer: bytes in, events out.
+ *
+ * The server sends "server-sent events": lines like `data: {json}`, ended by
+ * a blank line. ai_sse_feed() takes the bytes in pieces of any size (down to
+ * one at a time) and calls `fn` for what they say. Pure.
+ */
+#ifndef SOAP_AI_SSE_H
+#define SOAP_AI_SSE_H
+
+#include "ai_strbuf.h"
+
+#define AI_SSE_LINE_MAX (1u << 20) /* a longer line or event is an error */
+#define AI_SSE_OTHER_MAX 4096      /* kept of an answer that is not events */
+
+typedef enum {
+    AI_EV_TEXT,    /* text[0..len): more of the answer */
+    AI_EV_FINISH,  /* text: why it ended: "stop", "length", ... */
+    AI_EV_USAGE,   /* tokens_in, tokens_out */
+    AI_EV_ERROR,   /* text: what went wrong */
+} AiEventType;
+
+typedef struct {
+    AiEventType type;
+    const char *text;  /* only valid during the call; NUL-terminated */
+    size_t len;
+    long tokens_in, tokens_out;
+} AiEvent;
+
+typedef void (*AiEventFn)(void *ctx, const AiEvent *ev);
+
+typedef struct {
+    AiStrBuf line;     /* the line being received */
+    AiStrBuf data;     /* the event's data so far */
+    AiStrBuf other;    /* lines that are no event: an error page, as text */
+    int has_data;
+    int skipping;      /* in a line that is too long */
+    int after_cr;      /* a \n now belongs to the \r before it */
+    size_t events;     /* how many had data */
+} AiSse;
+
+void ai_sse_feed(AiSse *p, const char *s, size_t n, AiEventFn fn, void *ctx);
+void ai_sse_end(AiSse *p, AiEventFn fn, void *ctx); /* the stream is over: take the rest */
+void ai_sse_free(AiSse *p);
+
+/* What an error body says: its "error"."message" if it is JSON like that,
+ * else its start. One line, safe to draw. */
+void ai_error_text(const char *body, size_t len, AiStrBuf *out);
+
+#endif

@@ -56,7 +56,7 @@ int keymap_config_path(char *out, size_t cap)
 }
 
 /* Read a whole (small) file. Returns malloc'd text the caller frees. */
-static char *read_text(const char *path)
+char *conf_read_text(const char *path)
 {
     FILE *f = fopen(path, "r");
     if (!f)
@@ -92,7 +92,7 @@ int keymap_load_user_config(SoapEditor *ed)
     KeyConfError err;
     if (keymap_config_path(path, sizeof path) < 0)
         return 0;
-    char *text = read_text(path);
+    char *text = conf_read_text(path);
     if (!text) {
         if (errno == ENOENT)
             return 0; /* no keys.conf: built-in keys */
@@ -107,7 +107,7 @@ int keymap_load_user_config(SoapEditor *ed)
 }
 
 /* mkdir -p for the directory part of `path`. */
-static int make_parent_dirs(const char *path)
+int conf_make_parent_dirs(const char *path)
 {
     char dir[1024];
     if ((size_t)snprintf(dir, sizeof dir, "%s", path) >= sizeof dir)
@@ -136,7 +136,7 @@ int keymap_write_defaults(const char *path, const KeyConfNote *notes, size_t nno
         errno = ENOMEM;
         return -1;
     }
-    FILE *f = make_parent_dirs(path) == 0 ? fopen(path, "w") : NULL;
+    FILE *f = conf_make_parent_dirs(path) == 0 ? fopen(path, "w") : NULL;
     if (f) {
         size_t len = strlen(text);
         rc = fwrite(text, 1, len, f) == len ? 0 : -1;
@@ -173,7 +173,7 @@ static int replace_file(const char *path, const char *text)
 int keymap_upgrade_file(const char *path, int *changed)
 {
     *changed = 0;
-    char *old = read_text(path);                  /* owned here; sets errno */
+    char *old = conf_read_text(path);                  /* owned here; sets errno */
     if (!old)
         return -1;
     KeyConf *defaults = malloc(sizeof *defaults); /* temporary; freed below */

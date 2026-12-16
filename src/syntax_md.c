@@ -15,6 +15,10 @@
  *
  * In the wiki's page list / search results (SYN_MD_WIKI_LIST) the leading
  * "name" or "name:LINE" of a line indented by two spaces is a link too.
+ *
+ * The AI Transcript (SYN_MD_CHAT) is Markdown whose "── you ──" and
+ * "── ai · model ──" lines are headings. They also end a ``` block that an
+ * interrupted answer left open.
  */
 #include "syntax.h"
 
@@ -256,9 +260,23 @@ static int table_row(const char *s, size_t len, int state, unsigned char *out)
     return IN_TABLE;
 }
 
+/* The line ai_chat.c puts before each turn. */
+static int is_turn(const char *s, size_t len)
+{
+    static const char *const starts[] = { "── you ", "── ai " };
+    for (size_t i = 0; i < 2; i++)
+        if (len >= strlen(starts[i]) && memcmp(s, starts[i], strlen(starts[i])) == 0)
+            return 1;
+    return 0;
+}
+
 int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int state,
                    unsigned char *out)
 {
+    if (d->rules == SYN_MD_CHAT && is_turn(s, len)) {
+        mark(out, 0, len, TOK_HEADING);
+        return TEXT;
+    }
     if (is_fence(state))
         return in_fence(s, len, state, out);
     size_t ind = indent_of(s, len), n;
@@ -281,7 +299,7 @@ int syntax_md_line(const SyntaxDef *d, const char *s, size_t len, int state,
         return TEXT;
     }
     size_t from = ind;
-    int wiki = d->rules != SYN_MD_FILE, next = ind >= 2 && state == IN_LIST ? IN_LIST : TEXT;
+    int wiki = d->rules == SYN_MD_WIKI || d->rules == SYN_MD_WIKI_LIST, next = ind >= 2 && state == IN_LIST ? IN_LIST : TEXT;
     if (d->rules == SYN_MD_WIKI_LIST && ind == 2 && is_name_char(s[2])) {
         while (from < len && (is_name_char(s[from]) || s[from] == ':'))
             from++;

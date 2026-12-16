@@ -3,8 +3,9 @@
 A lean, zero-dependency modal text editor for the terminal, written in C11.
 Vim-style modes, an always-available file sidebar, split panes, workspaces,
 a file finder, syntax highlighting (C, Python, JS/TS, JSON, shell, Markdown),
-git status, staging and changed-line marks, `:make` with jump-to-error, and
-embedded terminals that tell you when an agent or a build needs you.
+git status, staging and changed-line marks, `:make` with jump-to-error,
+embedded terminals that tell you when an agent or a build needs you, and a
+streaming chat with a language model (`:ai`).
 
 ## Build
 
@@ -14,7 +15,7 @@ make test       # tests under ASan + UBSan
 make install    # installs to /usr/local/bin (PREFIX=... to change)
 ```
 
-Needs only a C compiler and `make` (Linux, WSL, SSH).
+Needs only a C compiler and `make` (Linux, WSL, SSH). `:ai` also runs `curl`.
 
 ## Use
 
@@ -56,6 +57,7 @@ soap src/main.c # edit a file
 | `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |
+| `:ai`, write, `Esc` `Enter`; `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `:ai inspect` shows what is sent (`:wiki ai`) |
 | `:keys` | Edit keybindings (`~/.config/soap/keys.conf`, applied on `:w`) |
 
 To use `jj` as Escape, run `:keys`, find the `[insert]` section, set

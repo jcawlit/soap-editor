@@ -83,6 +83,8 @@ void act_bottom(SoapEditor *ed)
         motion_vertical(b, (long)(ed->count - 1), 0);
     } else if (b) {
         motion_bottom(b);
+        if (b->kind == BUF_AI_TRANSCRIPT) /* its very end: there it follows the answer */
+            motion_line_end(b, 0);
     }
 }
 

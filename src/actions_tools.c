@@ -1,5 +1,6 @@
 /* actions_tools.c — key actions for C lookups and read-only tool tabs:
- * K (man), gd (definition), Enter (follow a :funcs / *output* line), q. */
+ * K (man), gd (definition), Enter (follow a :funcs / *output* line,
+ * send the AI Prompt), q. */
 #include "actions.h"
 
 #include <stdint.h>
@@ -155,7 +156,8 @@ static int follow_wiki(SoapEditor *ed, const Buffer *b)
     return p && wiki_show(ed, p->name, row, 1) == 0;
 }
 
-/* Enter: jump from a tool tab; in a normal file, go to the next line. */
+/* Enter: jump from a tool tab, send the AI Prompt; in a normal file, go to
+ * the next line. (In INSERT, Enter is act_insert_newline() everywhere.) */
 void act_follow(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);
@@ -170,6 +172,8 @@ void act_follow(SoapEditor *ed)
         follow_funcs(ed, b);
     else if (b->kind == BUF_DIFF)
         follow_diff(ed, b);
+    else if (b->kind == BUF_AI_PROMPT)
+        act_ai_send(ed);
     else if (b->kind == BUF_WIKI && follow_wiki(ed, b))
         return;
     else {

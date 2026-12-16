@@ -18,6 +18,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► editor_refresh.c ─► editor_git.c ─► git.c, runner.c (background job)
    ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
+   ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_json.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -32,7 +33,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_find.c` | The file finder: lists files (`git ls-files`, or a walk), keeps the best matches, opens the chosen one | Drawing (`render_find.c`) |
 | `editor_paths.c` | `path_resolve()`: typed paths relative to the window's folder, then the launch folder | Opening files |
 | `editor_changes.c` | The committed text of each shown file (`git cat-file`, background), the line marks, `]c` / `[c` | Comparing, drawing |
-| `editor_alert.c` | Alerts for terminals in other workspaces (bell, finished, went quiet) | Drawing, the pty |
+| `editor_alert.c` | Alerts for terminals in other workspaces (bell, finished, went quiet) and for AI turns that ended there | Drawing, the pty |
 | `paint.c` | Compares a frame with the last one row by row and returns the bytes to send | What is drawn |
 | `git.c` | Parsing `git status --porcelain=v2 -z`, the mark of a path or folder, and which file and line a diff row shows. Pure | Processes, editor state |
 | `editor_git.c` | Runs git: `git status` as a background job, stage / unstage, diffs, the sidebar's list of changes (`ed->git`) and its keys `c s v` | Parsing, drawing |
@@ -44,7 +45,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
 | `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
 | `commands_files.c` | `:create`, `:rename`, `:delete` and the sidebar keys `a r d R` that pre-fill them in the `:` prompt | Drawing |
-| `commands_text.c` | `:s` (line, selection or whole file) and `:42` | Key handling |
+| `commands_text.c` | `:s` (line, selection or whole file), `:42`, skipping `'<,'>` | Key handling |
 | `commands_grep.c` | `:grep`: a built-in recursive literal search whose `path:line:col:` results go to the `*output*` window | Key handling |
 | `keymap_table.c` | The remappable action table and the lockout `required[]` rules (the keys.conf "schema") | Dispatch |
 | `keymap.c`, `keymap_conf.c` | Dispatch: counts, INSERT/TERM sequences, operator-pending (`ed->op`), keys that wait for a character (`ed->await`), the jump list hook, the fixed prompt keys; `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
@@ -65,6 +66,14 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
 | `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
+| `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): idle → streaming → stopping, what one turn does, and the hooks for `main.c` | Windows, the wire format |
+| `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
+| `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
+| `ai_bars.c` | AI mode's part of the title bars (keys, streaming) and of the status bar. Read-only | Mutating state |
+| `ai_cmd.c`, `ai_files.c` | `:ai` with its subcommands and keys; reading and creating `ai.conf` / `.soap-ai.conf` | The config format |
+| `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
+| `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
+| `ai_chat.c`, `ai_config.c`, `ai_sse.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
 | `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
@@ -208,7 +217,8 @@ alert mark changed.
 `editor_scratch(ed, kind, name, text, len, link)` shows text in a read-only
 buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`, `BUF_WIKI`) in a window of its
 own: the workspace's window of that kind if there is one, else the active window if it is
-empty, else a new split. `link` stores context for `Enter`: the source file for `:funcs`, the
+empty, else a new split. In the AI workspace `ai_ui_tool_window()` chooses instead:
+always the right column, where tools share one window below the file. `link` stores context for `Enter`: the source file for `:funcs`, the
 working directory for `*output*`. Editing actions get their buffer from
 `editor_edit_buf()`, which returns NULL and shows "read-only" for these.
 `:w` refuses any buffer that isn't `BUF_FILE`.

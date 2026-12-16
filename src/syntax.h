@@ -45,11 +45,11 @@ typedef struct SyntaxDef {
     int rules;                    /* SYN_*: whole-line rules instead of the above */
 } SyntaxDef;
 
-enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4 };
+enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4, SYN_MD_CHAT = 5 };
 #define SYNTAX_LANGS_MAX 14
 
 const SyntaxDef *syntax_for_path(const char *path);
-const SyntaxDef *syntax_named(const char *name);   /* "markdown", "wiki-list", ... */
+const SyntaxDef *syntax_named(const char *name);   /* "markdown", "chat", ... */
 const SyntaxDef *syntax_at(size_t i);              /* the i-th language, or NULL */
 long syntax_fence_language(const char *info, size_t len); /* ```js -> its index, or -1 */
 

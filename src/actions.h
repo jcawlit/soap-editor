@@ -149,4 +149,8 @@ void act_git_changes(SoapEditor *ed);       /* git in the sidebar (editor_git.c)
 void act_git_stage(SoapEditor *ed);
 void act_git_diff(SoapEditor *ed);
 
+/* AI mode (ai_cmd.c) */
+void act_ai_send(SoapEditor *ed);           /* gas; Enter in the Prompt */
+void act_ai_stop(SoapEditor *ed);           /* Ctrl+c in INSERT */
+
 #endif

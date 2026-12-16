@@ -46,6 +46,19 @@ int cmd_substitute(SoapEditor *ed, const CmdArgs *a)
     return 0;
 }
 
+int commands_skip_range(SoapEditor *ed, const char **line)
+{
+    static const char range[] = "'<,'>";
+    if (strncmp(*line, range, sizeof range - 1) != 0)
+        return 0;
+    if (!ed->prompt_sel.on) {
+        editor_error(ed, "%s needs a selection: press : in VISUAL mode", range);
+        return -1;
+    }
+    *line += sizeof range - 1;
+    return 0;
+}
+
 /* ":42" goes to line 42, ":$" to the last one. 0 if `line` is neither. */
 int commands_goto_line(SoapEditor *ed, const char *line)
 {

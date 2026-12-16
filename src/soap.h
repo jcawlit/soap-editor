@@ -173,6 +173,7 @@ typedef struct SoapEditor {
     size_t ins_undo_len;               /*   ...and the state to restore if it completes */
     int ins_dirty, ins_snap_pending;
 
+    struct AiSession *ai;              /* AI mode (ai.h); NULL until :ai */
     size_t alert_ws;                   /* the workspace on screen (editor_alert.c) */
     struct {                           /* "." (repeat.c): the keys of a change */
         int *keys;                     /* the last complete one */

@@ -105,6 +105,16 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     editor_changes.c  marks beside changed lines, ]c [c; linediff.c
                       compares two texts (pure)
     editor_alert.c    marks for workspaces whose terminal needs you
+    ai.c              AI mode: the session, one turn, stopping (ai.h)
+    ai_ui.c           its windows and the workspace's mark
+    ai_text.c         Transcript and Prompt text, cursors that follow
+    ai_bars.c         its part of the title bars and the status bar
+    ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf
+    ai_transport.c    one request through curl; AiMiddleware
+    ai_proc.c         a child with three pipes, its own group
+    ai_chat.c ai_config.c ai_sse.c ai_json.c ai_strbuf.c   the
+                      conversation, ai.conf, the stream, JSON, strings
+                      (pure)
     commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
     commands_files.c  :create :rename :delete, sidebar a r d R
@@ -143,13 +153,15 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
                       :grep, :wa, file ops, paste, clipboard
     tests/test_features.c  search, ".", blocks, finder, change marks,
                       paths, wrap, languages, alerts, paint
+    tests/test_ai.c   the pure parts of AI mode
+    tests/test_ai_ui.c  AI mode in the editor, with a fake curl
     tests/test_git.c  git, background jobs, files changing on disk
 
 ## How a key press flows
 
     main.c run():  editor_refresh_tick() if due (:wiki git), then
                    poll(stdin, resize pipe, git status, git
-                   cat-file, every terminal's pty)
+                   cat-file, curl's pipes, every terminal's pty)
       term_read_key()            bytes -> int key (term.h: KEY_*,
                                  CTRL_KEY('x'), KEY_ALT('h'))
         KEY_PASTE                the terminal pasted: term_read_paste()

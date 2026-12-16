@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "actions.h"
+#include "ai.h"
 #include "clipboard.h"
 #include "editor.h"
 #include "editor_alert.h"
@@ -84,7 +85,8 @@ static void handle_key(SoapEditor *ed, int key)
     free(text);
 }
 
-#define FIXED_POLL 4 /* stdin, resizes, git status; then the terminals */
+enum { POLL_AI = 4 };   /* after stdin, resizes, git status, git cat-file: curl's pipes */
+#define FIXED_POLL (POLL_AI + AI_POLL_FDS) /* then the terminals */
 #define MAX_POLL (FIXED_POLL + 64)
 
 /* ---- when to draw ------------------------------------------------------------------
@@ -168,6 +170,15 @@ static void pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const
     }
 }
 
+/* The AI's answer: drawn like a program's output, a few times a second. */
+static void pump_ai(SoapEditor *ed, const struct pollfd *fds, Redraw *d)
+{
+    if (!ai_pump(ed, fds))
+        return;
+    d->last = now_ms();
+    d->since = d->since ? d->since : d->last;
+}
+
 /* A key typed into a terminal changes nothing here until the program answers;
  * anything else is drawn at once. */
 static void take_key(SoapEditor *ed, int key, Redraw *d)
@@ -184,8 +195,18 @@ static void take_key(SoapEditor *ed, int key, Redraw *d)
 /* The soonest of several poll() timeouts, where -1 means never. */
 static int sooner(int a, int b) { return a < 0 ? b : b < 0 || a < b ? a : b; }
 
-/* The event loop: block in poll() on stdin, SIGWINCH, a background git
- * status and every terminal tab's pty, so the editor uses no CPU while idle. */
+/* How long poll() may sleep; -1 = until something happens. */
+static int sleep_ms(const SoapEditor *ed, const Redraw *d)
+{
+    if (term_key_pending())
+        return 0;
+    int ms = sooner(redraw_wait(ed, d, now_ms()), ai_timeout(ed));
+    return sooner(ms, sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
+}
+
+/* The event loop: block in poll() on stdin, SIGWINCH, background git jobs,
+ * the AI's request and every terminal tab's pty, so the editor uses no CPU
+ * while idle. */
 static void run(SoapEditor *ed)
 {
     Redraw d = { .now = 1 };
@@ -197,6 +218,7 @@ static void run(SoapEditor *ed)
         }
         d.now |= editor_refresh_tick(ed);
         d.now |= editor_alert_tick(ed, now_ms());
+        d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */
         if (redraw_wait(ed, &d, now_ms()) == 0) {
             redraw_now(ed);
             d = (Redraw){ .cursor_was_hidden = focused_cursor_hidden(ed) };
@@ -210,14 +232,14 @@ static void run(SoapEditor *ed)
         size_t n = editor_terms(ed, terms, MAX_POLL - FIXED_POLL);
         for (size_t i = 0; i < n; i++)
             fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
-        int wait = sooner(redraw_wait(ed, &d, now_ms()),
-                          sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
-        int ready = poll(fds, FIXED_POLL + n, term_key_pending() ? 0 : wait);
+        ai_poll_fill(ed, fds + POLL_AI);
+        int ready = poll(fds, FIXED_POLL + n, sleep_ms(ed, &d));
         if (ready < 0 && errno != EINTR)
             break;
         if (ready < 0)
             continue; /* EINTR (SIGWINCH): handled at the top */
         pump_terms(ed, fds + FIXED_POLL, terms, n, &d);
+        pump_ai(ed, fds + POLL_AI, &d);
         if (fds[2].revents)
             d.now |= editor_refresh_pump(ed);
         if (fds[3].revents)

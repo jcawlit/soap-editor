@@ -104,6 +104,8 @@ static const SyntaxDef languages[] = {
       .rules = SYN_MD_WIKI },
     { .name = "wiki-list", .match = none, .keywords = none, .types = none,
       .rules = SYN_MD_WIKI_LIST },
+    { .name = "chat", .match = none, .keywords = none, .types = none,
+      .rules = SYN_MD_CHAT },
 };
 #define NLANGS (sizeof languages / sizeof languages[0])
 

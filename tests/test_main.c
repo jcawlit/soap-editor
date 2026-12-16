@@ -1326,7 +1326,7 @@ static void test_man_lookup_live(void)
 
 /* ---- slice B: runner, diagnostics, :make / :run ------------------------------------------ */
 
-static int no_children(void)
+int no_children(void)
 {
     return waitpid(-1, NULL, WNOHANG) < 0 && errno == ECHILD;
 }
@@ -2545,6 +2545,8 @@ int main(void)
     run_editing_tests();
     run_git_tests();
     run_feature_tests();
+    run_ai_tests();
+    run_ai_ui_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

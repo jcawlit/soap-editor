@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "ai.h"
 #include "complete.h"
 #include "history.h"
 #include "jumps.h"
@@ -67,6 +68,7 @@ void editor_free(SoapEditor *ed)
 {
     if (!ed)
         return;
+    ai_free(ed); /* first: it stops curl */
     layout_free(&ed->layout);
     tree_free(&ed->tree);
     git_panel_free(ed);
@@ -228,6 +230,8 @@ void editor_geometry(const SoapEditor *ed, Geometry *g)
 
 int editor_gutter_width(const Buffer *b)
 {
+    if (b->kind == BUF_AI_TRANSCRIPT || b->kind == BUF_AI_PROMPT)
+        return 1; /* a conversation: only a little air, no line numbers */
     int digits = 1;
     for (size_t n = b->nlines; n >= 10; n /= 10)
         digits++;

@@ -33,10 +33,11 @@ typedef struct {
     size_t len, cap;
 } SnapStack;
 
-/* What a buffer holds. Everything but BUF_FILE is a read-only scratch view
- * whose `path` is a display name like "*man:printf*". */
+/* What a buffer holds. Only a BUF_FILE is ever written to disk; the `path` of
+ * the others is a display name like "*man:printf*". All of those are
+ * read-only but BUF_AI_PROMPT (ai_ui.c). */
 typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF,
-               BUF_TERM } BufKind;
+               BUF_TERM, BUF_AI_TRANSCRIPT, BUF_AI_PROMPT, BUF_AI_LOG } BufKind;
 
 /* What the file looked like when we last read or wrote it, to notice other
  * programs (git checkout, a formatter) changing it. */
@@ -79,7 +80,19 @@ typedef struct Buffer {
     unsigned long marks_edits;
 } Buffer;
 
+/* Does closing it lose edits? What the AI Prompt holds is kept elsewhere. */
+static inline int buffer_unsaved(const Buffer *b) { return b->dirty && b->kind == BUF_FILE; }
+
 static inline int utf8_cont(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
+
+/* Characters in s, which is also its width: each takes one column here. */
+static inline int utf8_columns(const char *s)
+{
+    int n = 0;
+    for (; *s; s++)
+        n += !utf8_cont(*s);
+    return n;
+}
 
 static inline int pos_before(Pos a, Pos b)
 {

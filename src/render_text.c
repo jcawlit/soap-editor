@@ -116,11 +116,11 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
     if (gw > w)
         gw = w;
     if (row >= b->nlines) {
-        ab_put_field(ab, th->eof_tilde, " ~", w);
+        ab_put_field(ab, th->eof_tilde, gw > 1 ? " ~" : "", w);
         return;
     }
     char num[32];
-    if (at->start) /* the line goes on: no number again */
+    if (at->start || gw < 3) /* the line goes on, or this window has no numbers */
         snprintf(num, sizeof num, "%*s", gw, "");
     else
         snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);

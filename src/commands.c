@@ -281,6 +281,7 @@ static const Command commands[] = {
     { "run",    cmd_run,        "Run a program, output in a window",          0 },
     { "term",   cmd_term,       "Open a terminal ($SHELL) in a new window",   0 },
     { "tabterm", cmd_tabterm,   "Open a terminal in a new workspace",         0 },
+    { "ai",     cmd_ai,         "AI mode: :ai, or :ai send, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };
@@ -312,7 +313,7 @@ const Command *commands_find(const char *name)
     return NULL;
 }
 
-/* Parse "[%]name[!] [args]" and dispatch through the table. */
+/* Parse "['<,'>][%]name[!] [args]" and dispatch through the table. */
 int commands_execute(SoapEditor *ed, const char *line)
 {
     CmdArgs a = { 0 };
@@ -320,6 +321,8 @@ int commands_execute(SoapEditor *ed, const char *line)
     size_t n = 0;
     while (*line == ' ' || *line == ':')
         line++;
+    if (commands_skip_range(ed, &line) < 0)
+        return -1;
     if (commands_goto_line(ed, line))
         return 0;
     if (*line == '%') {

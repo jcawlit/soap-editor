@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ai_ui.h"
 #include "complete.h"
 #include "editor.h"
 #include "keymap.h"
@@ -125,7 +126,7 @@ void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
     const char *label = mode_label(ed, &color);
     char left[512], right[64] = "";
     snprintf(left, sizeof left, " %s%s", b ? editor_display_path(ed, b->path) : "[no file]",
-             b && b->dirty ? " [+]" : "");
+             b && buffer_unsaved(b) ? " [+]" : "");
     const View *t = layout_view(&ed->layout);
     if (t && t->term)
         term_status(ed, t->term, left, sizeof left, right, sizeof right);
@@ -138,10 +139,19 @@ void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
     ab_move(ab, screen_row, 1);
     ab_puts(ab, color);
     int used = ab_put_clipped(ab, label, cols);
-    int rw = (int)strlen(right);
+    int rw = (int)strlen(right), aw;
+    char ai[200]; /* AI mode's part goes first when there is no room for all */
+    ai_ui_status(ed, ai, sizeof ai);
+    aw = utf8_columns(ai);
+    if (used + utf8_columns(left) + 1 + aw + rw > cols)
+        aw = 0;
     ab_puts(ab, th->status);
-    used += ab_put_clipped(ab, left, cols - used - rw);
-    ab_pad(ab, cols - used - rw);
+    used += ab_put_clipped(ab, left, cols - used - rw - aw);
+    ab_pad(ab, cols - used - rw - aw);
+    if (aw) {
+        ab_put_clipped(ab, ai, aw);
+        used = cols - rw;
+    }
     if (cols - used >= rw)
         ab_puts(ab, right);
 }

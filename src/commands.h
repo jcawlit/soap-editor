@@ -38,6 +38,11 @@ int cmd_find(SoapEditor *ed, const CmdArgs *a);
 int cmd_grep(SoapEditor *ed, const CmdArgs *a);
 int cmd_substitute(SoapEditor *ed, const CmdArgs *a);   /* commands_text.c */
 int commands_goto_line(SoapEditor *ed, const char *line); /* ":42", ":$"; 0 = neither */
+/* If *line starts with '<,'> (the selection), skip it. -1 + message if
+ * nothing is selected. Commands use the selection with or without it. */
+int commands_skip_range(SoapEditor *ed, const char **line);   /* commands_text.c */
+int cmd_ai(SoapEditor *ed, const CmdArgs *a);           /* ai_cmd.c */
+const char *cmd_ai_name(size_t i);                      /* the i-th :ai subcommand, or NULL */
 /* commands_ws.c */
 int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
 int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */

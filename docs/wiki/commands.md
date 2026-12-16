@@ -40,6 +40,12 @@ Up brings back the previous command (Down the next one); what you typed
 first filters them, so ":e" then Up only shows earlier :e commands.
 The / prompt has its own history.
 
+## '<,'> — the selection
+
+: in VISUAL keeps the selection: :s works on it, :ai sends it along. You
+may type '<,'> before the command as in Vim (`:'<,'>s/a/b/`); it means
+the same, and is an error when nothing is selected.
+
 ## :grep — search the whole project
 
     :grep needle

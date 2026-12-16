@@ -1,0 +1,67 @@
+/* ai_bars.c — what AI mode writes into the title bars and the status bar:
+ * the Prompt's keys, whether an answer is coming, the model. Only reads the
+ * state. See ai_ui.h. */
+#include <stdio.h>
+
+#include "ai.h"
+#include "ai_ui.h"
+#include "keymap.h"
+
+/* Moves with every piece received, so that a stalled answer shows. */
+static const char *spinner(const AiSession *ai)
+{
+    static const char *const frames[] = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧" };
+    return frames[ai->spin % 8];
+}
+
+/* "Enter:send", with the key that is bound now; "" if there is none. */
+static void key_hint(const SoapEditor *ed, const char *action, const char *does, char *out,
+                     size_t cap)
+{
+    char key[32];
+    out[0] = '\0';
+    if (keymap_key_for(ed, KM_NORMAL, action, key, sizeof key) == 0)
+        snprintf(out, cap, "%s:%s", key, does);
+}
+
+void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, size_t cap)
+{
+    const AiSession *ai = ed->ai;
+    char first[64] = "", more[64] = "";
+    out[0] = '\0';
+    if (ai && b && b == ai->transcript && ai->state == AI_STREAMING) {
+        snprintf(first, sizeof first, "%s streaming", spinner(ai));
+    } else if (ai && b && b == ai->transcript && ai->state == AI_STOPPING) {
+        snprintf(first, sizeof first, "stopping");
+    } else if (ai && b && b == ai->prompt) {
+        key_hint(ed, "follow", "send", first, sizeof first);
+        if (!first[0])
+            key_hint(ed, "ai_send", "send", first, sizeof first);
+        key_hint(ed, "quit_hint", "stop", more, sizeof more);
+    }
+    int need = 1 + utf8_columns(first); /* whole parts only: no "Enter:se" */
+    if (!first[0] || need > room)
+        return;
+    int both = more[0] && need + 3 + utf8_columns(more) <= room;
+    snprintf(out, cap, " %s%s%s", first, both ? " · " : "", both ? more : "");
+}
+
+void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
+{
+    const AiSession *ai = ed->ai;
+    out[0] = '\0';
+    if (!ai || (ai->state == AI_IDLE && !ai_ui_on_screen(ed)))
+        return;
+    const char *doing = ai->state == AI_STREAMING  ? spinner(ai)
+                        : ai->state == AI_STOPPING ? "stopping" : "";
+    long tok = ai_tokens(ai);
+    char count[32];
+    if (tok < 1000)
+        snprintf(count, sizeof count, "%ld", tok);
+    else if (tok < 10000)
+        snprintf(count, sizeof count, "%ld.%ldk", tok / 1000, tok % 1000 / 100);
+    else
+        snprintf(count, sizeof count, "%ldk", tok / 1000);
+    snprintf(out, cap, "[AI %s%s%s · ~%s tok] ", doing, doing[0] ? " " : "",
+             ai_config_model_name(&ai->conf), count);
+}

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ai_ui.h"
 #include "editor.h"
 #include "editor_alert.h"
 #include "editor_find.h"
@@ -143,11 +144,13 @@ static void draw_titlebar(const SoapEditor *ed, ABuf *ab, const Pane *p, int foc
         return;
     }
     const Buffer *b = p->view.buf;
-    char tbuf[64], label[96];
+    char tbuf[64], label[96], hint[160];
     snprintf(label, sizeof label, " %s%s ", tab_name(&p->view, tbuf, sizeof tbuf),
-             b && b->dirty ? " [+]" : "");
+             b && buffer_unsaved(b) ? " [+]" : "");
     ab_puts(ab, focused ? th->tab_active : th->tab_idle);
     int used = ab_put_clipped(ab, label, w);
+    ai_ui_title(ed, b, w - used, hint, sizeof hint);
+    used += ab_put_clipped(ab, hint, w - used);
     if (!focused)
         ab_puts(ab, th->tab);
     ab_pad(ab, w - used); /* the focused bar is lit across its whole width */

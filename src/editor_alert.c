@@ -12,7 +12,7 @@
 
 int editor_alert_of(const Workspace *w)
 {
-    int best = ALERT_NONE;
+    int best = w->alert;
     for (size_t p = 0; p < w->npanes; p++) {
         const TermPane *tp = w->panes[p].view.term;
         if (tp && tp->alert > best)
@@ -58,6 +58,7 @@ static long long verdict_at(const TermPane *tp)
 /* Workspace i just left or came on screen. */
 static void seen(Workspace *w)
 {
+    w->alert = ALERT_NONE;
     for (size_t p = 0; p < w->npanes; p++) {
         TermPane *tp = w->panes[p].view.term;
         if (!tp)
