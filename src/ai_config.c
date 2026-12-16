@@ -18,6 +18,7 @@ static const char template_text[] =
     "model       =                                # required: e.g. the name openrouter.ai shows\n"
     "api_key_env = OPENROUTER_API_KEY             # the variable holding the key; empty: no key\n"
     "max_tokens  = 8192                           # the longest answer\n"
+    "tools       = true                           # false: for models that cannot use tools\n"
     "\n"
     "[exec]\n"
     "# Commands the agent may run. Not used yet: today it cannot run anything.\n"
@@ -38,6 +39,7 @@ void ai_config_defaults(AiConfig *c)
     snprintf(c->base_url, sizeof c->base_url, "https://openrouter.ai/api/v1");
     snprintf(c->api_key_env, sizeof c->api_key_env, "OPENROUTER_API_KEY");
     c->max_tokens = 8192;
+    c->tools = 1;
 }
 
 /* ---- one setting -------------------------------------------------------------------- */
@@ -106,6 +108,12 @@ static int set_max_tokens(const Ctx *x, const char *v)
     return 0;
 }
 
+static int set_tools(const Ctx *x, const char *v)
+{
+    x->c->tools = strcmp(v, "true") == 0;
+    return x->c->tools || strcmp(v, "false") == 0 ? 0 : fail(x, "tools must be true or false");
+}
+
 static int set_proxy(const Ctx *x, const char *v)
 {
     if (*v && !starts(v, "http://") && !starts(v, "https://") && !starts(v, "socks5h://"))
@@ -162,6 +170,7 @@ static const struct {
     { "provider", "model",         set_model,      0 },
     { "provider", "api_key_env",   set_key_env,    0 },
     { "provider", "max_tokens",    set_max_tokens, 0 },
+    { "provider", "tools",         set_tools,      0 },
     { "exec",     "allow",         set_allow,      0 },
     { "exec",     "ask",           set_ask,        1 },
     { "exec",     "deny",          set_deny,       1 },

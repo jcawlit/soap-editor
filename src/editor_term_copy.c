@@ -75,6 +75,8 @@ oom:
     return NULL;
 }
 
+char *editor_term_text(const TermPane *tp, size_t *len) { return history_text(&tp->vt, 0, len); }
+
 void editor_term_copy_sync(SoapEditor *ed)
 {
     TermPane *tp = editor_term(ed);

@@ -29,6 +29,7 @@ typedef struct {
     char model[128];    /* "" until the user chooses one */
     char api_key_env[64]; /* the variable that holds the key; "" = no key */
     long max_tokens;
+    int tools;          /* may the model read the project? */
     char proxy_url[256];
     AiRule rules[AI_RULES_MAX];
     size_t nrules;

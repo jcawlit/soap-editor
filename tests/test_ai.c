@@ -152,7 +152,7 @@ static void test_ai_json_read(void)
 /* Events as text: "T(Hel)T(lo)F(stop)U(3,2)". */
 static void log_event(void *ctx, const AiEvent *ev)
 {
-    static const char letter[] = { 'T', 'F', 'U', 'E' };
+    static const char letter[] = { 'T', 'F', 'U', 'E', 'C' };
     AiStrBuf *out = ctx;
     if (ev->type == AI_EV_USAGE)
         ai_strbuf_printf(out, "U(%ld,%ld)", ev->tokens_in, ev->tokens_out);
@@ -412,7 +412,7 @@ static const char *messages(const AiChat *c)
     AiJson j;
     ai_config_defaults(&conf);
     snprintf(conf.model, sizeof conf.model, "m\"x");
-    ai_chat_request(c, &conf, &json);
+    ai_chat_request(c, &conf, NULL, &json);
     CHECK(ai_json_parse(&j, json.s, json.len) == 0);
     long list = ai_json_get(&j, 0, "messages"), m;
     for (size_t i = 1; (m = ai_json_at(&j, list, i)) >= 0; i++) {
@@ -540,24 +540,24 @@ static void test_ai_middleware(void)
     int calls = 0;
     ai_config_defaults(&conf);
     add(&chat, AI_USER, "hi");
-    ai_chat_request(&chat, &conf, &plain);
+    ai_chat_request(&chat, &conf, NULL, &plain);
 
     AiMiddleware none = { 0 };                          /* the default changes nothing */
-    CHECK(ai_request_build(&none, &conf, &chat, &out, err, sizeof err) == 0);
+    CHECK(ai_request_build(&none, &conf, &chat, NULL, &out, err, sizeof err) == 0);
     CHECK_STR(out.s, plain.s);
     ai_strbuf_clear(&out);
     CHECK(ai_request_delta(&none, "a\0b", 3, &out) == 0 && out.len == 3);
     ai_strbuf_clear(&out);
 
     AiMiddleware mw = { .ctx = &calls, .before_send = mark, .after_delta = shout };
-    CHECK(ai_request_build(&mw, &conf, &chat, &out, err, sizeof err) == 0);
+    CHECK(ai_request_build(&mw, &conf, &chat, NULL, &out, err, sizeof err) == 0);
     CHECK(calls == 1 && out.len == plain.len + 1);
     ai_strbuf_clear(&out);
     CHECK(ai_request_delta(&mw, "abc", 3, &out) == 0 && calls == 2);
     CHECK_STR(out.s, "ABC");
     ai_strbuf_clear(&out);
     mw.before_send = refuse;
-    CHECK(ai_request_build(&mw, &conf, &chat, &out, err, sizeof err) < 0 && calls == 3);
+    CHECK(ai_request_build(&mw, &conf, &chat, NULL, &out, err, sizeof err) < 0 && calls == 3);
     CHECK_STR(err, "not today");
     ai_chat_free(&chat);
     ai_strbuf_free(&plain);

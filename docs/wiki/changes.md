@@ -10,7 +10,15 @@ you change something you can see or use (:wiki wiki shows how).
   you edit; Enter in NORMAL sends, Ctrl+c stops it. See :wiki ai
 - The AI workspace shows the file you came from on the right; :wiki,
   :make and other tools open there too. See :wiki ai
-- :ai from VISUAL adds the selected code to the Prompt; :ai inspect
+- The model can read and search your project (PLAN mode), never change
+  it. za opens a tool call in the Transcript, :ai log has the full
+  output. See :wiki ai
+- The last answer goes into a Plan you can edit: gam. See :wiki ai
+- @file, @output, @term in the Prompt, or :ai on a selection, pin things
+  to every message; gac lists them, dd drops one. See :wiki ai
+- Files ignored by .gitignore or .aiignore, and ones like .env, stay
+  hidden from the model. See :wiki ai
+- :ai from VISUAL pins the selected code as #selection; :ai inspect
   shows exactly what would be sent; :ai clear starts over. See :wiki ai
 - Settings are in ~/.config/soap/ai.conf; the key stays in an
   environment variable. See :wiki ai

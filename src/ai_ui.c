@@ -26,7 +26,7 @@ static Buffer *new_buffer(BufKind kind, const char *name)
         return NULL;
     }
     b->kind = kind;
-    b->readonly = kind != BUF_AI_PROMPT;
+    b->readonly = kind != BUF_AI_PROMPT && kind != BUF_AI_PLAN;
     b->syntax = syntax_named(kind == BUF_AI_TRANSCRIPT ? "chat" : "markdown");
     b->refs = 1; /* the session's */
     return b;
@@ -36,17 +36,25 @@ int ai_ui_make_buffers(AiSession *ai)
 {
     ai->transcript = new_buffer(BUF_AI_TRANSCRIPT, "*ai*");
     ai->prompt = new_buffer(BUF_AI_PROMPT, "*ai:prompt*");
-    ai->log = new_buffer(BUF_AI_LOG, "*ai:payload*");
-    return ai->transcript && ai->prompt && ai->log ? 0 : -1;
+    ai->payload = new_buffer(BUF_AI_LOG, "*ai:payload*");
+    ai->log = new_buffer(BUF_AI_LOG, "*ai:log*");
+    ai->plan = new_buffer(BUF_AI_PLAN, "*ai:plan*");
+    ai->drawer = new_buffer(BUF_AI_CONTEXT, "*ai:context*");
+    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->plan || !ai->drawer)
+        return -1;
+    ai->log->syntax = ai->drawer->syntax = NULL; /* any text: no Markdown */
+    return 0;
 }
 
 void ai_ui_drop_buffers(AiSession *ai)
 {
-    Buffer *all[] = { ai->transcript, ai->prompt, ai->log };
-    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
-        if (all[i] && --all[i]->refs <= 0)
-            buffer_free(all[i]);
-    ai->transcript = ai->prompt = ai->log = NULL;
+    Buffer **all[] = { &ai->transcript, &ai->prompt, &ai->payload, &ai->log,
+                       &ai->plan, &ai->drawer, &ai->under };
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
+        if (*all[i] && --(*all[i])->refs <= 0)
+            buffer_free(*all[i]);
+        *all[i] = NULL;
+    }
 }
 
 /* ---- where things are ------------------------------------------------------------------- */
@@ -232,21 +240,14 @@ int ai_ui_tool_window(SoapEditor *ed)
     return open_right(ed) < 0 ? -1 : 1;
 }
 
-int ai_ui_show_log(SoapEditor *ed, const char *text, size_t len)
+int ai_ui_show(SoapEditor *ed, Buffer *b)
 {
     Layout *L = &ed->layout;
-    Buffer *b = ed->ai->log;
-    if (buffer_set_text(b, text, len) < 0) {
-        editor_error(ed, "Out of memory");
-        return -1;
-    }
     if (ai_ui_open(ed) < 0)
         return -1;
     size_t at = pane_of(layout_ws(L), b);
-    if (at != SIZE_MAX) {
-        layout_ws(L)->panes[at].view.cur = b->cur;
+    if (at != SIZE_MAX)
         return layout_focus_pane(L, at);
-    }
     if (ai_ui_tool_window(ed) < 0)
         return -1;
     return layout_show_buffer(L, b);

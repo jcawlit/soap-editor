@@ -58,6 +58,7 @@ soap src/main.c # edit a file
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |
 | `:ai`, write, `Esc` `Enter`; `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `:ai inspect` shows what is sent (`:wiki ai`) |
+| `@file` in the Prompt, `gac`, `gam`, `za` | Pin files, list the pins, the editable Plan, open a tool call. The model reads your project, never changes it |
 | `:keys` | Edit keybindings (`~/.config/soap/keys.conf`, applied on `:w`) |
 
 To use `jj` as Escape, run `:keys`, find the `[insert]` section, set

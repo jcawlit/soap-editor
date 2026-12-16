@@ -5,7 +5,11 @@
  * session and its states; ai_ui.c has the windows, ai_cmd.c the commands.
  *
  *   IDLE -- send --> STREAMING -- curl is done --> IDLE
- *                        `-- Ctrl+c --> STOPPING -- curl is gone --> IDLE
+ *                     |  ^  `-- it asked for tools --> TOOLS
+ *                     |  `---- all have run ------------'|
+ *                     `- Ctrl+c --> STOPPING --> IDLE <--' Ctrl+c
+ *
+ * The AI can only read so far (PLAN mode): no tool changes a file.
  */
 #ifndef SOAP_AI_H
 #define SOAP_AI_H
@@ -13,12 +17,15 @@
 #include <poll.h>
 
 #include "ai_chat.h"
+#include "ai_context.h"
+#include "ai_tools.h"
 #include "ai_transport.h"
 #include "soap.h"
 
-#define AI_POLL_FDS 3 /* curl's stdin, stdout, stderr */
+#define AI_POLL_FDS 3   /* curl's stdin, stdout, stderr */
+#define AI_STEPS_MAX 50 /* requests in one turn, then it asks the user */
 
-typedef enum { AI_IDLE, AI_STREAMING, AI_STOPPING } AiState;
+typedef enum { AI_IDLE, AI_STREAMING, AI_TOOLS, AI_STOPPING } AiState;
 
 typedef struct AiSession {
     AiState state;
@@ -27,7 +34,19 @@ typedef struct AiSession {
     AiChat chat;         /* the truth; the Transcript shows it */
     AiTransport net;
     AiMiddleware mw;     /* zeroed: text passes unchanged */
-    Buffer *transcript, *prompt, *log; /* one ref each: they outlive their windows */
+    AiContext pins;      /* sent with every request; the drawer lists them */
+    Buffer *transcript, *prompt; /* one ref each: they outlive their windows */
+    Buffer *payload;     /* :ai inspect */
+    Buffer *log;         /* every tool call with all of its output */
+    Buffer *plan;        /* the last answer; the user may edit it */
+    Buffer *drawer;      /* the pins */
+    Buffer *under;       /* what the drawer's window showed before, or NULL */
+    unsigned long plan_edits; /* plan->edits when the model's text went in */
+    AiStrBuf plan_due;   /* a plan that waits until the user stops typing in it */
+    AiStrBuf allowed;    /* files that hold secrets but .aiignore allows: told */
+    AiStrBuf allowed_due; /* ...and still to be told; a line each */
+    size_t log_bytes;
+    int steps;           /* requests in this turn */
     AiStrBuf error;      /* what went wrong in this turn; "" = nothing */
     int cut;             /* the answer reached max_tokens */
     int failed;          /* the last turn did: sending an empty Prompt retries */
@@ -37,15 +56,39 @@ typedef struct AiSession {
     const char *curl;    /* the program; tests use their own */
 } AiSession;
 
-/* ---- ai.c ---- */
+/* ---- ai.c: the session, sending, stopping ---- */
 int ai_session_start(SoapEditor *ed);  /* make ed->ai if needed; 0, or -1 + message */
 void ai_free(SoapEditor *ed);          /* stops a request; before layout_free() */
 int ai_send(SoapEditor *ed);           /* the Prompt; 0, or -1 + message */
 int ai_interrupt(SoapEditor *ed);      /* Ctrl+c: 1 if there was something to stop */
 int ai_clear(SoapEditor *ed);          /* forget the conversation */
+int ai_agent_step(SoapEditor *ed);     /* send the conversation as it is; 0, or -1 + message */
 /* The request that ai_send() would send now. 0, or -1 + message. */
 int ai_next_request(SoapEditor *ed, AiStrBuf *out);
-long ai_tokens(const AiSession *ai);   /* about how long the conversation is */
+size_t ai_sent_bytes(const AiSession *ai); /* all that goes with a request */
+long ai_tokens(const AiSession *ai);   /* the same, in tokens, about */
+
+/* ---- ai_agent.c: what comes back, and the loop of steps ---- */
+void ai_agent_event(void *ctx, const AiEvent *ev); /* a piece of the answer; ctx: ed */
+void ai_agent_step_done(SoapEditor *ed); /* curl is gone */
+void ai_agent_tool(SoapEditor *ed);    /* run the next call, or send the results */
+void ai_add_note(SoapEditor *ed, AiBlockKind kind, const char *text);
+/* Files that usually hold secrets were read because .aiignore allows it, a
+ * line each: the user is told once about each, when there is a place. */
+void ai_allowed_secrets(SoapEditor *ed, const AiStrBuf *paths);
+void ai_tell_secrets(SoapEditor *ed);
+
+/* ---- ai_mention.c: pins ---- */
+AiToolEnv ai_tool_env(SoapEditor *ed);
+/* Pin every @mention in a message. *before gets the pins as they were: give
+ * it to ai_unpin(), or free it. -1 + message = one failed, nothing pinned. */
+int ai_pin_mentions(SoapEditor *ed, const char *text, size_t len, AiContext *before);
+void ai_unpin(SoapEditor *ed, AiContext *before);
+/* The selected text (malloc'd) and its place, or NULL if there is none. */
+char *ai_selection(SoapEditor *ed, size_t *len, char *where, size_t cap);
+int ai_pin_selection(SoapEditor *ed, const char *text, size_t len, const char *where);
+/* All pins as text for a request; files are read now. 0, or -1 + message. */
+int ai_context_text(SoapEditor *ed, AiStrBuf *out);
 
 /* The event loop's side (main.c). */
 void ai_poll_fill(const SoapEditor *ed, struct pollfd fds[AI_POLL_FDS]);

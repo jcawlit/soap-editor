@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "actions.h"
+#include "ai_ui.h"
 #include "editor.h"
 #include "editor_changes.h"
 #include "editor_find.h"
@@ -271,7 +272,7 @@ static void dispatch(SoapEditor *ed, int key)
         ed->npending = 0;
         if (ed->op)
             operator_motion(ed, fn);
-        else
+        else if (!ai_view_action(ed, fn))
             keymap_run(ed, fn);
         return;
     }

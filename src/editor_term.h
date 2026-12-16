@@ -34,4 +34,7 @@ int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t
 const Line *editor_term_line(const SoapEditor *ed, const TermPane *tp, int r);
 int editor_term_paste(SoapEditor *ed);        /* p: type the register into it; 1 if handled */
 
+/* All its text, scrollback first: malloc'd, or NULL (out of memory). */
+char *editor_term_text(const TermPane *tp, size_t *len);
+
 #endif

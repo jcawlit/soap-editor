@@ -31,7 +31,7 @@ typedef struct {
 
 /* The request for this conversation, as it will be sent. 0, or -1 with err. */
 int ai_request_build(const AiMiddleware *mw, const AiConfig *conf, const AiChat *chat,
-                     AiStrBuf *out, char *err, size_t err_sz);
+                     const AiExtras *x, AiStrBuf *out, char *err, size_t err_sz);
 /* Pass a delta on to `out`, through after_delta if there is one. 0 or -1. */
 int ai_request_delta(const AiMiddleware *mw, const char *in, size_t len, AiStrBuf *out);
 

@@ -53,5 +53,7 @@ void run_git_tests(void);                        /* test_git.c */
 void run_feature_tests(void);                    /* test_features.c */
 void run_ai_tests(void);                         /* test_ai.c */
 void run_ai_ui_tests(void);                      /* test_ai_ui.c */
+void run_ai_agent_tests(void);                   /* test_ai_agent.c */
+void run_ai_tools_tests(void);                   /* test_ai_tools.c */
 
 #endif

@@ -149,8 +149,11 @@ void act_git_changes(SoapEditor *ed);       /* git in the sidebar (editor_git.c)
 void act_git_stage(SoapEditor *ed);
 void act_git_diff(SoapEditor *ed);
 
-/* AI mode (ai_cmd.c) */
+/* AI mode (ai_cmd.c, ai_views.c) */
 void act_ai_send(SoapEditor *ed);           /* gas; Enter in the Prompt */
 void act_ai_stop(SoapEditor *ed);           /* Ctrl+c in INSERT */
+void act_ai_mode(SoapEditor *ed);           /* gam: PLAN mode and its window */
+void act_ai_context(SoapEditor *ed);        /* gac: the context drawer */
+void act_ai_fold(SoapEditor *ed);           /* za on a tool call */
 
 #endif

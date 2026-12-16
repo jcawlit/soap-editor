@@ -19,6 +19,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
    ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_json.c
+   │     └─► ai_agent.c ─► ai_tools.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -66,14 +67,20 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
 | `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
-| `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): idle → streaming → stopping, what one turn does, and the hooks for `main.c` | Windows, the wire format |
+| `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): its states, sending, stopping, and the hooks for `main.c` | Windows, the wire format |
+| `ai_agent.c` | What comes back: text and tool calls; runs one call per loop of `main.c`, sends the results, until an answer has none | Files, windows |
+| `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each request | Policy |
+| `ai_views.c` | The Plan, the context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
+| `ai_tools.c` | The model's tools, a table. An error is a result too | Opening files itself |
+| `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
 | `ai_bars.c` | AI mode's part of the title bars (keys, streaming) and of the status bar. Read-only | Mutating state |
 | `ai_cmd.c`, `ai_files.c` | `:ai` with its subcommands and keys; reading and creating `ai.conf` / `.soap-ai.conf` | The config format |
 | `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
 | `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
-| `ai_chat.c`, `ai_config.c`, `ai_sse.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
+| `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. Pure | Files |
+| `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_context.c`, `ai_config.c`, `ai_sse.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
 | `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |

@@ -21,126 +21,7 @@
 #include "syntax.h"
 #include "term.h"
 #include "test.h"
-
-#define KEY_VAR "SOAP_TEST_KEY"
-#define SECRET "sk-very-secret"
-#define YOU "── you ───────────────────────\n\n"
-#define AI "── ai · tiny ─────────────────\n\n" /* maker/tiny */
-#define DELTA(t) "data: {\"choices\":[{\"delta\":{\"content\":\"" t "\"}}]}\n\n"
-
-/* ---- helpers ----------------------------------------------------------------------------- */
-
-static void conf(const char *extra)
-{
-    char path[1024], text[600];
-    CHECK(ai_config_path(path, sizeof path) == 0 && conf_make_parent_dirs(path) == 0);
-    snprintf(text, sizeof text, "[provider]\nmodel = maker/tiny\napi_key_env = " KEY_VAR "\n%s",
-             extra);
-    write_file(path, text);
-    setenv(KEY_VAR, SECRET, 1);
-}
-
-/* A stand-in for curl: it keeps what it was given, then runs `then`. */
-static const char *fake_curl(const char *then)
-{
-    static char path[1024];
-    char text[4096];
-    snprintf(path, sizeof path, "%s", tmp_path("fakecurl"));
-    snprintf(text, sizeof text,
-             "#!/bin/sh\nd='%s'\nprintf '%%s\\n' \"$@\" > \"$d/args\"\n"
-             "cat /dev/fd/3 > \"$d/conf\"\nenv > \"$d/env\"\n%s\n", tmp_path("ai"), then);
-    mkdir(tmp_path("ai"), 0700);
-    write_file(path, text);
-    chmod(path, 0700);
-    return path;
-}
-
-#define TAKE_BODY "cat > \"$d/body\"\n"
-#define OK_STATUS "\necho 'http 200' >&2\n"
-
-static void canned(const char *sse) { write_file(tmp_path("ai/sse"), sse); }
-
-/* An editor on a file, in AI mode, with that curl. */
-static SoapEditor *ai_editor(const char *script)
-{
-    conf("");
-    write_file(tmp_path("code.c"), "int a;\nint b;\nint c;\n");
-    SoapEditor *ed = editor_in(tmp_path("code.c"));
-    ed->screen_cols = 140;
-    command(ed, "ai");
-    CHECK(ed->ai != NULL && !ed->msg_error);
-    if (ed->ai)
-        ed->ai->curl = fake_curl(script);
-    return ed;
-}
-
-/* One turn of main.c's loop, as far as AI mode is concerned. */
-static void spin_once(SoapEditor *ed)
-{
-    struct pollfd fds[AI_POLL_FDS];
-    ai_poll_fill(ed, fds);
-    if (poll(fds, AI_POLL_FDS, ai_timeout(ed) < 0 ? 100 : ai_timeout(ed)) > 0)
-        ai_pump(ed, fds);
-    editor_alert_tick(ed, now_ms());
-    ai_tick(ed, now_ms());
-}
-
-/* Until the turn is over; 0 if it takes over 10 s. */
-static int spin(SoapEditor *ed)
-{
-    for (long long end = now_ms() + 10000; ed->ai->state != AI_IDLE;) {
-        if (now_ms() > end)
-            return 0;
-        spin_once(ed);
-    }
-    return 1;
-}
-
-/* Send what is in the Prompt: Enter, after leaving INSERT if need be. */
-static void send(SoapEditor *ed)
-{
-    if (ed->mode == MODE_INSERT)
-        keymap_handle(ed, KEY_ESC);
-    keymap_handle(ed, KEY_ENTER);
-}
-
-static const char *transcript(const SoapEditor *ed) { return text_of(ed->ai->transcript); }
-
-static int spin_until(SoapEditor *ed, const char *shown)
-{
-    for (long long end = now_ms() + 10000; !strstr(transcript(ed), shown);) {
-        if (now_ms() > end)
-            return 0;
-        spin_once(ed);
-    }
-    return 1;
-}
-
-static void finish(SoapEditor *ed)
-{
-    editor_free(ed);
-    CHECK(no_children());
-}
-
-static int drawn(SoapEditor *ed, const char *s)
-{
-    ABuf ab = { 0 };
-    editor_scroll(ed);
-    render_frame(ed, &ab);
-    ab_append(&ab, "", 1);
-    int found = strstr(ab.data, s) != NULL;
-    ab_free(&ab);
-    return found;
-}
-
-/* The Transcript is always what the conversation says. */
-static void check_in_step(const SoapEditor *ed)
-{
-    AiStrBuf want = { 0 };
-    ai_chat_text(&ed->ai->chat, &want);
-    CHECK_STR(transcript(ed), ai_strbuf_str(&want));
-    ai_strbuf_free(&want);
-}
+#include "test_ai_help.h"
 
 /* ---- a turn ----------------------------------------------------------------------------------- */
 
@@ -162,7 +43,7 @@ static void test_ai_turn(void)
     CHECK(spin(ed));
     CHECK_STR(transcript(ed), YOU "say \"hi\"\n\n" AI "Hello\n" AI_UTF8_BAD "[31m");
     check_in_step(ed);
-    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI tiny · ~5.0k tok]"));
+    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI:PLAN tiny · ~5.0k tok]"));
     CHECK(!ed->ai->failed && ed->ai->transcript->cur.row == ed->ai->transcript->nlines - 1);
 
     const char *body = read_file(tmp_path("ai/body"));
@@ -174,7 +55,7 @@ static void test_ai_turn(void)
     CHECK(strstr(read_file(tmp_path("ai/env")), KEY_VAR) == NULL);
 
     type(ed, "iand now?");                              /* the second turn has the first */
-    send(ed);
+    send_prompt(ed);
     CHECK(ed->mode == MODE_NORMAL && ed->ai->state == AI_STREAMING);
     type(ed, "inext");                                  /* keep writing meanwhile */
     CHECK(spin(ed));
@@ -257,7 +138,7 @@ static void test_ai_inspect(void)
     keymap_handle(ed, KEY_ESC);
     command(ed, "ai inspect");
     const Buffer *b = editor_buf(ed);
-    CHECK(b == ed->ai->log && b->kind == BUF_AI_LOG);
+    CHECK(b == ed->ai->payload && b->kind == BUF_AI_LOG);
     const char *t = text_of(b);
     CHECK(strstr(t, "{\"role\":\"user\",\"content\":\"what?\"}]}") != NULL);
     CHECK(strstr(t, "| Prompt, not sent yet | 5 | 1 |") && strstr(t, "$" KEY_VAR));
@@ -274,7 +155,7 @@ static void test_ai_inspect(void)
     type(ed, "q");
     CHECK(w->npanes == 3 && w->panes[2].view.buf->kind == BUF_FILE);
     command(ed, "ai inspect");                                 /* and it comes back */
-    CHECK(editor_buf(ed) == ed->ai->log && w->npanes == 4);
+    CHECK(editor_buf(ed) == ed->ai->payload && w->npanes == 4);
     finish(ed);
 }
 
@@ -324,7 +205,7 @@ static void test_ai_errors(void)
 
     type(ed, "iq");                                     /* no curl at all */
     ed->ai->curl = "/nonexistent/curl";
-    send(ed);
+    send_prompt(ed);
     CHECK(spin(ed) && strstr(transcript(ed), "cannot run curl") != NULL);
     finish(ed);
 }
@@ -383,19 +264,19 @@ static void test_ai_middleware_in_turn(void)
     ed->ai->mw = (AiMiddleware){ .ctx = &hold, .before_send = stamp, .after_delta = scrub };
     canned(DELTA("a ") DELTA("secret") DELTA(" b"));
     type(ed, "ihi");
-    send(ed);
+    send_prompt(ed);
     CHECK(spin(ed));
     CHECK_STR(transcript(ed), YOU "hi\n\n" AI "a *** b");
     const char *body = read_file(tmp_path("ai/body"));
     CHECK(body[strlen(body) - 1] == '\n');              /* what is sent is what it made */
     canned(DELTA("x") DELTA("die") DELTA("never shown"));
     type(ed, "imore");
-    send(ed);
+    send_prompt(ed);
     CHECK(spin(ed) && ed->ai->failed);
     CHECK(strstr(transcript(ed), "filter for answers failed") && !strstr(transcript(ed), "never"));
     hold = 1;
     type(ed, "istop");
-    send(ed);
+    send_prompt(ed);
     CHECK(ed->ai->state == AI_IDLE && strstr(ed->msg, "held back"));
     finish(ed);
 }
@@ -409,7 +290,7 @@ static void test_ai_interrupt(void)
     keymap_handle(ed, CTRL_KEY('c'));                   /* nothing runs: the usual hint */
     CHECK(strstr(ed->msg, ":qa") != NULL);
     type(ed, "igo");
-    send(ed);
+    send_prompt(ed);
     CHECK(spin_until(ed, "par"));
     pid_t group = ed->ai->net.proc.pid;
     type(ed, "i");
@@ -425,7 +306,7 @@ static void test_ai_interrupt(void)
     ed->ai->curl = fake_curl("trap '' TERM\n" TAKE_BODY "cat \"$d/sse\"\n"
                              "while :; do sleep 0.05; done"); /* ignores SIGTERM */
     type(ed, "steer");
-    send(ed);
+    send_prompt(ed);
     CHECK(spin_until(ed, "steer\n\n" AI "par"));
     CHECK(strstr(read_file(tmp_path("ai/body")), "[Interrupted by user]\\n\\nsteer") != NULL);
     keymap_handle(ed, KEY_ESC);
@@ -437,7 +318,7 @@ static void test_ai_interrupt(void)
     CHECK(spin(ed) && now_ms() - from >= AI_PROC_GRACE_MS && no_children());
 
     type(ed, "ion");                                    /* quitting in the middle of it */
-    send(ed);
+    send_prompt(ed);
     CHECK(spin_until(ed, "on\n\n" AI "par"));
     from = now_ms();
     finish(ed);
@@ -449,7 +330,7 @@ static void test_ai_stop_at_once(void)
     SoapEditor *ed = ai_editor(TAKE_BODY "sleep 60");
     for (int i = 0; i < 20; i++) {                      /* before the child even ran */
         type(ed, "iq");
-        send(ed);
+        send_prompt(ed);
         keymap_handle(ed, CTRL_KEY('c'));
         CHECK(spin(ed) && no_children());
     }
@@ -457,12 +338,12 @@ static void test_ai_stop_at_once(void)
     CHECK(strstr(editor_buf(ed)->path, "code.c") != NULL);
     command(ed, "ai");
     type(ed, "iq");
-    send(ed);
+    send_prompt(ed);
     command(ed, "ws 1");
-    CHECK(drawn(ed, "[AI "));                           /* shown while it works */
+    CHECK(drawn(ed, "[AI:PLAN "));                           /* shown while it works */
     keymap_handle(ed, CTRL_KEY('c'));
     CHECK(ed->layout.active == 0 && strstr(ed->msg, "interrupted") != NULL);
-    CHECK(spin(ed) && !drawn(ed, "[AI "));
+    CHECK(spin(ed) && !drawn(ed, "[AI:PLAN "));
     finish(ed);
 }
 
@@ -588,7 +469,7 @@ static void test_ai_lazy_column(void)
     CHECK(w->panes[0].weight == 82 && w->panes[1].weight == 18);
     layout_focus_pane(&ed->layout, 1);
     command(ed, "ai inspect");                          /* the next one reuses it */
-    CHECK(w->npanes == 3 && w->panes[2].view.buf == ed->ai->log && w->active == 2);
+    CHECK(w->npanes == 3 && w->panes[2].view.buf == ed->ai->payload && w->active == 2);
     layout_focus_pane(&ed->layout, 0);
     command(ed, "wiki");
     CHECK(w->npanes == 3 && w->panes[2].view.buf->kind == BUF_WIKI && w->active == 2);
@@ -607,7 +488,7 @@ static void test_ai_lazy_column(void)
     CHECK(w->panes[1].view.buf == ed->ai->prompt && w->panes[2].view.buf->dirty);
     layout_focus_pane(&ed->layout, 2);
     command(ed, "ai inspect");                          /* from the file too */
-    CHECK(w->npanes == 4 && w->panes[3].view.buf == ed->ai->log);
+    CHECK(w->npanes == 4 && w->panes[3].view.buf == ed->ai->payload);
     command(ed, "ws 1");                                /* elsewhere tools go as always */
     command(ed, "wiki ai");
     CHECK(ed->layout.ws[0].npanes == 1 && editor_buf(ed)->kind == BUF_WIKI);
@@ -619,7 +500,7 @@ static void test_ai_look(void)
     SoapEditor *ed = ai_editor(TAKE_BODY "cat \"$d/sse\"\nsleep 60");
     canned(DELTA("```c\\nint open"));
     CHECK(editor_gutter_width(ed->ai->transcript) == 1 && editor_gutter_width(ed->ai->prompt) == 1);
-    CHECK(editor_gutter_width(ed->ai->log) == 5);       /* numbers everywhere else */
+    CHECK(editor_gutter_width(ed->ai->payload) == 5);       /* numbers everywhere else */
     CHECK(editor_gutter_width(layout_ws(&ed->layout)->panes[2].view.buf) == 5);
     CHECK(drawn(ed, " *ai:prompt*  Enter:send · C-c:stop") && !drawn(ed, "streaming"));
     type(ed, "ihello");
@@ -631,11 +512,11 @@ static void test_ai_look(void)
     CHECK_STR(out, "");
     ai_ui_title(ed, ed->ai->prompt, 11, out, sizeof out);
     CHECK_STR(out, " Enter:send");
-    ai_ui_title(ed, ed->ai->log, 80, out, sizeof out);
+    ai_ui_title(ed, ed->ai->payload, 80, out, sizeof out);
     CHECK_STR(out, "");
     ed->screen_cols = 140;
 
-    send(ed);
+    send_prompt(ed);
     CHECK(drawn(ed, "⠋ streaming"));
     CHECK(spin_until(ed, "int open") && drawn(ed, " streaming"));
     keymap_handle(ed, CTRL_KEY('c'));
@@ -645,7 +526,7 @@ static void test_ai_look(void)
     Buffer *t = ed->ai->transcript;                     /* a turn ends the open ``` */
     canned(DELTA("ok"));
     type(ed, "iagain");
-    send(ed);
+    send_prompt(ed);
     size_t row = t->nlines - 3;
     CHECK(strncmp(t->lines[row].s, "── you ", strlen("── you ")) == 0);
     syntax_update(t, t->nlines - 1);
@@ -666,7 +547,7 @@ static void test_ai_alert(void)
     canned(DELTA("done"));
     const Workspace *w = &ed->layout.ws[1];
     type(ed, "iq");
-    send(ed);
+    send_prompt(ed);
     command(ed, "ws 1");
     ed->msg[0] = '\0';
     CHECK(spin(ed) && editor_alert_of(w) == ALERT_DONE);
@@ -676,14 +557,14 @@ static void test_ai_alert(void)
 
     ed->ai->curl = fake_curl("exit 3");                 /* a failure wants attention */
     type(ed, "iq");
-    send(ed);
+    send_prompt(ed);
     command(ed, "ws 1");
     CHECK(spin(ed) && editor_alert_of(w) == ALERT_WANTS && drawn(ed, "[2: ai !]"));
     command(ed, "ai");
     editor_alert_tick(ed, now_ms());
     ed->ai->curl = fake_curl(TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
     type(ed, "iq");                                     /* on screen: no mark */
-    send(ed);
+    send_prompt(ed);
     CHECK(spin(ed) && editor_alert_of(w) == ALERT_NONE);
     finish(ed);
 }
@@ -694,21 +575,21 @@ static void test_ai_follow(void)
     SoapEditor *ed = ai_editor("");
     Buffer *t = ed->ai->transcript;
     View *v = &layout_ws(&ed->layout)->panes[0].view;
-    ai_ui_append(ed, "a\nb\nc", 5);
+    ai_ui_append(ed, ed->ai->transcript, "a\nb\nc", 5);
     CHECK(v->cur.row == 2);
     layout_focus_pane(&ed->layout, 0);
     CHECK(t->cur.row == 2);
-    ai_ui_append(ed, "\nd", 2);
+    ai_ui_append(ed, ed->ai->transcript, "\nd", 2);
     CHECK(t->cur.row == 3);
     type(ed, "gg");
-    ai_ui_append(ed, "\ne", 2);
+    ai_ui_append(ed, ed->ai->transcript, "\ne", 2);
     CHECK(t->cur.row == 0);
     type(ed, "GV");                                     /* not under a selection */
-    ai_ui_append(ed, "\nf", 2);
+    ai_ui_append(ed, ed->ai->transcript, "\nf", 2);
     CHECK(t->cur.row == 4 && t->nlines == 6);
     keymap_handle(ed, KEY_ESC);
     layout_focus_pane(&ed->layout, 1);
-    ai_ui_append(ed, "\ng", 2);
+    ai_ui_append(ed, ed->ai->transcript, "\ng", 2);
     CHECK(v->cur.row == 4 && editor_buf(ed) == ed->ai->prompt);
     finish(ed);
 }
@@ -721,12 +602,12 @@ static void test_ai_follow_paragraph(void)
     Buffer *t = ed->ai->transcript;
     View *v = &layout_ws(&ed->layout)->panes[0].view;
     for (int i = 0; i < 600; i++)
-        ai_ui_append(ed, "word ", 5);
+        ai_ui_append(ed, ed->ai->transcript, "word ", 5);
     CHECK(t->nlines == 1 && v->cur.col == t->lines[0].len - 1);
     editor_scroll(ed);
     size_t bottom = v->partoff;
     CHECK(bottom > 0);                                  /* its end is on screen */
-    ai_ui_append(ed, "more words that need another row or even two of them", 52);
+    ai_ui_append(ed, ed->ai->transcript, "more words that need another row or even two of them", 52);
     editor_scroll(ed);
     CHECK(v->partoff > bottom);
 
@@ -736,26 +617,26 @@ static void test_ai_follow_paragraph(void)
     Pos cur = t->cur;
     size_t top = v->partoff;
     for (int i = 0; i < 50; i++)
-        ai_ui_append(ed, " word", 5);
-    ai_ui_append(ed, "\n\nnext", 6);
+        ai_ui_append(ed, ed->ai->transcript, " word", 5);
+    ai_ui_append(ed, ed->ai->transcript, "\n\nnext", 6);
     editor_scroll(ed);
     CHECK(t->cur.row == 0 && t->cur.col == cur.col && v->partoff == top && v->rowoff == 0);
     layout_focus_pane(&ed->layout, 1);                  /* nor when it loses the focus */
-    ai_ui_append(ed, " x", 2);
+    ai_ui_append(ed, ed->ai->transcript, " x", 2);
     CHECK(v->cur.row == 0 && v->cur.col == cur.col);
 
     layout_focus_pane(&ed->layout, 0);
     type(ed, "G");
     CHECK(t->cur.row == 2 && t->cur.col == t->lines[2].len - 1);
-    ai_ui_append(ed, " and on", 7);
+    ai_ui_append(ed, ed->ai->transcript, " and on", 7);
     CHECK(t->cur.col == t->lines[2].len - 1);
     command(ed, "ws 1");                                /* it goes on out of sight */
-    ai_ui_append(ed, " and on", 7);
+    ai_ui_append(ed, ed->ai->transcript, " and on", 7);
     CHECK(v->cur.col == t->lines[2].len - 1);
     command(ed, "ai");
     layout_focus_pane(&ed->layout, 0);
     type(ed, "q");                                      /* and with its window closed */
-    ai_ui_append(ed, "\nlast", 5);
+    ai_ui_append(ed, ed->ai->transcript, "\nlast", 5);
     command(ed, "ai");
     CHECK(v->buf == t && v->cur.row == 3);
     finish(ed);
@@ -763,32 +644,36 @@ static void test_ai_follow_paragraph(void)
 
 static void test_ai_selection(void)
 {
-    SoapEditor *ed = ai_editor("");
+    SoapEditor *ed = ai_editor(TAKE_BODY OK_STATUS);
     command(ed, "ws 1");
     type(ed, "ggVj");
     command(ed, "ai");
     CHECK(editor_buf(ed) == ed->ai->prompt && ed->mode == MODE_NORMAL);
-    const char *t = text_of(editor_buf(ed));
-    CHECK(strstr(t, "code.c:1-2\n\n```c\nint a;\nint b;\n```\n") != NULL);
-    CHECK(editor_buf(ed)->cur.row == editor_buf(ed)->nlines - 1);
+    CHECK_STR(text_of(ed->ai->prompt), "#selection ");
+    CHECK(ed->ai->pins.n == 1 && drawn(ed, "tiny · 1ctx · ~"));
+    CHECK_STR(ai_strbuf_str(&ed->ai->pins.pins[0].text), "int a;\nint b;");
+    CHECK(strstr(ed->ai->pins.pins[0].where.s, "code.c:1-2") != NULL);
     command(ed, "ws 1");
     type(ed, "ggwv");
     command(ed, "'<,'>ai");                             /* as Vim users type it */
-    CHECK(strstr(text_of(editor_buf(ed)), "```\n\n\n\n") != NULL);
-    CHECK(strstr(text_of(editor_buf(ed)), "code.c:1-1\n\n```c\na\n```") != NULL);
+    CHECK_STR(text_of(ed->ai->prompt), "#selection #selection2 ");
+    CHECK_STR(ai_strbuf_str(&ed->ai->pins.pins[1].text), "a");
     type(ed, "u");
-    CHECK(strstr(text_of(editor_buf(ed)), "code.c:1-1") == NULL);
+    CHECK_STR(text_of(ed->ai->prompt), "#selection ");
     command(ed, "'<,'>ai");
     CHECK(ed->msg_error && strstr(ed->msg, "needs a selection"));
 
-    write_file(tmp_path("f.md"), "```` x\n");           /* a fence inside the text */
-    command(ed, "ws 1");
-    char line[1100];
-    snprintf(line, sizeof line, "e %s", tmp_path("f.md"));
-    command(ed, line);
-    type(ed, "V");
-    command(ed, "ai");
-    CHECK(strstr(text_of(editor_buf(ed)), "\n`````\n```` x\n`````\n") != NULL);
+    type(ed, "Awhy?");
+    send_prompt(ed);
+    CHECK(spin(ed));
+    const char *body = read_file(tmp_path("ai/body"));
+    CHECK(strstr(body, "code.c:1-2\\n\\n```\\nint a;\\nint b;\\n```") != NULL);
+    CHECK(strstr(body, "```\\n\\n#selection why?\"}]}") != NULL);
+    CHECK(ed->ai->pins.n == 2);                         /* they stay pinned */
+    type(ed, "i#selection9 x");
+    send_prompt(ed);
+    CHECK(ed->msg_error && strstr(ed->msg, "nothing is pinned"));
+    CHECK_STR(text_of(ed->ai->prompt), "#selection9 x");
     finish(ed);
 }
 
@@ -854,7 +739,7 @@ static void test_ai_keys(void)
     keymap_handle(ed, KEY_TAB);
     CHECK_STR(ed->prompt, "ai clear");
     keymap_handle(ed, KEY_TAB);
-    CHECK_STR(ed->prompt, "ai inspect");
+    CHECK_STR(ed->prompt, "ai context");
     keymap_handle(ed, KEY_ESC);
     finish(ed);
 }

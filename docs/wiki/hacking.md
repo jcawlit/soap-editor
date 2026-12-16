@@ -105,15 +105,23 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     editor_changes.c  marks beside changed lines, ]c [c; linediff.c
                       compares two texts (pure)
     editor_alert.c    marks for workspaces whose terminal needs you
-    ai.c              AI mode: the session, one turn, stopping (ai.h)
+    ai.c              AI mode: the session, sending, stopping (ai.h)
+    ai_agent.c        the answer, the tool calls, the next step
+    ai_mention.c      @file #selection @output @term, pinned text
+    ai_views.c        the Plan, the drawer (gac), the log, za
     ai_ui.c           its windows and the workspace's mark
-    ai_text.c         Transcript and Prompt text, cursors that follow
+    ai_text.c         the text in its buffers, cursors that follow
     ai_bars.c         its part of the title bars and the status bar
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf
     ai_transport.c    one request through curl; AiMiddleware
     ai_proc.c         a child with three pipes, its own group
-    ai_chat.c ai_config.c ai_sse.c ai_json.c ai_strbuf.c   the
-                      conversation, ai.conf, the stream, JSON, strings
+    ai_tools.c        read_file, search_grep, list_files
+    ai_fs.c ai_walk.c   the only way to the disk: stays in the project
+    ai_policy.c ai_ignore.c   which files are hidden; .gitignore syntax
+    ai_chat.c         the conversation; ai_chat_text.c shows it,
+                      ai_request.c makes the JSON, ai_context.c the pins
+    ai_config.c ai_sse.c ai_json.c ai_strbuf.c   ai.conf, the stream,
+                      JSON, strings
                       (pure)
     commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
@@ -154,7 +162,10 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_features.c  search, ".", blocks, finder, change marks,
                       paths, wrap, languages, alerts, paint
     tests/test_ai.c   the pure parts of AI mode
+    tests/test_ai_tools.c  what the AI may read, tools, pins
     tests/test_ai_ui.c  AI mode in the editor, with a fake curl
+    tests/test_ai_agent.c  turns with tools, za, Plan, drawer
+    tests/test_ai_help.c   what those two share
     tests/test_git.c  git, background jobs, files changing on disk
 
 ## How a key press flows

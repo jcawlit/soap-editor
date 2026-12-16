@@ -29,6 +29,13 @@ void ai_strbuf_printf(AiStrBuf *b, const char *fmt, ...) AI_PRINTF(2, 3);
 /* Text from a model or a server, made safe to draw: control characters (C0
  * but \n and \t, DEL, C1) and broken UTF-8 become U+FFFD; \r is dropped. */
 void ai_strbuf_add_clean(AiStrBuf *b, const char *s, size_t n);
+/* The same on one line: runs of blanks and line breaks become one space, and
+ * what is over `most` characters becomes "…". */
+void ai_strbuf_add_line(AiStrBuf *b, const char *s, size_t n, size_t most);
+/* s, or if it is longer than `most` its start and its end, about half each,
+ * with "[... N bytes cut ...]" between. Cuts at line ends where there are
+ * some nearby, never inside a character. The same input gives the same. */
+void ai_truncate(const char *s, size_t len, size_t most, AiStrBuf *out);
 const char *ai_strbuf_str(const AiStrBuf *b);     /* never NULL */
 void ai_strbuf_clear(AiStrBuf *b);                /* empty it, keep the memory */
 void ai_strbuf_free(AiStrBuf *b);

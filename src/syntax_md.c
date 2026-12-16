@@ -260,7 +260,7 @@ static int table_row(const char *s, size_t len, int state, unsigned char *out)
     return IN_TABLE;
 }
 
-/* The line ai_chat.c puts before each turn. */
+/* The line ai_chat_text.c puts before each turn. */
 static int is_turn(const char *s, size_t len)
 {
     static const char *const starts[] = { "── you ", "── ai " };

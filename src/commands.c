@@ -281,7 +281,7 @@ static const Command commands[] = {
     { "run",    cmd_run,        "Run a program, output in a window",          0 },
     { "term",   cmd_term,       "Open a terminal ($SHELL) in a new window",   0 },
     { "tabterm", cmd_tabterm,   "Open a terminal in a new workspace",         0 },
-    { "ai",     cmd_ai,         "AI mode: :ai, or :ai send, inspect, clear",  0 },
+    { "ai",     cmd_ai,         "AI mode; :ai send, plan, context, log, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };

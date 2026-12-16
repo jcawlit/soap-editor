@@ -1,7 +1,11 @@
 /* ai_chat.h — the conversation: a list of blocks, and two views of it.
  *
- * The blocks are the truth. The Transcript window's text and the request
- * sent to the model are both made from them. Pure.
+ * The blocks are the truth. The Transcript window's text (ai_chat_text.c)
+ * and the request sent to the model (ai_request.c) are both made from them.
+ *
+ * One turn can take several steps: the model answers with tool calls, gets
+ * their results, and answers again. What belongs to one answer has the same
+ * `step`. Pure.
  */
 #ifndef SOAP_AI_CHAT_H
 #define SOAP_AI_CHAT_H
@@ -9,29 +13,60 @@
 #include "ai_config.h"
 #include "ai_strbuf.h"
 
+#define AI_CALLS_MAX 64           /* tool calls in one answer */
+#define AI_ARGS_MAX (1u << 20)    /* bytes of one call's arguments */
+
 typedef enum {
     AI_USER,
     AI_ASSISTANT,
+    AI_CALL,        /* the model uses a tool */
     AI_NOTE,        /* from soap: an error, a limit. Never sent */
     AI_INTERRUPTED, /* Ctrl+c: the next message tells the model */
 } AiBlockKind;
 
 typedef struct {
     AiBlockKind kind;
-    AiStrBuf text;
-    AiStrBuf model; /* AI_ASSISTANT: who answered; "" = not said */
+    size_t step;    /* AI_ASSISTANT, AI_CALL */
+    AiStrBuf text;  /* what was said; AI_CALL: the result, as it is sent */
+    AiStrBuf model; /* AI_ASSISTANT, AI_CALL: who answered; "" = not said */
+    /* AI_CALL only: */
+    long index;     /* the server's number for it, -1 = none */
+    AiStrBuf id, name, args; /* args: raw JSON, joined from its pieces */
+    AiStrBuf title, brief;   /* for the Transcript: "src/a.c:1-80", "80 lines" */
+    int done;       /* it has its result */
+    int folded;     /* the Transcript shows one line, not the result */
 } AiBlock;
 
 typedef struct {
     AiBlock *blocks; /* owned */
     size_t n, cap;
+    size_t step;     /* what new blocks get */
 } AiChat;
 
 int ai_chat_add(AiChat *c, AiBlockKind kind, const char *text, size_t len); /* 0 or -1 */
 AiBlock *ai_chat_last(const AiChat *c);          /* NULL if there are none */
 void ai_chat_truncate(AiChat *c, size_t n);      /* keep the first n blocks */
 size_t ai_chat_last_user(const AiChat *c);       /* its number; c->n if none */
+size_t ai_chat_step_start(const AiChat *c);      /* the first block of c->step; c->n if none */
 void ai_chat_free(AiChat *c);                    /* also: forget everything */
+
+/* ---- tool calls ---- */
+
+/* The call of this step that a streamed piece belongs to, added if it is
+ * new. Pieces of several calls may come in any order; the index tells them
+ * apart, or a new id where a server sends none. NULL = too many, or OOM. */
+AiBlock *ai_chat_call(AiChat *c, long index, const char *id, const char *name);
+/* The first call of this step without a result, or NULL. */
+AiBlock *ai_chat_next_call(const AiChat *c);
+/* The answer is complete: give calls that came without an id one. 0 or -1. */
+int ai_chat_name_calls(AiChat *c);
+/* The turn ends early. Calls without a result get `result` if they arrived
+ * completely; half a call, or any with result == NULL, is dropped. So every
+ * call that is left has a result, which servers insist on. */
+void ai_chat_settle(AiChat *c, const char *result);
+int ai_chat_args_ok(const AiBlock *b);           /* a whole JSON object? */
+
+/* ---- ai_chat_text.c: the Transcript ---- */
 
 /* A turn starts with a line like "── ai · model ──────", padded to this many
  * columns: what the Transcript has in an 80-column terminal beside a file. */
@@ -41,10 +76,22 @@ void ai_chat_free(AiChat *c);                    /* also: forget everything */
  * into it later just goes after it. */
 void ai_chat_block_text(const AiChat *c, size_t i, AiStrBuf *out);
 void ai_chat_text(const AiChat *c, AiStrBuf *out); /* all of them */
+/* The tool call shown at this row of the Transcript, and the row its first
+ * line is on; c->n if there is none. */
+size_t ai_chat_call_at(const AiChat *c, size_t row, size_t *first);
 
-/* The request: JSON for POST base_url/chat/completions. */
-void ai_chat_request(const AiChat *c, const AiConfig *conf, AiStrBuf *out);
-const char *ai_chat_system(void);                /* the system message */
+/* ---- ai_request.c: JSON for POST base_url/chat/completions ---- */
+
+typedef struct {
+    const char *tools;   /* a JSON array, or NULL: no tools */
+    const char *context; /* what the user pinned; goes before the first message */
+} AiExtras;
+
+/* `x` may be NULL: neither. */
+void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, AiStrBuf *out);
+const char *ai_chat_system(int tools);           /* the system message */
 size_t ai_chat_bytes(const AiChat *c);           /* of text that is sent */
+
+#define AI_INTERRUPTED_TEXT "[Interrupted by user]"
 
 #endif

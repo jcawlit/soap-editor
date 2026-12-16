@@ -42,6 +42,30 @@ static int error_message(const AiJson *j, AiStrBuf *out)
     return 1;
 }
 
+/* One entry of delta.tool_calls. The arguments are a string that arrives in
+ * pieces; a few servers send them whole, as an object. */
+static void take_call(const AiJson *j, long call, AiEventFn fn, void *ctx)
+{
+    AiStrBuf id = { 0 }, name = { 0 }, args = { 0 }; /* all freed below */
+    long f = ai_json_get(j, call, "function"), a = ai_json_get(j, f, "arguments");
+    ai_json_string(j, ai_json_get(j, call, "id"), &id);
+    ai_json_string(j, ai_json_get(j, f, "name"), &name);
+    if (ai_json_is(j, a, AI_JSON_OBJECT))
+        ai_strbuf_add(&args, j->s + j->toks[a].start, j->toks[a].end - j->toks[a].start);
+    else
+        ai_json_string(j, a, &args);
+    AiEvent ev = { .type = AI_EV_CALL, .text = ai_strbuf_str(&args), .len = args.len,
+                   .index = ai_json_long(j, ai_json_get(j, call, "index"), -1),
+                   .id = ai_strbuf_str(&id), .name = ai_strbuf_str(&name) };
+    if (id.oom || name.oom || args.oom)
+        fail(fn, ctx, "out of memory");
+    else
+        fn(ctx, &ev);
+    ai_strbuf_free(&id);
+    ai_strbuf_free(&name);
+    ai_strbuf_free(&args);
+}
+
 static void take_chunk(const AiJson *j, AiEventFn fn, void *ctx)
 {
     AiStrBuf err = { 0 }; /* freed below */
@@ -51,6 +75,9 @@ static void take_chunk(const AiJson *j, AiEventFn fn, void *ctx)
     long choice = ai_json_at(j, ai_json_get(j, 0, "choices"), 0);
     long delta = ai_json_get(j, choice, "delta");
     emit_string(j, ai_json_get(j, delta, "content"), AI_EV_TEXT, fn, ctx);
+    long calls = ai_json_get(j, delta, "tool_calls"), call;
+    for (size_t i = 0; (call = ai_json_at(j, calls, i)) >= 0; i++)
+        take_call(j, call, fn, ctx);
     emit_string(j, ai_json_get(j, choice, "finish_reason"), AI_EV_FINISH, fn, ctx);
     long usage = ai_json_get(j, 0, "usage");
     if (ai_json_is(j, usage, AI_JSON_OBJECT)) {

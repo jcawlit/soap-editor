@@ -14,9 +14,9 @@
 /* ---- what is sent ------------------------------------------------------------------- */
 
 int ai_request_build(const AiMiddleware *mw, const AiConfig *conf, const AiChat *chat,
-                     AiStrBuf *out, char *err, size_t err_sz)
+                     const AiExtras *x, AiStrBuf *out, char *err, size_t err_sz)
 {
-    ai_chat_request(chat, conf, out);
+    ai_chat_request(chat, conf, x, out);
     if (!out->oom && mw->before_send && mw->before_send(mw->ctx, out, err, err_sz) < 0)
         return -1;
     if (out->oom) {

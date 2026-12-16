@@ -10,56 +10,8 @@
 #include "ai_ui.h"
 #include "commands.h"
 #include "editor.h"
-#include "syntax.h"
 
 /* ---- :ai ------------------------------------------------------------------------------- */
-
-/* A fence longer than any run of ` in the text, so that it cannot end early. */
-static size_t fence_len(const char *s, size_t len)
-{
-    size_t most = 2, run = 0;
-    for (size_t i = 0; i < len; i++) {
-        run = s[i] == '`' ? run + 1 : 0;
-        most = run > most ? run : most;
-    }
-    return most + 1;
-}
-
-static void put_fence(AiStrBuf *out, size_t n)
-{
-    while (n--)
-        ai_strbuf_add(out, "`", 1);
-}
-
-/* The selection as a Markdown code block with its place above it. Nothing is
- * added when there is no selection. */
-static void quote_selection(SoapEditor *ed, AiStrBuf *out)
-{
-    Pos from, to;
-    const Buffer *b = editor_buf(ed);
-    int linewise = editor_visual_range(ed, &from, &to);
-    if (linewise < 0)
-        return;
-    if (linewise)
-        to.col = buffer_line(b, to.row)->len;
-    size_t len, last = to.col || to.row == from.row ? to.row : to.row - 1;
-    char *text = buffer_get_range(b, from, to, &len); /* owned here */
-    if (!text) {
-        out->oom = 1;
-        return;
-    }
-    size_t fence = fence_len(text, len);
-    int code = b->syntax && !syntax_is_prose(b->syntax);
-    ai_strbuf_printf(out, "%s:%zu-%zu\n\n", editor_display_path(ed, b->path), from.row + 1,
-                     last + 1);
-    put_fence(out, fence);
-    ai_strbuf_printf(out, "%s\n", code ? b->syntax->name : "");
-    ai_strbuf_add(out, text, len);
-    ai_strbuf_puts(out, len && text[len - 1] == '\n' ? "" : "\n");
-    put_fence(out, fence);
-    ai_strbuf_puts(out, "\n\n");
-    free(text);
-}
 
 /* The first :ai: write ai.conf and show it. 1 if it did, 0 if there is one. */
 static int first_time(SoapEditor *ed)
@@ -84,18 +36,17 @@ static int open_ai(SoapEditor *ed)
     int made = ed->ai ? 0 : first_time(ed);
     if (made)
         return made < 0 ? -1 : 0;
-    AiStrBuf quote = { 0 }; /* freed below; read before the workspace changes */
-    quote_selection(ed, &quote);
+    char where[1100];
+    size_t len;
+    char *text = ai_selection(ed, &len, where, sizeof where); /* before the workspace changes */
     int rc = ai_session_start(ed) < 0 || ai_ui_open(ed) < 0 ? -1 : 0;
-    if (rc == 0 && quote.len)
-        rc = ai_ui_add_to_prompt(ed, quote.s, quote.len);
-    if (rc == 0 && quote.oom)
-        rc = -1;
-    if (rc == 0)
+    if (rc == 0 && text)
+        rc = ai_pin_selection(ed, text, len, where);
+    if (rc == 0 && text)
+        editor_msg(ed, "Pinned %s  ·  gac lists what is pinned", where);
+    else if (rc == 0)
         editor_msg(ed, "AI  ·  i writes  ·  Enter in NORMAL sends  ·  :wiki ai");
-    else if (!ed->msg_error || !ed->msg[0])
-        editor_error(ed, "Out of memory");
-    ai_strbuf_free(&quote);
+    free(text);
     return rc;
 }
 
@@ -115,7 +66,7 @@ static int sub_inspect(SoapEditor *ed)
         return -1;
     }
     const AiSession *ai = ed->ai;
-    size_t system = strlen(ai_chat_system()), draft = 0;
+    size_t draft = 0, talk = ai_chat_bytes(&ai->chat), pins = ai_context_bytes(&ai->pins);
     for (size_t i = 0; i < ai->prompt->nlines; i++)
         draft += ai->prompt->lines[i].len + (i > 0);
     ai_strbuf_printf(&out, "# The next request\n\nPOST %s/chat/completions\n", ai->conf.base_url);
@@ -125,15 +76,18 @@ static int sub_inspect(SoapEditor *ed)
     if (ai->conf.proxy_url[0])
         ai_strbuf_puts(&out, "\nSent through proxy_url from ai.conf\n");
     ai_strbuf_puts(&out, "\n| Part | Bytes | ~Tokens |\n|---|---|---|\n");
-    part_row(&out, "System message", system);
-    part_row(&out, "Conversation", ai_chat_bytes(&ai->chat) - system);
+    part_row(&out, "System message and tools", ai_sent_bytes(ai) - talk - pins);
+    part_row(&out, "Pinned context (gac)", pins);
+    part_row(&out, "Conversation", talk);
     part_row(&out, "Prompt, not sent yet", draft);
     part_row(&out, "Whole request", json.len);
     ai_strbuf_printf(&out, "\n```json\n%s\n```\n", ai_strbuf_str(&json));
-    int rc = out.oom ? -1 : ai_ui_show_log(ed, out.s, out.len);
-    if (out.oom)
+    int rc = out.oom ? -1 : 0;
+    if (rc < 0)
         editor_error(ed, "Out of memory");
-    else if (rc == 0)
+    else
+        ai_ui_set_text(ed, ai->payload, out.s, out.len);
+    if (rc == 0 && (rc = ai_ui_show(ed, ai->payload)) == 0)
         editor_msg(ed, "The exact request  ·  q closes");
     ai_strbuf_free(&json);
     ai_strbuf_free(&out);
@@ -147,6 +101,10 @@ static const struct {
     { "send",    ai_send },
     { "inspect", sub_inspect },
     { "clear",   ai_clear },
+    { "plan",    ai_show_plan },
+    { "context", ai_toggle_drawer },
+    { "log",     ai_show_log },
+    { "stage",   ai_show_stage },
 };
 #define NSUBS (sizeof subs / sizeof subs[0])
 
@@ -167,7 +125,7 @@ int cmd_ai(SoapEditor *ed, const CmdArgs *a)
         editor_error(ed, ":ai opens AI mode; then :ai %s", subs[i].name);
         return -1;
     }
-    editor_error(ed, "Unknown :ai %.*s  ·  try :ai, or :ai send, inspect, clear", (int)n, a->args);
+    editor_error(ed, "Unknown :ai %.*s  ·  try :ai, or :ai send, plan, context, log, inspect, clear", (int)n, a->args);
     return -1;
 }
 

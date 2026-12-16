@@ -5,8 +5,8 @@
  *   | Transcript | a file           |
  *   |            |                  |
  *   |            +------------------+
- *   +------------+ a tool: :wiki,   |
- *   | Prompt     | :ai inspect, ... |
+ *   +------------+ a tool: the Plan |
+ *   | Prompt     | :wiki, gac, ...  |
  *   +------------+------------------+
  *
  * The right column starts with the file that had the focus when :ai was
@@ -14,12 +14,12 @@
  * when its last window is closed.
  *
  * The workspace is the one that shows the Transcript or the Prompt, whatever
- * its name or number. Except for ai_ui_open() and ai_ui_show_log(), nothing
- * here moves the focus without being asked.
+ * its name or number. Only functions that open something move the focus.
  */
 #ifndef SOAP_AI_UI_H
 #define SOAP_AI_UI_H
 
+#include "ai_chat.h"
 #include "ai_strbuf.h"
 #include "soap.h"
 
@@ -39,18 +39,34 @@ int ai_ui_focus_viewport(SoapEditor *ed);
  * that is empty or has another tool's text, else a new one. 1, or -1 +
  * message; 0 = the AI workspace is not on screen: nothing done. */
 int ai_ui_tool_window(SoapEditor *ed);
-int ai_ui_show_log(SoapEditor *ed, const char *text, size_t len); /* as a tool */
+int ai_ui_show(SoapEditor *ed, Buffer *b);   /* one of the session's, as a tool */
 
-/* ai_text.c: the Transcript. A cursor at its bottom follows the text. */
-void ai_ui_append(SoapEditor *ed, const char *text, size_t len);
+/* ai_text.c: text in these buffers. A cursor at the bottom follows it. */
+void ai_ui_append(SoapEditor *ed, Buffer *b, const char *text, size_t len);
+void ai_ui_set_text(SoapEditor *ed, Buffer *b, const char *text, size_t len); /* no undo */
+int ai_ui_replace(SoapEditor *ed, Buffer *b, const char *text, size_t len); /* u undoes it */
+/* A call with all of its output goes to the log; the oldest go if it is full. */
+void ai_ui_log(SoapEditor *ed, const AiBlock *call, const AiStrBuf *result);
 void ai_ui_add_block(SoapEditor *ed);        /* the chat's newest block */
+void ai_ui_update(SoapEditor *ed, size_t i); /* block i looks different now */
 void ai_ui_rebuild(SoapEditor *ed);          /* all of it, from the chat */
 void ai_ui_to_end(SoapEditor *ed);
 
 void ai_ui_clear_prompt(SoapEditor *ed);     /* u brings the text back */
 int ai_ui_add_to_prompt(SoapEditor *ed, const char *text, size_t len); /* 0 or -1 */
 
-/* ai_bars.c: "[AI model · ~12k tok] ", or "" when there is nothing to show. */
+/* ai_views.c: the Plan, the drawer, the log. */
+int ai_ui_plan(SoapEditor *ed);              /* plan_due into the Plan; 0 = not now */
+void ai_ui_drawer_refresh(SoapEditor *ed);   /* the pins have changed */
+int ai_show_plan(SoapEditor *ed);            /* :ai plan ...; 0, or -1 + message */
+int ai_show_stage(SoapEditor *ed);
+int ai_show_log(SoapEditor *ed);
+int ai_toggle_drawer(SoapEditor *ed);
+/* Some keys do something else in these windows: dd in the drawer, q in it
+ * and in the Plan. 1 if this was one of them. */
+int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *ed));
+
+/* ai_bars.c: "[AI:PLAN model · 3ctx · ~12k tok] ", or "" when there is nothing to show. */
 void ai_ui_status(const SoapEditor *ed, char *out, size_t cap);
 /* What goes after a window's name in its title bar, in at most `room`
  * columns: the Prompt's keys, "streaming" on the Transcript, else "". */

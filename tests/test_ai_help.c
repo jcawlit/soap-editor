@@ -1,0 +1,133 @@
+/* test_ai_help.c — an editor in AI mode with a fake curl (a script each test
+ * writes), for test_ai_ui.c and test_ai_agent.c. No network. */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "actions.h"
+#include "ai.h"
+#include "ai_ui.h"
+#include "commands.h"
+#include "editor.h"
+#include "editor_alert.h"
+#include "editor_refresh.h"
+#include "keymap.h"
+#include "render.h"
+#include "syntax.h"
+#include "term.h"
+#include "test.h"
+#include "test_ai_help.h"
+
+void conf(const char *extra)
+{
+    char path[1024], text[600];
+    CHECK(ai_config_path(path, sizeof path) == 0 && conf_make_parent_dirs(path) == 0);
+    snprintf(text, sizeof text, "[provider]\nmodel = maker/tiny\napi_key_env = " KEY_VAR "\n%s",
+             extra);
+    write_file(path, text);
+    setenv(KEY_VAR, SECRET, 1);
+}
+
+/* A stand-in for curl: it keeps what it was given, then runs `then`. */
+const char *fake_curl(const char *then)
+{
+    static char path[1024];
+    char text[4096];
+    snprintf(path, sizeof path, "%s", tmp_path("fakecurl"));
+    snprintf(text, sizeof text,
+             "#!/bin/sh\nd='%s'\nprintf '%%s\\n' \"$@\" > \"$d/args\"\n"
+             "cat /dev/fd/3 > \"$d/conf\"\nenv > \"$d/env\"\n%s\n", tmp_path("ai"), then);
+    mkdir(tmp_path("ai"), 0700);
+    write_file(path, text);
+    chmod(path, 0700);
+    return path;
+}
+
+void canned(const char *sse) { write_file(tmp_path("ai/sse"), sse); }
+
+/* An editor on a file, in AI mode, with that curl. */
+SoapEditor *ai_editor(const char *script)
+{
+    conf("");
+    write_file(tmp_path("code.c"), "int a;\nint b;\nint c;\n");
+    SoapEditor *ed = editor_in(tmp_path("code.c"));
+    ed->screen_cols = 140;
+    command(ed, "ai");
+    CHECK(ed->ai != NULL && !ed->msg_error);
+    if (ed->ai)
+        ed->ai->curl = fake_curl(script);
+    return ed;
+}
+
+/* One turn of main.c's loop, as far as AI mode is concerned. */
+void spin_once(SoapEditor *ed)
+{
+    struct pollfd fds[AI_POLL_FDS];
+    ai_poll_fill(ed, fds);
+    if (poll(fds, AI_POLL_FDS, ai_timeout(ed) < 0 ? 100 : ai_timeout(ed)) > 0)
+        ai_pump(ed, fds);
+    editor_alert_tick(ed, now_ms());
+    ai_tick(ed, now_ms());
+}
+
+/* Until the turn is over; 0 if it takes over 10 s. */
+int spin(SoapEditor *ed)
+{
+    for (long long end = now_ms() + 10000; ed->ai->state != AI_IDLE;) {
+        if (now_ms() > end)
+            return 0;
+        spin_once(ed);
+    }
+    return 1;
+}
+
+/* Send what is in the Prompt: Enter, after leaving INSERT if need be. */
+void send_prompt(SoapEditor *ed)
+{
+    if (ed->mode == MODE_INSERT)
+        keymap_handle(ed, KEY_ESC);
+    keymap_handle(ed, KEY_ENTER);
+}
+
+const char *transcript(const SoapEditor *ed) { return text_of(ed->ai->transcript); }
+
+int spin_until(SoapEditor *ed, const char *shown)
+{
+    for (long long end = now_ms() + 10000; !strstr(transcript(ed), shown);) {
+        if (now_ms() > end)
+            return 0;
+        spin_once(ed);
+    }
+    return 1;
+}
+
+void finish(SoapEditor *ed)
+{
+    editor_free(ed);
+    CHECK(no_children());
+}
+
+int drawn(SoapEditor *ed, const char *s)
+{
+    ABuf ab = { 0 };
+    editor_scroll(ed);
+    render_frame(ed, &ab);
+    ab_append(&ab, "", 1);
+    int found = strstr(ab.data, s) != NULL;
+    ab_free(&ab);
+    return found;
+}
+
+/* The Transcript is always what the conversation says. */
+void check_in_step(const SoapEditor *ed)
+{
+    AiStrBuf want = { 0 };
+    ai_chat_text(&ed->ai->chat, &want);
+    CHECK_STR(transcript(ed), ai_strbuf_str(&want));
+    ai_strbuf_free(&want);
+}

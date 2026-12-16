@@ -127,3 +127,53 @@ void ai_strbuf_add_clean(AiStrBuf *b, const char *s, size_t n)
         i += len ? len : 1;
     }
 }
+
+void ai_strbuf_add_line(AiStrBuf *b, const char *s, size_t n, size_t most)
+{
+    AiStrBuf clean = { 0 }; /* freed below */
+    ai_strbuf_add_clean(&clean, s, n < most * 8 ? n : most * 8);
+    size_t shown = 0;
+    int space = 1;
+    for (size_t i = 0; i < clean.len;) {
+        unsigned long cp;
+        size_t len = ai_utf8_decode(clean.s + i, clean.len - i, &cp);
+        int blank = cp == ' ' || cp == '\n' || cp == '\t';
+        if (shown == most) {
+            ai_strbuf_puts(b, "…");
+            break;
+        }
+        if (!blank || !space) {
+            ai_strbuf_add(b, blank ? " " : clean.s + i, blank ? 1 : len);
+            shown++;
+        }
+        space = blank;
+        i += len;
+    }
+    b->oom |= clean.oom;
+    ai_strbuf_free(&clean);
+}
+
+#define NEARBY 1024 /* how far a cut moves to fall on a line end */
+
+void ai_truncate(const char *s, size_t len, size_t most, AiStrBuf *out)
+{
+    if (len <= most) {
+        ai_strbuf_add(out, s, len);
+        return;
+    }
+    size_t head = most / 2, tail = len - (most - most / 2), i;
+    for (i = head; i > 0 && head - i < NEARBY && s[i - 1] != '\n'; i--)
+        ;
+    int line = i > 0 && s[i - 1] == '\n';
+    head = line ? i : head;
+    while (!line && head > 0 && ((unsigned char)s[head] & 0xC0) == 0x80)
+        head--;
+    for (i = tail; i < len && i - tail < NEARBY && s[i - 1] != '\n'; i++)
+        ;
+    tail = i < len && s[i - 1] == '\n' ? i : tail;
+    while (tail < len && ((unsigned char)s[tail] & 0xC0) == 0x80)
+        tail++;
+    ai_strbuf_add(out, s, head);
+    ai_strbuf_printf(out, "%s[... %zu bytes cut ...]\n", line ? "" : "\n", tail - head);
+    ai_strbuf_add(out, s + tail, len - tail);
+}

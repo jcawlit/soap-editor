@@ -29,7 +29,9 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
     const AiSession *ai = ed->ai;
     char first[64] = "", more[64] = "";
     out[0] = '\0';
-    if (ai && b && b == ai->transcript && ai->state == AI_STREAMING) {
+    if (ai && b && b == ai->transcript && ai->state == AI_TOOLS) {
+        snprintf(first, sizeof first, "reading");
+    } else if (ai && b && b == ai->transcript && ai->state == AI_STREAMING) {
         snprintf(first, sizeof first, "%s streaming", spinner(ai));
     } else if (ai && b && b == ai->transcript && ai->state == AI_STOPPING) {
         snprintf(first, sizeof first, "stopping");
@@ -52,7 +54,7 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
     out[0] = '\0';
     if (!ai || (ai->state == AI_IDLE && !ai_ui_on_screen(ed)))
         return;
-    const char *doing = ai->state == AI_STREAMING  ? spinner(ai)
+    const char *doing = ai->state == AI_STREAMING || ai->state == AI_TOOLS ? spinner(ai)
                         : ai->state == AI_STOPPING ? "stopping" : "";
     long tok = ai_tokens(ai);
     char count[32];
@@ -62,6 +64,9 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
         snprintf(count, sizeof count, "%ld.%ldk", tok / 1000, tok % 1000 / 100);
     else
         snprintf(count, sizeof count, "%ldk", tok / 1000);
-    snprintf(out, cap, "[AI %s%s%s · ~%s tok] ", doing, doing[0] ? " " : "",
-             ai_config_model_name(&ai->conf), count);
+    char pins[32] = "";
+    if (ai->pins.n)
+        snprintf(pins, sizeof pins, " · %zuctx", ai->pins.n);
+    snprintf(out, cap, "[AI:PLAN %s%s%s%s · ~%s tok] ", doing, doing[0] ? " " : "",
+             ai_config_model_name(&ai->conf), pins, count);
 }

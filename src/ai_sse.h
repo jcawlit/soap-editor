@@ -17,6 +17,7 @@ typedef enum {
     AI_EV_FINISH,  /* text: why it ended: "stop", "length", ... */
     AI_EV_USAGE,   /* tokens_in, tokens_out */
     AI_EV_ERROR,   /* text: what went wrong */
+    AI_EV_CALL,    /* a piece of a tool call: index, id, name; text: more arguments */
 } AiEventType;
 
 typedef struct {
@@ -24,6 +25,8 @@ typedef struct {
     const char *text;  /* only valid during the call; NUL-terminated */
     size_t len;
     long tokens_in, tokens_out;
+    long index;        /* which call of this answer; -1 = not said */
+    const char *id, *name; /* "" = not in this piece */
 } AiEvent;
 
 typedef void (*AiEventFn)(void *ctx, const AiEvent *ev);
