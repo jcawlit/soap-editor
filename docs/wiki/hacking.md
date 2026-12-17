@@ -636,7 +636,7 @@ Drawing only reads state. Each frame is built into an ABuf (render.h):
 
 Where things are drawn: render.c (top bar, window title bars, cursor),
 render_sidebar.c (file tree, git changes), render_text.c (file text, highlighting, selection),
-render_term.c (terminal cells), render_status.c (status bar and the
+render_term.c (terminal cells; term_color.c keeps them readable), render_status.c (status bar and the
 message / prompt line). editor_geometry() gives each window's
 rectangle: g.pane_x/y/w/h[i], text starting one row below pane_y.
 

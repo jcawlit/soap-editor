@@ -14,6 +14,10 @@ Run anything:
     make && ./app
     python3 main.py
 
+Colours stay readable: text a program draws in black, dark grey or any
+colour too close to the background is lightened (or darkened on a light
+background) just enough to read. The hue stays.
+
 ## Getting out (and back)
 
     Ctrl+h/j/k/l      move to the window left / below / above / right
@@ -90,6 +94,8 @@ but costs no drawing.
 - When a mark appears: PROMPT_MS, QUIET_MS and STREAK_MS in
   src/editor_alert.c. The marks: draw_header() in src/render.c; their
   colour: ws_alert in src/theme.h.
+- How much contrast terminal text gets: TERM_MIN_CONTRAST in
+  src/term_color.h; the 16 base colours: base16 in src/term_color.c.
 - How long drawing waits for a program: PAUSE_MS, UPDATE_MS, CURSOR_MS
   and SYNC_MS in src/main.c.
 

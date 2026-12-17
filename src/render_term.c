@@ -7,18 +7,31 @@
 #include "editor.h"
 #include "render.h"
 #include "search.h"
+#include "term_color.h"
 #include "termpane.h"
 
-/* ";38;5;N" or ";38;2;R;G;B" (base 48 for the background). */
-static int color(char *s, size_t cap, int base, unsigned int c)
+/* ";38;2;R;G;B" (base 48 for the background). */
+static int rgb(char *s, size_t cap, int base, unsigned int c)
 {
-    if (c & VT_RGB)
-        return snprintf(s, cap, ";%d;2;%u;%u;%u", base, c >> 16 & 255, c >> 8 & 255, c & 255);
-    return snprintf(s, cap, ";%d;5;%u", base, c);
+    return snprintf(s, cap, ";%d;2;%u;%u;%u", base, c >> 16 & 255, c >> 8 & 255, c & 255);
+}
+
+/* The cell's colours as RGB, reverse video applied, with the text made
+ * readable on the background (term_color.h). */
+static void colours(const Theme *th, const VtCell *c, unsigned int *fg, unsigned int *bg)
+{
+    *fg = c->attr & VT_FG ? term_rgb(c->fg) : th->term_fg;
+    *bg = c->attr & VT_BG ? term_rgb(c->bg) : th->term_bg;
+    if (c->attr & VT_REVERSE) {
+        unsigned int t = *fg;
+        *fg = *bg;
+        *bg = t;
+    }
+    *fg = term_readable(*fg, *bg);
 }
 
 /* Switch to a cell's look: the theme's text colours, then the cell's own
- * attributes and palette colours (colours are dropped under NO_COLOR). */
+ * attributes and colours. Under NO_COLOR, reverse video stands in. */
 static void style(ABuf *ab, const Theme *th, const VtCell *c)
 {
     char s[96];
@@ -28,12 +41,16 @@ static void style(ABuf *ab, const Theme *th, const VtCell *c)
         n += snprintf(s + n, sizeof s - (size_t)n, ";1");
     if (c->attr & VT_UNDERLINE)
         n += snprintf(s + n, sizeof s - (size_t)n, ";4");
-    if (c->attr & VT_REVERSE)
-        n += snprintf(s + n, sizeof s - (size_t)n, ";7");
-    if (th->color && (c->attr & VT_FG))
-        n += color(s + n, sizeof s - (size_t)n, 38, c->fg);
-    if (th->color && (c->attr & VT_BG))
-        n += color(s + n, sizeof s - (size_t)n, 48, c->bg);
+    if (!th->color) {
+        if (c->attr & VT_REVERSE)
+            n += snprintf(s + n, sizeof s - (size_t)n, ";7");
+    } else if (c->attr & (VT_FG | VT_BG | VT_REVERSE)) {
+        unsigned int fg, bg;
+        colours(th, c, &fg, &bg);
+        n += rgb(s + n, sizeof s - (size_t)n, 38, fg);
+        if (bg != th->term_bg)
+            n += rgb(s + n, sizeof s - (size_t)n, 48, bg);
+    }
     if (n > 0) {
         ab_append(ab, "\x1b[", 2);
         ab_append(ab, s + 1, (size_t)n - 1);

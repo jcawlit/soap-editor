@@ -69,6 +69,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output (blocking, or as a `RunnerJob` in the background), splits argv, parses `file:line:col:` | Editor state, terminal |
 | `vterm.c`, `vterm_csi.c` | The VT100/xterm emulator: byte parser, cell grid, scrollback ring, resize (pure, no I/O) | Processes, files, drawing |
+| `term_color.c` | xterm palette → RGB, and the minimum contrast terminal text gets on the theme's background (pure) | Drawing, state |
 | `termpane.c` | A shell on a pty: `forkpty`, non-blocking reads, key encoding, `TIOCSWINSZ`, SIGHUP + reaping | Editor state |
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
 | `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
@@ -114,7 +115,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_request_claude.c`, `ai_age.c`, `ai_context.c`, `ai_config.c`, `ai_settings.c`, `ai_models.c`, `ai_sse.c`, `ai_event.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`: the file, what each setting accepts, which model on which server a role stands for; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
-| `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
+| `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept, made readable by `term_color.c`); `render_status.c` the bottom two rows | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
 The rules: use bounded `snprintf` (never `strcpy`, `sprintf` or `strcat`), check

@@ -21,6 +21,7 @@
 #include "search.h"
 #include "syntax.h"
 #include "term.h"
+#include "term_color.h"
 #include "test.h"
 #include "wrap.h"
 
@@ -590,6 +591,41 @@ static void test_vterm_sync_and_bell(void)
     vterm_free(&vt);
 }
 
+/* Black text, dark grey on black, default text on white: all readable. */
+static void test_term_colours(void)
+{
+    const unsigned int bg = 0x1f1d1b;
+    CHECK(term_rgb(VT_RGB | 0x123456) == 0x123456);
+    CHECK(term_rgb(16) == 0x000000 && term_rgb(231) == 0xffffff && term_rgb(232) == 0x080808);
+    CHECK(term_readable(0xd8cfc4, bg) == 0xd8cfc4);      /* readable: left alone */
+    for (unsigned int c = 0; c < 256; c++)
+        CHECK(term_contrast(term_readable(term_rgb(c), bg), bg) >= TERM_MIN_CONTRAST);
+    CHECK(term_contrast(term_readable(0xd8cfc4, 0xffffff), 0xffffff) >= TERM_MIN_CONTRAST);
+    CHECK(term_readable(0x000000, 0xffffff) == 0x000000);
+
+    SoapEditor *ed = on("x");
+    char *argv[] = { "/bin/cat", NULL };
+    TermPane *tp = termpane_spawn(argv, "/", 3, 20);
+    CHECK(tp != NULL);
+    if (!tp) {
+        done(ed);
+        return;
+    }
+    feed(&tp->vt, "\x1b[30mdark\x1b[0m \x1b[47mlight\x1b[0m \x1b[7mrev");
+    ABuf ab = { 0 };
+    render_term_row(ed, &ab, tp, 0, 20);
+    ab_append(&ab, "", 1);
+    CHECK(strstr(ab.data, "38;5;") == NULL);              /* never the outer palette */
+    char black[32];
+    snprintf(black, sizeof black, "38;2;%u;%u;%u", 0x28, 0x28, 0x28);
+    CHECK(strstr(ab.data, black) == NULL);                /* lifted off the background */
+    CHECK(strstr(ab.data, "48;2;200;190;178") != NULL);   /* colour 7 behind "light" */
+    CHECK(strstr(ab.data, "48;2;216;207;196") != NULL);   /* reverse: the text colour */
+    free(ab.data);
+    termpane_free(tp);
+    done(ed);
+}
+
 static void test_alerts(void)
 {
     SoapEditor *ed = on("x");
@@ -669,6 +705,7 @@ void run_feature_tests(void)
     RUN(test_languages);
     RUN(test_markdown);
     RUN(test_vterm_sync_and_bell);
+    RUN(test_term_colours);
     RUN(test_alerts);
     RUN(test_paint);
 }

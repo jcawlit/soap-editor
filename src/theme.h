@@ -13,6 +13,8 @@
 typedef struct {
     const char *name;
     int color;                 /* 0 = NO_COLOR: terminal panes drop colours too */
+    unsigned int term_fg;      /* .text's colours as 0xRRGGBB, which terminal */
+    unsigned int term_bg;      /* panes keep their programs' colours readable on */
     const char *text;          /* buffer text */
     const char *visual;        /* visual-mode selection */
     const char *search;        /* text matching the search */
@@ -80,6 +82,8 @@ static inline const Theme *theme_warm(void)
     static const Theme t = {
         .name          = "warm-charcoal",
         .color         = 1,
+        .term_fg       = 0xd8cfc4,  /* = .text */
+        .term_bg       = 0x1f1d1b,
         .text          = SGR(FG(216, 207, 196) ";" BG(31, 29, 27)),
         .visual        = SGR(FG(236, 228, 218) ";" BG(78, 66, 56)),
         .search        = SGR(FG(31, 29, 27) ";" BG(190, 160, 100)),

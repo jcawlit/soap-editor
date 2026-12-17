@@ -3,6 +3,11 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-17 — readable terminals, a sidebar per workspace
+
+- Black or dark text in a terminal is lightened until you can read it
+  on the background. See :wiki terminal
+
 ## 2026-12-17 — AI mode: the Flight Deck
 
 - In the Prompt, Enter sends also while you type; \ Enter, Ctrl+j and
