@@ -26,6 +26,7 @@ static const struct {
     { KEY_DELETE, "Del" },   { KEY_UP, "Up" },           { KEY_DOWN, "Down" },
     { KEY_LEFT, "Left" },    { KEY_RIGHT, "Right" },     { KEY_HOME, "Home" },
     { KEY_END, "End" },      { KEY_PAGE_UP, "PgUp" },    { KEY_PAGE_DOWN, "PgDn" },
+    { KEY_ALT_ENTER, "M-Enter" },
 };
 
 const char *keyconf_mode_name(int mode)

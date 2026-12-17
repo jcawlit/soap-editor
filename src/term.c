@@ -177,6 +177,8 @@ static int read_escape(void)
     int burst = byte_ready();
     if (!read_byte(&a))
         return KEY_ESC;
+    if (burst && (a == '\r' || a == '\n'))
+        return KEY_ALT_ENTER;
     if (burst && a > ' ' && a < 127 && a != '[' && a != 'O')
         return KEY_ALT(a);
     if (a != '[' && a != 'O') {

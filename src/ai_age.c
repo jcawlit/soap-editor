@@ -64,9 +64,9 @@ void ai_chat_result(const AiChat *c, size_t i, AiStrBuf *out)
         ai_strbuf_add(out, ai_strbuf_str(&b->text), b->text.len);
 }
 
-/* Results before this block may age: the AI_AGED_KEEP newest do not, nor do
- * those the model has not answered to, however many it asked for at once. */
-static size_t limit(const AiChat *c)
+/* Results before this block may age: the `keep` newest do not, nor do those
+ * the model has not answered to, however many it asked for at once. */
+static size_t limit(const AiChat *c, size_t keep)
 {
     size_t at = c->n, kept = 0, last = 0;
     for (size_t i = c->n; i-- > 0;)
@@ -78,7 +78,7 @@ static size_t limit(const AiChat *c)
         const AiBlock *b = &c->blocks[i];
         if (b->kind != AI_CALL)
             continue;
-        if (kept >= AI_AGED_KEEP && b->step != last)
+        if (kept >= keep && b->step != last)
             break;
         kept++;
         at = i;
@@ -88,7 +88,7 @@ static size_t limit(const AiChat *c)
 
 void ai_chat_prepare(AiChat *c, unsigned long long prefix)
 {
-    size_t due = 0, to = limit(c);
+    size_t due = 0, to = limit(c, AI_AGED_KEEP);
     int fresh = prefix != c->prefix; /* the cache is of no use now: use the chance */
     c->prefix = prefix;
     for (size_t i = c->aged; i < to; i++)
@@ -97,4 +97,16 @@ void ai_chat_prepare(AiChat *c, unsigned long long prefix)
         c->aged = to;
     if (fresh || due >= AI_AGED_BATCH)
         c->epoch++;
+}
+
+size_t ai_chat_compact(AiChat *c)
+{
+    size_t due = 0, to = limit(c, 0);
+    for (size_t i = c->aged; i < to; i++)
+        due += tombstone(&c->blocks[i], NULL);
+    if (to > c->aged) {
+        c->aged = to;
+        c->epoch++;
+    }
+    return due;
 }

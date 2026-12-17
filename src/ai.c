@@ -278,7 +278,9 @@ static int queue(SoapEditor *ed)
 {
     size_t len;
     char *text = draft(ed, &len); /* owned here */
-    int rc = !text ? -1 : len ? ai_steer_queue(ed, text, len) : (busy(ed), -1);
+    int rc = -1;
+    if (text && !ai_slash(ed, text, len, &rc))
+        rc = len ? ai_steer_queue(ed, text, len) : (busy(ed), -1);
     free(text);
     return rc;
 }
@@ -303,23 +305,20 @@ int ai_send(SoapEditor *ed)
     char *text = draft(ed, &len); /* owned here */
     if (!text)
         return -1;
-    int rc = -1, go = len == 3 && !memcmp(text, "/go", 3);
-    int quick = len >= 4 && !memcmp(text, "/run", 4) && (len == 4 || strchr(" \n", text[4]));
-    int launch = go || quick || (!len && !ai->failed && ai->mode == AI_SCOPE && ai_brief_ready(ai));
-    if (quick)
-        rc = ai_quick_run(ed, text + 4, len - 4);
-    else if (launch)
-        rc = ai_go(ed); /* /go, or Enter on an empty Prompt */
-    else if (len)
+    int rc = -1, said = ai_slash(ed, text, len, &rc); /* then it said what it did */
+    int go = !said && !len && !ai->failed && ai->mode == AI_SCOPE && ai_brief_ready(ai);
+    if (go)
+        rc = ai_go(ed); /* Enter on an empty Prompt */
+    else if (!said && len)
         rc = send_text(ed, text, len);
-    else if (ai->failed)
+    else if (!said && ai->failed)
         rc = retry(ed);
-    else
+    else if (!said)
         editor_error(ed, "The Prompt is empty: write something first");
     free(text);
     if (rc == 0) {
         ai_ui_to_end(ed);
-        if (!launch) /* else it said what was launched */
+        if (!said && !go) /* else it said what it did */
             editor_msg(ed, "Sent  ·  Ctrl+c stops the answer");
     }
     return rc;

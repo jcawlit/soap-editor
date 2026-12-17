@@ -55,6 +55,7 @@ typedef struct AiSession {
     AiBrief brief;       /* the Mission Brief: what runs without asking */
     AiStrBuf steer;      /* what the user sent while the AI worked: the next request takes it */
     int launched;        /* the Brief was launched: its budget counts */
+    char model_pick[AI_NAME_MAX]; /* /model NAME: this one in every mode; "" = as configured */
     long mission_steps;  /* requests since the launch */
     long mission_tokens; /* tokens since then that the server did not have yet */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
@@ -113,6 +114,10 @@ int ai_steer_busy(AiState s);          /* would a send now be queued? */
 int ai_steer_queue(SoapEditor *ed, const char *text, size_t len);
 int ai_steer_take(SoapEditor *ed);     /* the queue becomes a message: 0, or -1 + message */
 void ai_steer_return(SoapEditor *ed);  /* the turn is over: the queue goes back to the Prompt */
+
+/* ---- ai_slash.c: /commands in the Prompt ---- */
+/* Is text a /command? Then it was done: *rc is 0, or -1 + message. */
+int ai_slash(SoapEditor *ed, const char *text, size_t len, int *rc);
 
 /* ---- ai_launch.c: from SCOPE to RUN ---- */
 int ai_go(SoapEditor *ed);             /* launch the Brief, anew; 0, or -1 + message */

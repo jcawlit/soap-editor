@@ -710,13 +710,13 @@ static void test_ai_first_time(void)
 static void test_ai_keys(void)
 {
     int k[KEYCONF_SEQ_MAX];
-    CHECK(keyconf_parse_key("M-Enter", k) < 0);         /* Alt+Enter is no key... */
-    CHECK(!KEY_IS_ALT(KEY_ALT(KEY_ENTER)));
-    int p[2], in = dup(STDIN_FILENO);                   /* ...but Esc, then Enter */
+    CHECK(keyconf_parse_key("M-Enter", k) == 0 && k[0] == KEY_ALT_ENTER);
+    CHECK(!KEY_IS_ALT(KEY_ALT_ENTER));
+    int p[2], in = dup(STDIN_FILENO);                   /* Esc and Enter at once */
     CHECK(pipe(p) == 0 && dup2(p[0], STDIN_FILENO) == STDIN_FILENO);
-    CHECK(write(p[1], "\x1b\r\x1bh", 4) == 4);
-    CHECK(term_read_key() == KEY_ESC && term_read_key() == KEY_ENTER);
-    CHECK(term_read_key() == KEY_ALT('h'));
+    CHECK(write(p[1], "\x1b\r\x1bh\x1b\n", 6) == 6);
+    CHECK(term_read_key() == KEY_ALT_ENTER && term_read_key() == KEY_ALT('h'));
+    CHECK(term_read_key() == KEY_ALT_ENTER);
     if (in >= 0)
         dup2(in, STDIN_FILENO);
     else
@@ -744,18 +744,29 @@ static void test_ai_keys(void)
     finish(ed);
 }
 
-/* Enter sends from NORMAL in the Prompt, and nowhere else. */
+/* Enter sends from the Prompt, in NORMAL and while typing, and nowhere
+ * else; \ Enter, Ctrl+j and Alt+Enter are new lines there. */
 static void test_ai_enter(void)
 {
     SoapEditor *ed = ai_editor(TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
     canned(DELTA("ok"));
     keymap_handle(ed, KEY_ENTER);                       /* nothing to send */
     CHECK(ed->ai->state == AI_IDLE && strstr(ed->msg, "The Prompt is empty"));
-    type(ed, "ione");
-    keymap_handle(ed, KEY_ENTER);                       /* INSERT: a new line */
-    keymap_handle(ed, KEY_ENTER);
-    type(ed, "two");
+    type(ed, "i");
+    keymap_handle(ed, KEY_ENTER);                       /* typing, but nothing yet */
+    CHECK(ed->ai->state == AI_IDLE && strstr(ed->msg, "The Prompt is empty"));
+    type(ed, "one\\");
+    keymap_handle(ed, KEY_ENTER);                       /* \ Enter: a new line */
+    keymap_handle(ed, KEY_LF);                          /* Ctrl+j */
+    type(ed, "  two");
+    keymap_handle(ed, KEY_ALT_ENTER);                   /* keeps the indent */
+    type(ed, "x");
     CHECK(ed->ai->state == AI_IDLE && ed->ai->chat.n == 0 && ed->mode == MODE_INSERT);
+    CHECK_STR(text_of(ed->ai->prompt), "one\n\n  two\n  x");
+    keymap_handle(ed, KEY_ESC);
+    ai_ui_set_text(ed, ed->ai->prompt, "one\n\n", 5);
+    type(ed, "GA");
+    type(ed, "two");
     CHECK_STR(text_of(ed->ai->prompt), "one\n\ntwo");
     keymap_handle(ed, KEY_ESC);
     type(ed, "d");

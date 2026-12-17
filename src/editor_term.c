@@ -2,6 +2,7 @@
 #include "editor_term.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "editor.h"
@@ -55,11 +56,14 @@ static int make_room(SoapEditor *ed, TermWhere where)
     return -1;
 }
 
-int editor_term_open(SoapEditor *ed, TermWhere where)
+int editor_term_open(SoapEditor *ed, TermWhere where) { return editor_term_open_in(ed, where, NULL); }
+
+int editor_term_open_in(SoapEditor *ed, TermWhere where, const char *in)
 {
     Layout *L = &ed->layout;
     char dir[4096]; /* start where the focused window is */
-    int has_dir = window_dir(ed, dir, sizeof dir);
+    int has_dir = in ? snprintf(dir, sizeof dir, "%s", in) < (int)sizeof dir
+                     : window_dir(ed, dir, sizeof dir);
     if (make_room(ed, where) < 0)
         return -1;
     Geometry g;

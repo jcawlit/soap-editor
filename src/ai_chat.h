@@ -93,6 +93,8 @@ int ai_from_model(const AiBlock *b);             /* AI_ASSISTANT, AI_THINK, AI_C
  * comes before the conversation (the model, the tools, the system text): a
  * hash of it. */
 void ai_chat_prepare(AiChat *c, unsigned long long prefix);
+/* /compact: all results the model has answered to age now. How many did. */
+size_t ai_chat_compact(AiChat *c);
 void ai_chat_result(const AiChat *c, size_t i, AiStrBuf *out); /* call i's, as it is sent */
 
 /* ---- ai_chat_text.c: the Transcript ---- */

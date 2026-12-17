@@ -30,6 +30,7 @@ enum {
     KEY_DELETE,
     KEY_SHIFT_TAB,
     KEY_PASTE,             /* bracketed paste began: read it with term_read_paste() */
+    KEY_ALT_ENTER,         /* ESC Enter */
     KEY_ALT_BASE = 1100,   /* Alt+c (the terminal sends ESC c) is KEY_ALT(c) */
 };
 

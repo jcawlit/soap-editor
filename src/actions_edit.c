@@ -321,6 +321,8 @@ void act_insert_delete(SoapEditor *ed)
         buffer_delete_char(b, 1);
 }
 
+void act_insert_line_break(SoapEditor *ed) { act_insert_newline(ed); }
+
 /* Enter splits the line and carries over its leading whitespace. */
 void act_insert_newline(SoapEditor *ed)
 {

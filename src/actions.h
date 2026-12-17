@@ -82,6 +82,7 @@ void act_insert_escape(SoapEditor *ed);
 void act_insert_backspace(SoapEditor *ed);
 void act_insert_delete(SoapEditor *ed);
 void act_insert_newline(SoapEditor *ed);
+void act_insert_line_break(SoapEditor *ed); /* the same, but never sends the AI Prompt */
 void act_insert_tab(SoapEditor *ed);
 void act_insert_key(SoapEditor *ed, int key);      /* fallback: type a char */
 

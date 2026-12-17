@@ -32,8 +32,10 @@ For a local server that needs no key:
 ## Use it
 
     :ai            open the AI workspace, or go back to it
-    i              write in the Prompt (bottom left); Enter is a new line
-    Esc, Enter     send it: in NORMAL, Enter in the Prompt sends
+    i              write in the Prompt
+    Enter          send it, while you type or in NORMAL; Esc goes to
+                   NORMAL in the Prompt, with all of Vim's keys
+    \ Enter        a new line: the \ goes; also Ctrl+j and Alt+Enter
     Ctrl+c         stop the answer or the command; then say how to go on
     send, while it works   steer it: what you send is queued, shown as
                    "↳ queued steer: ...", and goes with its next request.
@@ -55,6 +57,17 @@ For a local server that needs no key:
     Enter, empty   in SCOPE mode with a Brief: launch it (Go); also /go
                    in the Prompt, or :ai go
     /run TASK      in the Prompt: do TASK at once in RUN mode
+
+More /commands in the Prompt; a /word that is none of them is sent as
+text:
+
+    /go            launch the Brief
+    /land, /drop   land or drop all its edits, as gal and gax
+    /compact       older tool results go to the model as one line each
+                   from now on (the Transcript keeps them)
+    /model NAME    ask [model.NAME] of ai.conf from now on, in every mode;
+                   /model alone goes back to what ai.conf says
+    /term          a terminal in the folder where the AI works
     gac, :ai context  show or hide what is pinned
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
@@ -414,8 +427,9 @@ With api = anthropic, base_url and api_key_env may be left out: they are
 https://api.anthropic.com/v1 and ANTHROPIC_API_KEY. Other named servers
 need a base_url, and send no key unless api_key_env names one. The plain
 [provider] is the server and the model called "default". Without [roles]
-it answers if it has a model, else the first [model.NAME] does. The roles
-scout, builder and reviewer are checked but not used yet.
+it answers if it has a model, else the first [model.NAME] does. builder
+answers in RUN mode, unless the Brief names a model; scout and reviewer
+are checked but not used yet.
 
 thinking only counts with api = anthropic, where newer Claude models take
 only adaptive and the older ones (before 4.6) only a number. A number must

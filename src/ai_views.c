@@ -102,10 +102,31 @@ static void second_key(SoapEditor *ed, int key)
 
 /* ---- keys ---------------------------------------------------------------------------------------- */
 
+/* Enter while typing in the Prompt: it sends, unless the line ends with \,
+ * which becomes a new line. */
+static void prompt_enter(SoapEditor *ed)
+{
+    Buffer *b = ed->ai->prompt;
+    const Line *l = buffer_line(b, b->cur.row);
+    if (b->cur.col && b->cur.col == l->len && l->s[l->len - 1] == '\\') {
+        Pos slash = { b->cur.row, l->len - 1 };
+        if (buffer_snapshot(b) == 0 && buffer_delete_range(b, slash, b->cur) == 0) {
+            b->cur = slash;
+            act_insert_newline(ed);
+        }
+        return;
+    }
+    ai_send(ed);
+}
+
 int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
 {
     const AiSession *ai = ed->ai;
     const Buffer *b = layout_buf(&ed->layout);
+    if (ai && b == ai->prompt && ed->mode == MODE_INSERT && fn == act_insert_newline) {
+        prompt_enter(ed);
+        return 1;
+    }
     if (!ai || !b || ed->mode != MODE_NORMAL)
         return 0;
     if (b == ai->brief_buf && fn == act_close_tool) {

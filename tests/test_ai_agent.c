@@ -1,8 +1,10 @@
 /* test_ai_agent.c — turns in which the model uses tools, and what the user
  * does around them: folds, the Plan, the context drawer, @mentions. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "actions.h"
@@ -580,6 +582,68 @@ static void test_ai_steer(void)
     finish(ed);
 }
 
+/* /commands in the Prompt; a /word that is none of them is sent. */
+static void test_ai_slash(void)
+{
+    SoapEditor *ed = agent_editor();
+    conf("[model.big]\nprovider = default\nmodel = maker/big\n");
+    char lines[2000] = "";
+    for (int i = 0; i < 60; i++) /* a result long enough to age */
+        snprintf(lines + strlen(lines), sizeof lines - strlen(lines), "int v%d;\n", i);
+    write_file(tmp_path("code.c"), lines);
+    answer(1, CALL(0, "r1", "read_file", "{\\\"path\\\":\\\"code.c\\\"}"));
+    answer(2, DELTA("one"));
+    ask(ed, "read it");
+    CHECK(spin(ed) && has(body(2), "int v59;"));
+
+    ask(ed, "/model nope");                                /* the Prompt keeps it */
+    CHECK(ed->msg_error && has(ed->msg, "no [model.nope]"));
+    CHECK_STR(text_of(ed->ai->prompt), "/model nope");
+    ai_ui_set_text(ed, ed->ai->prompt, "", 0);
+    keymap_handle(ed, KEY_ESC);
+    ask(ed, "/model big");
+    CHECK(!ed->msg_error && has(ed->msg, "big") && !strcmp(ed->ai->model_pick, "big"));
+    CHECK_STR(text_of(ed->ai->prompt), "");
+    keymap_handle(ed, KEY_ESC);
+    ask(ed, "/compact");
+    CHECK(has(ed->msg, "Compacted: 1 older"));
+    keymap_handle(ed, KEY_ESC);
+    answer(3, DELTA("two"));
+    ask(ed, "go on");
+    CHECK(spin(ed) && has(body(3), "maker/big") && !has(body(3), "int v59;"));
+    CHECK(has(body(3), "[Earlier read_file"));
+
+    keymap_handle(ed, KEY_ESC);
+    ask(ed, "/model");                                     /* back to ai.conf's */
+    CHECK(!ed->ai->model_pick[0]);
+    keymap_handle(ed, KEY_ESC);
+    answer(4, DELTA("three"));
+    ask(ed, "/usr/bin is a folder");                       /* not a command: sent */
+    CHECK(spin(ed) && has(body(4), "/usr/bin is a folder") && has(body(4), "maker/tiny"));
+
+    keymap_handle(ed, KEY_ESC);
+    answer(5, DELTA("four"));
+    ask(ed, "more");
+    ask(ed, "/go");                                        /* not while it works */
+    CHECK(has(ed->msg, "/go waits until the AI is done") && !ed->ai->steer.len);
+    CHECK(spin(ed));
+    ai_ui_set_text(ed, ed->ai->prompt, "", 0);
+
+    keymap_handle(ed, KEY_ESC);
+    write_file(tmp_path("ai/sh"), "#!/bin/sh\npwd > \"$0.cwd\"\n");
+    chmod(tmp_path("ai/sh"), 0700);
+    setenv("SHELL", tmp_path("ai/sh"), 1);
+    ask(ed, "/term");                                      /* where the AI works */
+    CHECK(editor_term(ed) != NULL && ed->mode == MODE_TERM);
+    for (long long end = now_ms() + 3000; now_ms() < end && access(tmp_path("ai/sh.cwd"), F_OK);)
+        nanosleep(&(struct timespec){ 0, 10000000 }, NULL);
+    char want[1100];
+    snprintf(want, sizeof want, "%s\n", ed->ai->root);
+    CHECK_STR(read_file(tmp_path("ai/sh.cwd")), want);
+    setenv("SHELL", "/bin/sh", 1);
+    finish(ed);
+}
+
 void run_ai_agent_tests(void)
 {
     RUN(test_ai_agent_loop);
@@ -589,6 +653,7 @@ void run_ai_agent_tests(void)
     RUN(test_ai_fold_keys);
     RUN(test_ai_brief_window);
     RUN(test_ai_steer);
+    RUN(test_ai_slash);
     RUN(test_ai_drawer);
     RUN(test_ai_mention_rules);
     RUN(test_ai_mention_tools);

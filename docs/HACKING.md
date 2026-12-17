@@ -84,6 +84,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_work.c` | Where the AI works, for the editor: opens it before the first edit or command, tells what is not in it, `:ai land drop resume cleanup` | git |
 | `ai_outline.c`, `ai_match.c` | What a source file defines, guessed line by line from a table of languages; literal and regular patterns, refusing those that could take very long. Pure | Files, editor state |
 | `ai_replace.c`, `ai_diff.c` | Exact, unique replacement; two texts as hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
+| `ai_slash.c` | `/commands` in the Prompt: `/go`, `/run`, `/land`, `/drop`, `/compact`, `/model`, `/term`; any other `/word` is text | Talking to the model |
 | `ai_steer.c` | Live steering: a send while the AI streams, runs a command or uses tools is queued in `ai->steer`, taken by `ai_agent_step()` as a user message, starts the next turn if the turn ends first, and goes back to the Prompt on Ctrl+c or an error | Building requests |
 | `ai_launch.c` | Go and `/run`: the clean slate (`AiChat.from`: older blocks stay in the Transcript but are not sent), the first message with the Brief, the mission's budget, which model RUN uses | The Brief's text |
 | `ai_mission.c` | The Brief's window: its text read into `ai->brief` before use (`ai_brief_sync()`), the model's changes written back once the user stops typing, the Brief as context; `:ai scope`, `:ai brief`, `:ai run` | What the Brief means |

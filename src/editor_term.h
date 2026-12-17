@@ -12,6 +12,7 @@
  * a new workspace. TERM_RIGHT / TERM_BELOW: :vs / :hs with no file. */
 typedef enum { TERM_AUTO, TERM_RIGHT, TERM_BELOW, TERM_WORKSPACE } TermWhere;
 int editor_term_open(SoapEditor *ed, TermWhere where);
+int editor_term_open_in(SoapEditor *ed, TermWhere where, const char *dir); /* NULL: as above */
 TermPane *editor_term(const SoapEditor *ed);               /* active window's, or NULL */
 size_t editor_terms(const SoapEditor *ed, TermPane **out, size_t cap); /* all live ones */
 

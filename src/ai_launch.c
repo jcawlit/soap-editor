@@ -19,7 +19,13 @@ int ai_brief_ready(const AiSession *ai)
 int ai_pick_model(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
-    const char *name = ai_strbuf_str(&ai->brief.model);
+    const char *name = ai->model_pick[0] ? ai->model_pick : ai_strbuf_str(&ai->brief.model);
+    if (ai->model_pick[0] && ai_config_use_named(&ai->conf, name) < 0) {
+        editor_error(ed, "/model %s: ai.conf has no [model.%s] any more", name, name);
+        return -1;
+    } else if (ai->model_pick[0]) {
+        return 0;
+    }
     if (ai->mode != AI_RUN) {
         ai_config_use(&ai->conf, AI_ROLE_DEFAULT);
     } else if (!*name) {
