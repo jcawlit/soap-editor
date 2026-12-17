@@ -154,6 +154,11 @@ size_t ai_command_groups(const SoapEditor *ed, pid_t out[AI_AGENTS]); /* of the 
 int ai_squad_spawn(SoapEditor *ed, const char *arg, size_t n); /* /spawn: 0, or -1 + message */
 int ai_squad_go(SoapEditor *ed);  /* Go with [agent.NAME] sections: 0, or -1 + message */
 int ai_squad_tick(SoapEditor *ed); /* those with after = start when those are done; 1 = draw */
+/* ---- ai_squad_cmd.c: the Prompt's words for them; 0, or -1 + message ---- */
+int ai_squad_land(SoapEditor *ed, const char *arg, size_t n); /* /land #N, /land all */
+int ai_squad_drop(SoapEditor *ed, const char *arg, size_t n); /* /drop #N */
+int ai_squad_term(SoapEditor *ed, const char *arg, size_t n); /* /term [#N] */
+int ai_squad_all(SoapEditor *ed, const char *note, size_t n); /* @all NOTE */
 
 /* ---- ai_steer.c: what the user says while the AI works ---- */
 int ai_steer_busy(AiState s);          /* would a send now be queued? */

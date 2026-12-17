@@ -422,6 +422,16 @@ and budget; they share the Prompt, which goes to the agent in focus.
                    else [roles] says. Two builders that may write the
                    same files are refused unless --compete
 
+Most words of the Prompt are for the agent in focus; these name others:
+
+    /land #N, /drop #N, /term #N
+                   land, drop or open a terminal in the worktree of
+                   agent N (or its name: /land search)
+    /land all      every agent's edits, from #1 on, one after another;
+                   the first that cannot land (a conflict, an agent at
+                   work) stops it, and soap says what landed before
+    @all NOTE      every agent at work gets NOTE with its next request
+
 An agent that is not in focus and asks to run a command waits for you
 and says so, while the others go on: put it in focus (1-6 in the
 Mission) and answer it.

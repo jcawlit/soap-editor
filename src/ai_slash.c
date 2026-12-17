@@ -6,7 +6,6 @@
 #include "ai.h"
 #include "ai_ui.h"
 #include "editor.h"
-#include "editor_term.h"
 
 static int idle(SoapEditor *ed, const char *what)
 {
@@ -30,15 +29,15 @@ static int do_run(SoapEditor *ed, const char *arg, size_t n)
 
 static int do_land(SoapEditor *ed, const char *arg, size_t n)
 {
-    (void)arg;
-    (void)n;
+    if (n) /* #N, a name, all */
+        return ai_squad_land(ed, arg, n);
     return idle(ed, "/land") ? ai_land(ed) : -1;
 }
 
 static int do_drop(SoapEditor *ed, const char *arg, size_t n)
 {
-    (void)arg;
-    (void)n;
+    if (n)
+        return ai_squad_drop(ed, arg, n);
     return idle(ed, "/drop") ? ai_drop(ed, 0) : -1;
 }
 
@@ -86,13 +85,7 @@ static int do_model(SoapEditor *ed, const char *arg, size_t n)
 
 static int do_term(SoapEditor *ed, const char *arg, size_t n)
 {
-    (void)arg;
-    (void)n;
-    const AiSession *ai = ed->ai;
-    const char *dir = ai->work.kind != AI_WT_NONE && ai->work.root ? ai->work.root : ai->root;
-    if (ai_ui_tool_window(ed) < 0)
-        return -1;
-    return editor_term_open_in(ed, TERM_BELOW, dir);
+    return ai_squad_term(ed, arg, n);
 }
 
 static const struct {
@@ -104,8 +97,25 @@ static const struct {
     { "spawn", do_spawn },
 };
 
+/* "@all NOTE": to every agent at work. */
+static int to_all(SoapEditor *ed, const char *text, size_t len, int *rc)
+{
+    if (len < 4 || memcmp(text, "@all", 4) || (len > 4 && !strchr(" \n", text[4])))
+        return 0;
+    text += 4;
+    len -= 4;
+    while (len && strchr(" \n", *text)) {
+        text++;
+        len--;
+    }
+    *rc = ai_squad_all(ed, text, len);
+    return 1;
+}
+
 int ai_slash(SoapEditor *ed, const char *text, size_t len, int *rc)
 {
+    if (to_all(ed, text, len, rc))
+        return 1; /* (the Prompt is empty if it went) */
     if (!len || text[0] != '/')
         return 0;
     size_t word = 1;

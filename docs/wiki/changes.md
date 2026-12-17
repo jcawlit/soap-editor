@@ -25,6 +25,9 @@ you change something you can see or use (:wiki wiki shows how).
 - Several agents can work at once: /spawn starts one on a goal, with its
   own conversation, worktree and commands; one that waits for an answer
   does not stop the others. See :wiki ai
+- /land #N, /drop #N and /term #N act on one agent; /land all lands
+  each agent's edits in turn and stops at the first conflict; @all NOTE
+  steers every agent at work. See :wiki ai
 - With several agents the left side lists the Squad: what each does,
   its tokens, whether it waits or asks; 1-6 puts one in focus, with its
   Transcript, Spotlight and diff. See :wiki ai

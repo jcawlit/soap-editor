@@ -124,7 +124,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_roster.c       Mission & Map: the Brief at a glance, where the AI has been
     ai_orch.c         several agents: each one's part of the session, moved
                       in and out; ai_squad.c who works (Go with sections,
-                      /spawn, after =)
+                      /spawn, after =); ai_squad_cmd.c /land #N,
+                      /land all, /drop #N, /term #N, @all
     ai_text.c         the text in its buffers, cursors that follow
     ai_bars.c         its part of the title bars and the status bar
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf

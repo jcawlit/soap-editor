@@ -108,6 +108,8 @@ static void test_orch_three(void)
     spawn(ed, "/spawn boss x", 0);
     CHECK(has(ed->msg, "/spawn builder|reviewer|scout"));
     CHECK(ed->ai->nagents == 4 && ed->ai->focus == 0 && ed->ai->state == AI_IDLE);
+    spawn(ed, "@all keep it short", 1);                  /* each at work gets it */
+    CHECK(has(ed->msg, "To 3 agents") && ed->ai->chat.n == 0 && !has(text_of(ed->ai->prompt), "keep"));
     ed->msg[0] = '\0'; /* as the next key does */
 
     size_t most = 0;
@@ -124,6 +126,7 @@ static void test_orch_three(void)
     CHECK(has(sent("alpha", 2), "met") && has(text_of(part(ed, 1)->transcript), "alpha done"));
     CHECK(has(sent("beta", 2), "met") && has(text_of(part(ed, 2)->transcript), "beta done"));
     CHECK(has(sent("alpha", 1), "alpha-task") && !has(sent("alpha", 1), "beta-task"));
+    CHECK(has(sent("alpha", 2), "keep it short") && has(sent("beta", 2), "keep it short"));
     CHECK(!has(transcript(ed), "alpha") && ed->ai->chat.n == 0); /* the lead's */
     /* gamma waits, but asks nobody while it is not in focus */
     CHECK(part(ed, 3)->state == AI_APPROVE && ed->mode != MODE_AI_APPROVE);
@@ -142,6 +145,8 @@ static void test_orch_three(void)
     CHECK(!has(transcript(ed), "asked"));                /* refused */
     CHECK(ai_orch_focus(ed, 9) < 0 && has(ed->msg, "There is no agent #10"));
     CHECK(ai_orch_focus(ed, 0) == 0 && pane_with(ed, lead) != SIZE_MAX);
+    spawn(ed, "@all anyone?", 0);
+    CHECK(has(ed->msg, "No agent is at work"));
     finish(ed);
 }
 
@@ -219,6 +224,60 @@ static void test_orch_brief(void)
     CHECK(ed->ai->focus == 2 && has(ed->msg, "There are 4 agents"));
     type(ed, "1");
     CHECK(ed->ai->focus == 0);
+
+    /* /term #2 opens where alpha works; /land all lands each in turn */
+    write_file(tmp_path("ai/sh"), "#!/bin/sh\npwd > \"$0.cwd\"\n");
+    chmod(tmp_path("ai/sh"), 0700);
+    unlink(tmp_path("ai/sh.cwd"));
+    setenv("SHELL", tmp_path("ai/sh"), 1);
+    spawn(ed, "/term #2", 1);
+    for (long long end = now_ms() + 3000; now_ms() < end && access(tmp_path("ai/sh.cwd"), F_OK);)
+        spin_once(ed);
+    char want[1100];
+    snprintf(want, sizeof want, "%s\n", part(ed, 1)->work.root);
+    CHECK_STR(read_file(tmp_path("ai/sh.cwd")), want);
+    setenv("SHELL", "/bin/sh", 1);
+    spawn(ed, "/land #9", 0);
+    CHECK(has(ed->msg, "No agent is called #9: #1-#4"));
+    spawn(ed, "/land all", 1);
+    CHECK(has(ed->msg, "Landed #2 alpha, #3 beta: on disk, not staged"));
+    CHECK(has(read_file(IN_REPO("code.c")), "8\nnine\n10") && !strcmp(read_file(IN_REPO("other.c")), "x\nwhy\n"));
+    spawn(ed, "/land all", 1);
+    CHECK(has(ed->msg, "No agent has edits to land"));
+    finish(ed);
+    rm_rf(tmp_path("repo"));
+}
+
+/* /land all lands one agent after another, and stops at the first that
+ * cannot: two that competed on the same line. /drop #N drops one. */
+static void test_orch_land_in_turn(void)
+{
+    static const char brief[] = "# Mission: Two ways\n"
+        "[agent.alpha]\nrole = builder\nmode = compete\nwrite = code.c\nsteps = alpha-task\n"
+        "[agent.beta]\nrole = builder\nmode = compete\nwrite = code.c\nsteps = beta-task\n"
+        "[agent.gamma]\nrole = builder\nwrite = other.c\nsteps = gamma-task\n";
+    SoapEditor *ed = brief_editor(brief);
+    reply("alpha", 1, EDIT("a", "code.c", "9\\\\n", "nine\\\\n"));
+    reply("alpha", 2, DELTA("alpha done"));
+    reply("beta", 1, EDIT("b", "code.c", "9\\\\n", "NINE\\\\n"));
+    reply("beta", 2, DELTA("beta done"));
+    reply("gamma", 1, EDIT("g", "other.c", "y\\\\n", "why\\\\n"));
+    reply("gamma", 2, DELTA("gamma done"));
+    ai_ui_clear_prompt(ed);
+    ask(ed, "/go");
+    CHECK(has(ed->msg, "Launched 3 agents"));
+    for (long long end = now_ms() + 10000; now_ms() < end;) {
+        spin_once(ed);
+        if (part(ed, 1)->done && part(ed, 2)->done && part(ed, 3)->done)
+            break;
+    }
+    spawn(ed, "/drop gamma", 1);                          /* once more to do it */
+    CHECK(has(ed->msg, "once more to do it"));
+    spawn(ed, "/drop gamma", 1);
+    CHECK(has(ed->msg, "Dropped the AI's copy"));
+    spawn(ed, "/land all", 0);
+    CHECK(has(ed->msg, "Landed #2 alpha; then #3 beta: Landed with conflicts"));
+    CHECK(has(read_file(IN_REPO("code.c")), "<<<<<<<") && !strcmp(read_file(IN_REPO("other.c")), "x\ny\n"));
     finish(ed);
     rm_rf(tmp_path("repo"));
 }
@@ -243,5 +302,6 @@ void run_ai_orch_tests(void)
 {
     RUN(test_orch_three);
     RUN(test_orch_brief);
+    RUN(test_orch_land_in_turn);
     RUN(test_orch_after_failed);
 }
