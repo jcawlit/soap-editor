@@ -310,7 +310,7 @@ static void test_review_keys_elsewhere(void)
 static void test_stage_turn(void)
 {
     SoapEditor *ed = agent_editor();
-    CHECK(ed->ai->mode == AI_STAGE);
+    CHECK(ed->ai->mode == AI_RUN);
     answer(1, CALL(0, "c1", "edit_file", "{\\\"path\\\":\\\"code.c\\\",\\\"old_str\\\":\\\"int b;\\\","
                                          "\\\"new_str\\\":\\\"long b;\\\"}")
               CALL(1, "c2", "edit_file", "{\\\"path\\\":\\\"code.c\\\",\\\"old_str\\\":\\\"int\\\","
@@ -319,14 +319,14 @@ static void test_stage_turn(void)
     answer(3, DELTA("Done."));
     ask(ed, "@code.c longer");
     CHECK(spin(ed) && !ed->ai->failed);
-    CHECK(has(body(1), "STAGE mode") && has(body(1), "\"name\":\"edit_file\""));
+    CHECK(has(body(1), "RUN mode") && has(body(1), "\"name\":\"edit_file\""));
     CHECK(has(body(2), "Edited code.c (+1 -1)\\n@@ -1,3 +1,3 @@\\n") && has(body(2), "-   2 | int b;\\n+   2 | long b;"));
     CHECK(has(body(2), "Error: old_str is in the file 2 times") && has(body(2), "[soap: there is no git here"));
     CHECK(has(body(3), "   1 | int a;\\n   2 | long b;\\n   3 | int c;"));
     CHECK(has(transcript(ed), "▸ edit_file code.c (+1 -1)\n") &&
           has(transcript(ed), "1 edit to review in 1 file: :ai diff shows them"));
     check_in_step(ed);
-    CHECK_STR(text_of(ed->ai->plan), "");
+    CHECK_STR(text_of(ed->ai->brief_buf), "");
     CHECK_STR(read_file(tmp_path("code.c")), "int a;\nlong b;\nint c;\n");
     CHECK(drawn(ed, "1hunk · no-git: snapshot]") && has(transcript(ed), "changes your files directly"));
     command(ed, "ai land");

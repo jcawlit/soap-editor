@@ -13,6 +13,13 @@ you change something you can see or use (:wiki wiki shows how).
 - The question has `s`: add the program to the mission's run scope, so
   that it does not ask again. It replaces `a` (allow session). See
   :wiki ai
+- PLAN and STAGE are now SCOPE and RUN. In SCOPE the model writes a
+  Mission Brief (:ai brief): title, write and run scope, budget, steps
+  and a map of the code. You edit it as any text; it replaces the Plan,
+  and answers no longer go into it. See :wiki ai
+- In RUN the Brief is the scope: edits outside `write` are refused, and
+  the model checks off its steps. :ai plan and :ai stage are now
+  :ai scope and :ai run. See :wiki ai
 
 ## 2026-12-16 — AI mode: several models and servers
 

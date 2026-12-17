@@ -22,7 +22,7 @@
 static void test_ai_agent_loop(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     answer(1, DELTA("Let me look.") CALL(0, "c1", "read_file", "{\\\"path\\\":\\\"code.c\\\"}")
               CALL(1, "c2", "edit_file", "{\\\"path\\\":\\\"code.c\\\"}"));
     answer(2, CALL(0, "c3", "search_grep", "{\\\"pattern\\\":\\\"int b\\\",\\\"glob\\\":\\\"code.c\\\"}"));
@@ -33,15 +33,15 @@ static void test_ai_agent_loop(void)
     CHECK_STR(transcript(ed),
               YOU "plan\n\n" AI "Let me look.\n\n"
               "▸ read_file code.c:1-3 (3 lines)\n"
-              "▸ edit_file (there is no such tool in PLAN mode, only read_file, file_outline, search_grep, list_files)\n"
+              "▸ edit_file (there is no such tool in SCOPE mode, only read_file, file_outline, search_grep, list_files, update_brief)\n"
               "▸ search_grep \"int b\" code.c (1 match)\n\n1. Change b.");
     check_in_step(ed);
     CHECK_STR(read_file(tmp_path("code.c")), "int a;\nint b;\nint c;\n");
-    CHECK(has(body(1), "\"tools\":[{\"type\":\"function\"") && has(body(1), "PLAN mode"));
+    CHECK(has(body(1), "\"tools\":[{\"type\":\"function\"") && has(body(1), "SCOPE mode"));
     CHECK(has(body(2), "\"tool_call_id\":\"c1\",\"content\":\"[code.c:1-3 of 3]\\n   1 | int a;"));
     CHECK(has(body(2), "\"tool_call_id\":\"c2\",\"content\":\"Error: there is no such tool"));
     CHECK(has(body(3), "\"tool_call_id\":\"c3\",\"content\":\"code.c:2: int b;\\n[1 match"));
-    CHECK_STR(text_of(ed->ai->plan), "1. Change b.");
+    CHECK_STR(text_of(ed->ai->brief_buf), "");           /* an answer is no Brief */
     CHECK(has(text_of(ed->ai->log), "── read_file {\"path\":\"code.c\"}\n[code.c:1-3 of 3]\n   1 | int a;"));
 
     command(ed, "ai log");
@@ -62,7 +62,7 @@ static void test_ai_agent_loop(void)
 static void test_ai_agent_results(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     AiStrBuf big = { 0 };
     for (int i = 0; i < 400; i++)
         ai_strbuf_printf(&big, "row %03d %0200d\n", i, i);
@@ -93,7 +93,7 @@ static void test_ai_agent_results(void)
 static void test_ai_agent_fails(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     answer(1, CALL(0, "a", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}"));
     answer(2, DELTA("half") CALL(0, "b", "list_files", "{}") "data: {\"error\":{\"message\":\"boom\"}}\n\n");
     answer(3, DELTA("fine"));
@@ -139,7 +139,7 @@ static void test_ai_agent_interrupt(void)
     static const char sse[] = DELTA("hm") CALL(0, "a", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}")
                               CALL(1, "b", "read_file", "{\\\"path\\\":\\\"code.c\\\"}");
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     AiSession *ai = ed->ai;
     for (size_t cut = 0; cut <= sizeof sse + 2; cut += cut < sizeof sse - 1 ? 13 : 1) {
         size_t tools = cut < sizeof sse ? 0 : cut - sizeof sse;
@@ -176,7 +176,7 @@ static void test_ai_agent_interrupt(void)
 static void test_ai_fold_keys(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     answer(1, CALL(0, "a", "read_file", "{\\\"path\\\":\\\"code.c\\\"}")
               CALL(1, "b", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}"));
     answer(2, DELTA("end"));
@@ -220,61 +220,84 @@ static void test_ai_fold_keys(void)
     finish(ed);
 }
 
-/* ---- the Plan ---------------------------------------------------------------------------------------- */
+/* ---- the Mission Brief ---------------------------------------------------------------------------- */
 
-static void test_ai_plan(void)
+#define FIX_B "{\\\"title\\\":\\\"Fix b\\\",\\\"write\\\":[\\\"code.c\\\"],\\\"run\\\":[\\\"make\\\"]," \
+              "\\\"steps\\\":[\\\"Change b\\\",\\\"Test\\\"],\\\"map\\\":[\\\"code.c:2  b\\\"]}"
+#define FIX_B_TEXT "# Mission: Fix b\nwrite  = code.c\nrun    = make\nbudget = 25 steps, 80k tok\n\n" \
+                   "## Steps\n[ ] 1. Change b\n[ ] 2. Test\n\n## Codebase Map\n- code.c:2  b"
+
+static void test_ai_brief_window(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
-    Buffer *p = ed->ai->plan;
-    for (int i = 1; i <= 4; i++)
-        answer(i, i == 1 ? DELTA("# One") : i == 2 ? DELTA("# Two") : i == 3 ? DELTA("# Three")
-                                                                           : DELTA("# Four"));
-    ask(ed, "q");
-    CHECK(spin(ed) && !has(body(1), "The plan"));
+    ed->ai->mode = AI_SCOPE;
+    Buffer *p = ed->ai->brief_buf;
+    answer(1, CALL(0, "b1", "update_brief", FIX_B));
+    answer(2, DELTA("Fix b in code.c: launch it when it looks right."));
+    answer(3, DELTA("ok"));
+    ask(ed, "fix b");
+    CHECK(spin(ed) && !ed->ai->failed);
+    CHECK_STR(text_of(p), FIX_B_TEXT);
+    CHECK(has(body(1), "SCOPE mode") && has(body(1), "\"name\":\"update_brief\""));
+    CHECK(has(body(2), "\"tool_call_id\":\"b1\",\"content\":\"The Brief has changed (title, write, "
+                       "run, steps, map). 0 of 2 steps are done. Once it is complete"));
+    CHECK(has(transcript(ed), "▸ update_brief title, write, run, steps, map (0/2 steps)"));
+    ask(ed, "thanks");
+    CHECK(spin(ed) && !has(body(3), "The Mission Brief"));   /* it wrote it */
+
     type(ed, "gam");
-    CHECK(editor_buf(ed) == ed->ai->diff && drawn(ed, "[AI:STAGE ") && has(ed->msg, "STAGE"));
+    CHECK(editor_buf(ed) == ed->ai->diff && drawn(ed, "[AI:RUN ") && has(ed->msg, "RUN"));
     type(ed, "gam");
-    CHECK(editor_buf(ed) == p && drawn(ed, "# One") && has(ed->msg, "PLAN") &&
-          drawn(ed, "[AI:PLAN "));
-    CHECK(layout_ws(&ed->layout)->panes[layout_ws(&ed->layout)->active].col == 1);
-    type(ed, "A, mine");
+    CHECK(editor_buf(ed) == p && drawn(ed, "# Mission: Fix b") && has(ed->msg, "SCOPE") &&
+          drawn(ed, "[AI:SCOPE "));
+    command(ed, "8");
+    type(ed, "o[ ] 3. Mine");
     keymap_handle(ed, KEY_ESC);
-    CHECK_STR(text_of(p), "# One, mine");
     type(ed, "q");
     CHECK(editor_buf(ed) != p);
-    command(ed, "ai plan");
-    CHECK(editor_buf(ed) == p);
-    CHECK_STR(text_of(p), "# One, mine");               /* closing it loses nothing */
+    command(ed, "ai brief");
+    CHECK(editor_buf(ed) == p && has(text_of(p), "[ ] 2. Test\n[ ] 3. Mine\n"));
+    answer(4, DELTA("ok"));
+    ask(ed, "and mine");                                /* the user's version goes along */
+    CHECK(spin(ed) && has(body(4), "The Mission Brief, as the user sees it") &&
+          has(body(4), "[ ] 3. Mine") && ed->ai->brief.nsteps == 3);
 
-    ask(ed, "r");
-    CHECK(spin(ed) && has(body(2), "The plan, as the user edited it\\n\\n```\\n# One, mine\\n```"));
-    CHECK_STR(text_of(p), "# Two");
-    command(ed, "ai plan");
+    command(ed, "ai brief");                            /* an error: the last good one counts */
+    type(ed, "ggObogus");
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ai_brief_sync(ed) < 0 && has(ed->msg, "The Brief, line 1: expected key = value"));
+    CHECK(ed->ai->brief.nsteps == 3 && !strcmp(ed->ai->brief.title.s, "Fix b"));
     type(ed, "u");
-    CHECK_STR(text_of(p), "# One, mine");               /* the user's version */
-    keymap_handle(ed, CTRL_KEY('r'));
-    CHECK_STR(text_of(p), "# Two");
+    CHECK(ai_brief_sync(ed) == 0);
 
-    ask(ed, "s");                                       /* not while the user types in it */
-    command(ed, "ai plan");
+    answer(5, CALL(0, "b2", "update_brief", "{\\\"step_active\\\":1}"));
+    answer(6, DELTA("ok"));
+    ask(ed, "go on");                                   /* not while the user types in it */
+    command(ed, "ai brief");
     type(ed, "ix");
     CHECK(spin(ed));
-    CHECK_STR(text_of(p), "x# Two");
+    CHECK(has(text_of(p), "x# Mission: Fix b") && has(text_of(p), "[ ] 1. Change b"));
     keymap_handle(ed, KEY_ESC);
     ai_tick(ed, now_ms());
-    CHECK_STR(text_of(p), "# Three");
+    CHECK(has(text_of(p), "\n[>] 1. Change b\n") && !has(text_of(p), "x# Mission"));
     type(ed, "u");
-    CHECK_STR(text_of(p), "x# Two");
+    CHECK(has(text_of(p), "x# Mission"));
+    type(ed, "u");
 
-    type(ed, "q");
-    command(ed, "ai stage");
-    CHECK(ed->ai->mode == AI_STAGE && editor_buf(ed) == ed->ai->diff);
-    answer(4, DELTA("Done."));
-    ask(ed, "go");                                      /* what it staged is no plan */
-    CHECK(spin(ed) && has(body(4), "x# Two") && has(body(4), "STAGE mode"));
-    CHECK_STR(text_of(p), "x# Two");
-    command(ed, "qa");                                  /* a Plan is no unsaved file */
+    command(ed, "ai run");                              /* the scope holds */
+    CHECK(ed->ai->mode == AI_RUN && editor_buf(ed) == ed->ai->diff);
+    answer(7, CALL(0, "w", "write_file", "{\\\"path\\\":\\\"other.c\\\",\\\"content\\\":\\\"x\\\"}")
+              CALL(1, "u", "update_brief", "{\\\"write\\\":[\\\"**\\\"]}")
+              CALL(2, "d", "update_brief", "{\\\"step_done\\\":1}"));
+    answer(8, DELTA("Done."));
+    ask(ed, "go");
+    CHECK(spin(ed) && has(body(7), "RUN mode") && access(tmp_path("other.c"), F_OK) != 0);
+    CHECK(has(body(8), "directly]\\nError: it is outside the mission's write scope (write = code.c)"));
+    CHECK(has(body(8), "\"tool_call_id\":\"u\",\"content\":\"Error: the mission runs"));
+    CHECK(has(body(8), "\"tool_call_id\":\"d\",\"content\":\"The Brief has changed (step_done). "
+                       "1 of 3 steps are done.\""));
+    CHECK(has(text_of(p), "[x] 1. Change b"));
+    command(ed, "qa");                                  /* a Brief is no unsaved file */
     CHECK(ed->quit);
     finish(ed);
 }
@@ -284,7 +307,7 @@ static void test_ai_plan(void)
 static void test_ai_drawer(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     const Workspace *w = layout_ws(&ed->layout);
     write_file(tmp_path("second.txt"), "2nd\n");
     for (int i = 1; i <= 3; i++)
@@ -347,7 +370,7 @@ static void refuses(SoapEditor *ed, const char *text, const char *why)
 static void test_ai_mention_rules(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     mkdir(tmp_path("hid"), 0700);
     write_file(tmp_path(".env"), "TOP SECRET\n");
     write_file(tmp_path("hid/x.txt"), "TOP SECRET\n");
@@ -461,7 +484,7 @@ static void test_ai_claude_turn(void)
     CHECK(has(text_of(ed->ai->payload), "POST https://x.example/v1/messages\n\nx-api-key: (the value"));
     CHECK(has(text_of(ed->ai->payload), "had 1000 tokens; the server still had 900"));
     CHECK(!has(text_of(ed->ai->payload), SECRET));
-    ed->ai->mode = AI_PLAN;                             /* other tools: signatures no longer hold */
+    ed->ai->mode = AI_SCOPE;                             /* other tools: signatures no longer hold */
     answer(4, STOP("refusal"));
     ask(ed, "and now");
     CHECK(spin(ed) && ed->msg_error && has(ed->msg, "content filter") && !has(body(4), "SIG1"));
@@ -496,7 +519,7 @@ static void test_ai_thinking(void)
 static void test_ai_mention_tools(void)
 {
     SoapEditor *ed = agent_editor();
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     for (int i = 1; i <= 3; i++)
         answer(i, DELTA("ok"));
     command(ed, "ws 1");
@@ -527,7 +550,7 @@ void run_ai_agent_tests(void)
     RUN(test_ai_agent_fails);
     RUN(test_ai_agent_interrupt);
     RUN(test_ai_fold_keys);
-    RUN(test_ai_plan);
+    RUN(test_ai_brief_window);
     RUN(test_ai_drawer);
     RUN(test_ai_mention_rules);
     RUN(test_ai_mention_tools);

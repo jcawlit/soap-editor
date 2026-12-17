@@ -8,7 +8,6 @@
 #include "ai_brief.h"
 #include "ai_json.h"
 #include "ai_outline.h"
-#include "runner.h"
 
 #define LINE_MAX_ARG 100000000 /* a line number above this is a mistake */
 #define DEPTH_MAX 32
@@ -192,6 +191,13 @@ static void run_cmd(Call *c)
     ai_strbuf_free(&why);
 }
 
+static void update_brief(Call *c)
+{
+    ai_brief_tool(c->env, &c->args, c->r);
+    if (c->r->failed)
+        fail(c->r, ai_strbuf_str(&c->r->brief));
+}
+
 /* ---- the table ----------------------------------------------------------------------------------- */
 
 #define OBJECT(args) "{\"type\":\"object\",\"properties\":{" args INTENT "}"
@@ -201,11 +207,13 @@ static void run_cmd(Call *c)
 #define INTENT "\"intent\":{\"type\":\"string\",\"description\":\"Why, for the user to read; " \
                "at most 80 characters\"}"
 #define NEEDS(list) ",\"required\":[" list "]}"
+#define LIST(name, help) "\"" name "\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," \
+                         "\"description\":\"" help "\"},"
 #define PATH STRING("path", "Relative to the project")
 #define GLOB STRING("glob", "Which files: \\\"*.c\\\" (in any folder), \\\"src/**/*.h\\\", " \
                     "\\\"docs\\\" (all in that folder). No {a,b}. Leave it out for all files.")
 
-enum { ALWAYS, IN_STAGE, IF_EXEC }; /* in STAGE mode; if ai.conf lets a command run */
+enum { ALWAYS, IN_STAGE, IF_EXEC }; /* in RUN mode; if a command may run */
 
 static const struct {
     const char *name;
@@ -258,6 +266,22 @@ static const struct {
       "outside the project ask the user first. It has no input and 10 minutes. It sees your "
       "edits.",
       OBJECT(STRING("cmd", "For example: make test 2>&1 | tail -20")) NEEDS("\"cmd\"") },
+    { "update_brief", ALWAYS, update_brief,
+      "Write the Mission Brief: the task as the user launches it. Before the launch, set the "
+      "title, write (where edits may go), run (the commands that check the work), budget, "
+      "steps and map; each replaces what was there. Once the mission runs, mark steps with "
+      "step_active, step_done or step_failed, and add map entries; the rest is the user's.",
+      OBJECT(STRING("title", "One line")
+             LIST("write", "Globs, as few as will do: \\\"src/ai_search.c\\\", \\\"tests/\\\", "
+                           "\\\"docs/*.md\\\"")
+             LIST("run", "Exact commands, which then run without asking: \\\"make\\\", "
+                         "\\\"make test\\\"")
+             STRING("budget", "Requests and tokens: \\\"20 steps, 60k tok\\\"")
+             LIST("steps", "What to do, in order, without numbers")
+             LIST("map", "Places that matter: \\\"src/a.c:22  what is there\\\"")
+             WHOLE("step_active", "The step now worked on, from 1")
+             WHOLE("step_done", "A step that is done, from 1")
+             WHOLE("step_failed", "A step that cannot be done, from 1")) "}" },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
 
@@ -307,7 +331,7 @@ void ai_tools_json(AiStrBuf *out, AiApi api, int stage, int exec)
 static void no_such_tool(AiToolResult *r, int stage, int exec)
 {
     AiStrBuf why = { 0 }; /* freed below */
-    ai_strbuf_printf(&why, "there is no such tool in %s mode, only", stage ? "STAGE" : "PLAN");
+    ai_strbuf_printf(&why, "there is no such tool in %s mode, only", stage ? "RUN" : "SCOPE");
     const char *sep = " ";
     for (size_t i = 0; i < NTOOLS; i++)
         if (available(i, stage, exec)) {

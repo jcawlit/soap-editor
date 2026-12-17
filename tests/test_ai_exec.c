@@ -490,7 +490,7 @@ static void test_ai_exec_tool(void)
     CHECK(strstr(check(&env, "cat a.c > b"), "in SCOPE mode commands only read"));
     CHECK(strstr(check(&env, "cat $X"), "SCOPE mode runs no shell syntax"));
     parse(&c, "[exec]\nallow = cat\n", NULL);             /* plan is empty: no such tool */
-    CHECK(strstr(check(&env, "cat a.c"), "no such tool in PLAN mode"));
+    CHECK(strstr(check(&env, "cat a.c"), "no such tool in SCOPE mode"));
     env.conf = NULL;
     CHECK(strstr(check(&env, "cat a.c"), "no such tool"));
     free(root);

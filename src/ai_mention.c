@@ -54,8 +54,9 @@ AiToolEnv ai_tool_env(SoapEditor *ed)
     AiSession *ai = ed->ai;
     AiToolEnv env = user_env(ed);
     env.work = &ai->work;
-    env.stage = ai->mode == AI_STAGE;
+    env.stage = ai->mode == AI_RUN;
     env.brief = env.stage ? &ai->brief : NULL;
+    env.mission = &ai->brief;
     if (ai->work.kind == AI_WT_GIT) { /* its own files: none of them is open here */
         env.root = ai->work.root;
         env.rules = ai->root;
@@ -276,25 +277,6 @@ static int put_file(SoapEditor *ed, AiFs *fs, AiPin *p, AiStrBuf *out)
     return blocked;
 }
 
-/* The Plan: in STAGE mode, as that is what it is for; in PLAN only if the
- * user changed it, since the model knows what it wrote. */
-static void put_plan(AiSession *ai, AiStrBuf *out)
-{
-    const Buffer *b = ai->plan;
-    size_t len;
-    int edited = b->edits != ai->plan_edits;
-    if ((!edited && ai->mode == AI_PLAN) || (b->nlines == 1 && !b->lines[0].len))
-        return;
-    char *s = buffer_get_range(b, (Pos){ 0, 0 },
-                               (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, &len);
-    unsigned long long h = s ? ai_hash(AI_HASH_START, s, len) : 0;
-    if (s && h != ai->plan_sent)
-        ai_context_put(out, edited ? "The plan, as the user edited it" : "The plan", s, len);
-    ai->plan_sent = h;
-    out->oom |= !s;
-    free(s);
-}
-
 /* 1 = something sent before may not be sent any more. */
 static int put_pins(SoapEditor *ed, AiFs *fs, AiStrBuf *out)
 {
@@ -316,7 +298,7 @@ void ai_pins_withdraw(AiSession *ai)
 {
     ai_chat_unpin(&ai->chat);
     ai_context_forget(&ai->pins);
-    ai->plan_sent = 0;
+    ai->brief_sent = 0;
     ai->withdrawn++;
 }
 
@@ -336,7 +318,7 @@ int ai_context_text(SoapEditor *ed, AiStrBuf *out)
     if (rc < 0)
         editor_error(ed, "%s", ai_strbuf_str(&why));
     ai_allowed_secrets(ed, &fs.secrets);
-    put_plan(ai, &items);
+    ai_put_brief(ed, &items);
     if (items.len) {
         ai_strbuf_puts(out, out->len ? "\n\n" : "");
         ai_context_intro(out);

@@ -56,18 +56,29 @@ void ai_ui_to_end(SoapEditor *ed);
 void ai_ui_clear_prompt(SoapEditor *ed);     /* u brings the text back */
 int ai_ui_add_to_prompt(SoapEditor *ed, const char *text, size_t len); /* 0 or -1 */
 
-/* ai_views.c: the Plan, the drawer, the log. */
-int ai_ui_plan(SoapEditor *ed);              /* plan_due into the Plan; 0 = not now */
+/* ai_mission.c: the Mission Brief's window, *ai:brief*. */
+/* The window's text into ai->brief, if the user has changed it. 0, or -1 +
+ * message: it has an error, and the last Brief that had none counts. */
+int ai_brief_sync(SoapEditor *ed);
+/* ai->brief has changed: its text into the window, now or once the user
+ * stops typing there; the model knows it. */
+void ai_brief_changed(SoapEditor *ed, int by_model);
+int ai_ui_brief(SoapEditor *ed);             /* the text that waits; 0 = not now */
+int ai_show_brief(SoapEditor *ed);           /* :ai brief; 0, or -1 + message */
+int ai_show_scope(SoapEditor *ed);           /* :ai scope: SCOPE mode and the Brief */
+int ai_show_run(SoapEditor *ed);             /* RUN mode and the diff */
+/* The Brief for the next message, if the model does not have it as it is. */
+void ai_put_brief(SoapEditor *ed, AiStrBuf *out);
+
+/* ai_views.c: the drawer, the log. */
 void ai_ui_drawer_refresh(SoapEditor *ed);   /* the pins have changed */
-int ai_show_plan(SoapEditor *ed);            /* :ai plan ...; 0, or -1 + message */
-int ai_show_stage(SoapEditor *ed);           /* both switch the mode too */
 int ai_show_log(SoapEditor *ed);
 int ai_toggle_drawer(SoapEditor *ed);
 /* Some keys do something else in these windows: dd in the drawer, q in it
- * and in the Plan, a x r in the diff (ai_review.c). 1 if this was one of them. */
+ * and in the Brief, a x r in the diff (ai_review.c). 1 if this was one of them. */
 int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *ed));
 
-/* ai_bars.c: "[AI:STAGE model · 3ctx · ~12k tok · 4hunks] ", or "" when there is nothing to show. */
+/* ai_bars.c: "[AI:RUN model · 3ctx · ~12k tok · 4hunks] ", or "" when there is nothing to show. */
 void ai_ui_status(const SoapEditor *ed, char *out, size_t cap);
 /* What goes after a window's name in its title bar, in at most `room`
  * columns: the Prompt's keys, "streaming" on the Transcript, else "". */

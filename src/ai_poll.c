@@ -57,7 +57,7 @@ int ai_tick(SoapEditor *ed, long long now)
     AiSession *ai = ed->ai;
     if (!ai)
         return 0;
-    int draw = ai->plan_due.len && ai_ui_plan(ed);
+    int draw = ai->brief_due && ai_ui_brief(ed);
     if (ai->state == AI_TOOLS) {
         ai_agent_tool(ed); /* one at a time: keys and the screen go between */
         if (ai->state == AI_APPROVE)

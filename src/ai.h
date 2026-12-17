@@ -13,8 +13,10 @@
  * through APPROVE (the user is asked), and back (ai_run.h). curl never runs
  * at the same time, so both use the same places in poll().
  *
- * In PLAN mode the AI only reads. In STAGE mode it can also edit files and
- * run commands, in a git worktree of its own (ai_worktree.h): the user's files
+ * In SCOPE mode the AI only reads, answers, and writes the Mission Brief
+ * (ai_brief.h, ai_mission.c), which the user edits and launches. In RUN
+ * mode it can also edit files and run commands, in a git worktree of its own
+ * (ai_worktree.h), inside the Brief's write and run scope: the user's files
  * change when the user accepts an edit (ai_review.c) or lands them all
  * (ai_work.c). Without git it works on the files themselves, and the edits can
  * be taken back. ai.conf says which commands may run.
@@ -35,7 +37,9 @@
 #define AI_POLL_FDS 3   /* stdin, stdout, stderr of curl or the command */
 #define AI_STEPS_MAX 50 /* requests in one turn, then it asks the user */
 
-typedef enum { AI_PLAN, AI_STAGE } AiMode;
+/* SCOPE: the AI reads and writes the Mission Brief. RUN: it carries it out
+ * in its worktree. */
+typedef enum { AI_SCOPE, AI_RUN } AiMode;
 typedef enum {
     AI_IDLE, AI_STREAMING, AI_TOOLS, AI_APPROVE, AI_RUNNING, AI_STOPPING
 } AiState;
@@ -51,7 +55,7 @@ typedef struct AiSession {
     AiBrief brief;       /* the Mission Brief: what runs without asking */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with the messages; the drawer lists them */
-    unsigned long long plan_sent; /* a hash of the Plan the model has; 0 = none */
+    unsigned long long brief_sent; /* a hash of the Brief's text the model has; 0 = none */
     AiWorktree work;     /* where the AI edits; AI_WT_NONE until it does */
     AiChanges changes;   /* what it changed there, when the diff was last drawn */
     size_t hunks;        /* how many places that are, as the diff shows them */
@@ -65,13 +69,13 @@ typedef struct AiSession {
     Buffer *transcript, *prompt; /* one ref each: they outlive their windows */
     Buffer *payload;     /* :ai inspect */
     Buffer *log;         /* every tool call with all of its output */
-    Buffer *plan;        /* the last answer; the user may edit it */
+    Buffer *brief_buf;   /* *ai:brief*: the Brief's text, the user's to edit */
     Buffer *drawer;      /* the pins */
     Buffer *diff;        /* the changes as a diff */
     Buffer *command;     /* one that is too long for the approval bar */
     Buffer *under;       /* what the drawer's window showed before, or NULL */
-    unsigned long plan_edits; /* plan->edits when the model's text went in */
-    AiStrBuf plan_due;   /* a plan that waits until the user stops typing in it */
+    unsigned long brief_edits; /* brief_buf->edits when it and `brief` were the same */
+    int brief_due;       /* `brief` changed: its text waits until the user stops typing */
     AiStrBuf allowed;    /* files that hold secrets but .aiignore allows: told */
     AiStrBuf allowed_due; /* ...and still to be told; a line each */
     size_t log_bytes;

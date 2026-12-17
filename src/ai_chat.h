@@ -112,7 +112,7 @@ size_t ai_chat_call_at(const AiChat *c, size_t row, size_t *first);
 
 typedef struct {
     const char *tools;   /* a JSON array, or NULL: no tools */
-    int stage;           /* STAGE mode: it can propose edits */
+    int stage;           /* RUN mode: it edits its copy */
     const char *commands; /* what run_cmd may run: "make, git log"; NULL or "": nothing */
 } AiExtras;
 

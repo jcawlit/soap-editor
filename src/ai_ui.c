@@ -26,7 +26,7 @@ static Buffer *new_buffer(BufKind kind, const char *name)
         return NULL;
     }
     b->kind = kind;
-    b->readonly = kind != BUF_AI_PROMPT && kind != BUF_AI_PLAN;
+    b->readonly = kind != BUF_AI_PROMPT && kind != BUF_AI_BRIEF;
     b->syntax = syntax_named(kind == BUF_AI_TRANSCRIPT ? "chat" : "markdown");
     b->refs = 1; /* the session's */
     return b;
@@ -38,11 +38,11 @@ int ai_ui_make_buffers(AiSession *ai)
     ai->prompt = new_buffer(BUF_AI_PROMPT, "*ai:prompt*");
     ai->payload = new_buffer(BUF_AI_LOG, "*ai:payload*");
     ai->log = new_buffer(BUF_AI_LOG, "*ai:log*");
-    ai->plan = new_buffer(BUF_AI_PLAN, "*ai:plan*");
+    ai->brief_buf = new_buffer(BUF_AI_BRIEF, "*ai:brief*");
     ai->drawer = new_buffer(BUF_AI_CONTEXT, "*ai:context*");
     ai->diff = new_buffer(BUF_AI_DIFF, "*ai:diff*");
     ai->command = new_buffer(BUF_AI_LOG, "*ai:command*");
-    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->plan || !ai->drawer ||
+    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->brief_buf || !ai->drawer ||
         !ai->diff || !ai->command)
         return -1;
     ai->log->syntax = ai->drawer->syntax = ai->command->syntax = NULL; /* any text: no Markdown */
@@ -53,7 +53,7 @@ int ai_ui_make_buffers(AiSession *ai)
 void ai_ui_drop_buffers(AiSession *ai)
 {
     Buffer **all[] = { &ai->transcript, &ai->prompt, &ai->payload, &ai->log,
-                       &ai->plan, &ai->drawer, &ai->diff, &ai->command, &ai->under };
+                       &ai->brief_buf, &ai->drawer, &ai->diff, &ai->command, &ai->under };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
         if (*all[i] && --(*all[i])->refs <= 0)
             buffer_free(*all[i]);

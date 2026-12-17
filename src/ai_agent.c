@@ -200,11 +200,6 @@ static void end_turn(SoapEditor *ed)
     AiSession *ai = ed->ai;
     const AiBlock *last = ai_chat_last(&ai->chat);
     int answered = last && last->kind == AI_ASSISTANT && last->step == ai->chat.step;
-    if (answered && ai->mode == AI_PLAN) {
-        ai_strbuf_clear(&ai->plan_due);
-        ai_strbuf_add(&ai->plan_due, ai_strbuf_str(&last->text), last->text.len);
-        ai_ui_plan(ed);
-    }
     if (ai->cut)
         ai_add_note(ed, AI_NOTE, "Cut off: the answer reached max_tokens (see ai.conf)");
     else if (!answered)
@@ -258,7 +253,7 @@ void ai_agent_result(SoapEditor *ed, AiBlock *b, const AiToolResult *r)
 static int have_place(SoapEditor *ed, AiBlock *b)
 {
     AiSession *ai = ed->ai;
-    int stage = ai->mode == AI_STAGE;
+    int stage = ai->mode == AI_RUN;
     AiToolResult r = { .failed = 1 }; /* both freed below */
     AiStrBuf why = { 0 };
     if (!ai_tool_works(ai_strbuf_str(&b->name), stage, ai_tools_exec(&ai->conf, &ai->brief, stage)) ||
@@ -277,6 +272,7 @@ static void run_call(SoapEditor *ed, AiBlock *b)
 {
     if (have_place(ed, b) < 0)
         return;
+    ai_brief_sync(ed); /* what the user changed in the Brief counts */
     AiToolEnv env = ai_tool_env(ed);
     AiToolResult r; /* freed below */
     ai_tool_run(&env, ai_strbuf_str(&b->name), ai_strbuf_str(&b->args), b->args.len, &r);
@@ -291,6 +287,8 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     }
     if (r.edited)
         ai_review_edited(ed);
+    if (r.briefed)
+        ai_brief_changed(ed, 1);
     ai_tool_result_free(&r);
 }
 

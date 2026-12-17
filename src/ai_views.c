@@ -1,6 +1,6 @@
 /* ai_views.c — the windows in AI mode's right column that are its own: the
- * Plan, the context drawer, the log; and the keys that mean something else
- * in them. See ai_ui.h. */
+ * context drawer, the log; and the keys that mean something else in them
+ * and in the Brief. See ai_ui.h. */
 #include <stdint.h>
 #include <string.h>
 
@@ -8,47 +8,6 @@
 #include "ai.h"
 #include "ai_ui.h"
 #include "editor.h"
-
-/* ---- the Plan ----------------------------------------------------------------------------- */
-
-/* Is the user in the middle of something in the Plan? */
-static int busy_in_plan(const SoapEditor *ed)
-{
-    return layout_buf(&ed->layout) == ed->ai->plan &&
-           ((ed->mode != MODE_NORMAL && ed->mode != MODE_TREE) || ed->op || ed->await ||
-            ed->npending);
-}
-
-int ai_ui_plan(SoapEditor *ed)
-{
-    AiSession *ai = ed->ai;
-    if (busy_in_plan(ed))
-        return 0;
-    if (ai_ui_replace(ed, ai->plan, ai_strbuf_str(&ai->plan_due), ai->plan_due.len) == 0)
-        ai->plan_edits = ai->plan->edits;
-    ai_strbuf_clear(&ai->plan_due);
-    return 1;
-}
-
-int ai_show_plan(SoapEditor *ed)
-{
-    ed->ai->mode = AI_PLAN;
-    if (ai_ui_show(ed, ed->ai->plan) < 0)
-        return -1;
-    editor_set_mode(ed, MODE_NORMAL);
-    editor_msg(ed, "PLAN: the AI only reads, the plan is yours to edit  ·  gam: STAGE");
-    return 0;
-}
-
-int ai_show_stage(SoapEditor *ed)
-{
-    ed->ai->mode = AI_STAGE;
-    if (ai_review_show(ed) < 0)
-        return -1;
-    if (!ed->ai->hunks)
-        editor_msg(ed, "STAGE: the AI can propose edits, you review them here  ·  q closes");
-    return 0;
-}
 
 /* ---- the log --------------------------------------------------------------------------------- */
 
@@ -149,7 +108,7 @@ int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
     const Buffer *b = layout_buf(&ed->layout);
     if (!ai || !b || ed->mode != MODE_NORMAL)
         return 0;
-    if (b == ai->plan && fn == act_close_tool) {
+    if (b == ai->brief_buf && fn == act_close_tool) {
         editor_close_view(ed, 1); /* the session keeps the text */
         return 1;
     }
@@ -181,10 +140,10 @@ void act_ai_mode(SoapEditor *ed)
 {
     if (no_session(ed))
         return;
-    if (ed->ai->mode == AI_PLAN)
-        ai_show_stage(ed);
+    if (ed->ai->mode == AI_SCOPE)
+        ai_show_run(ed);
     else
-        ai_show_plan(ed);
+        ai_show_scope(ed);
 }
 
 void act_ai_context(SoapEditor *ed)

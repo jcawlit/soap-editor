@@ -2,6 +2,7 @@
  * works. See ai_tools.h and ai_worktree.h. */
 #include <string.h>
 
+#include "ai_brief.h"
 #include "ai_diff.h"
 #include "ai_replace.h"
 #include "ai_tools.h"
@@ -30,6 +31,14 @@ static int shown_as_is(const char *rel)
 }
 
 /* May the AI change this file now? */
+static void outside_scope(const AiBrief *b, AiStrBuf *why)
+{
+    ai_strbuf_puts(why, "it is outside the mission's write scope (write = ");
+    ai_brief_list(&b->write, why);
+    ai_strbuf_puts(why, "). Stay inside it; if the task needs this file, say why, and the user "
+                        "can widen the scope in the Brief");
+}
+
 static int may_change(const AiToolEnv *env, const AiPath *p, AiStrBuf *why)
 {
     AiStrBuf live = { 0 }; /* freed below */
@@ -37,6 +46,8 @@ static int may_change(const AiToolEnv *env, const AiPath *p, AiStrBuf *why)
         ai_strbuf_puts(why, "there is no place to work in");
     else if (is_protected(p->rel))
         ai_strbuf_puts(why, "only the user can edit this file");
+    else if (env->brief && !ai_brief_may_write(env->brief, p->rel))
+        outside_scope(env->brief, why);
     else if (!shown_as_is(p->rel))
         ai_strbuf_puts(why, "this file's name has characters that cannot be shown");
     else if (p->is_dir)

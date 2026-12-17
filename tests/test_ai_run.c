@@ -30,7 +30,7 @@ static void script(const char *name, const char *text)
     chmod(tmp_path(name), 0700);
 }
 
-/* In STAGE mode with these [exec] rules; request 1 is answered with `sse`,
+/* In RUN mode with these [exec] rules; request 1 is answered with `sse`,
  * the second with "done". */
 static SoapEditor *run_editor(const char *rules, const char *sse)
 {
@@ -95,7 +95,7 @@ static void test_ai_run_result(void)
 
     ed = run_editor("deny = make\n", DELTA("no tools")); /* nothing can run: no such tool */
     ask(ed, "go");
-    CHECK(spin(ed) && !has(body(1), "run_cmd") && has(body(1), "You cannot run commands"));
+    CHECK(spin(ed) && !has(body(1), "\"name\":\"run_cmd\"") && has(body(1), "You cannot run commands"));
     finish(ed);
 }
 
@@ -214,7 +214,7 @@ static void test_ai_approve(void)
     finish(ed);
 }
 
-/* `s` adds the program to the mission's run scope, until :ai clear. */
+/* `s` adds the program to the Brief's run entries. */
 static void test_ai_approve_scope(void)
 {
     unlink(tmp_path("marked"));
@@ -232,14 +232,13 @@ static void test_ai_approve_scope(void)
     type(ed, "s");                                        /* not here */
     CHECK(ed->mode == MODE_AI_APPROVE);
     type(ed, "n");
-    CHECK(spin(ed));
-    command(ed, "ai clear");
+    CHECK(spin(ed) && has(text_of(ed->ai->brief_buf), "run    = printf\n"));
+    command(ed, "ai clear");                              /* the Brief stays */
     answer(5, RUN_CMD("printf x >> marked"));
     answer(6, DELTA("ok"));
     ask(ed, "go");
-    CHECK(asked(ed));
-    type(ed, "n");
-    CHECK(spin(ed) && strcmp(read_file(tmp_path("marked")), "xy") == 0);
+    CHECK(spin(ed) && strcmp(read_file(tmp_path("marked")), "xyx") == 0);
+    CHECK(has(body(5), "The Mission Brief, as the user sees it"));
     finish(ed);
 }
 
@@ -300,10 +299,10 @@ static void test_ai_approve_elsewhere(void)
     finish(ed);
 
     ed = run_editor("ask = ./mark\nallow = ./show\nplan = ./show\n", RUN_CMD("./mark"));
-    ask(ed, "go");                                        /* PLAN came while it waited */
+    ask(ed, "go");                                        /* SCOPE came while it waited */
     command(ed, "ws 1");
     CHECK(until(ed, AI_APPROVE));
-    command(ed, "ai plan");
+    command(ed, "ai scope");
     spin_once(ed);
     ed->ai->run.since = 0;
     type(ed, "y");
@@ -444,12 +443,12 @@ static void test_ai_run_deadline(void)
 static void test_ai_run_plan(void)
 {
     SoapEditor *ed = run_editor("allow = cat\n", RUN_CMD("cat code.c"));
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     ask(ed, "go");
-    CHECK(spin(ed) && !has(body(1), "\"name\":\"run_cmd\"") && has(body(2), "no such tool in PLAN mode"));
+    CHECK(spin(ed) && !has(body(1), "\"name\":\"run_cmd\"") && has(body(2), "no such tool in SCOPE mode"));
     finish(ed);
     ed = run_editor("allow = cat\nplan = cat\n", RUN_CMD("cat code.c"));
-    ed->ai->mode = AI_PLAN;
+    ed->ai->mode = AI_SCOPE;
     ask(ed, "go");
     CHECK(spin(ed) && has(body(1), "\"name\":\"run_cmd\"") && has(body(2), "[exit 0 · ") && has(body(2), "s]\\nint a;"));
     finish(ed);

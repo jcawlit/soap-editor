@@ -365,8 +365,8 @@ static void test_edit_tools(void)
     CHECK(access(FILE_AT("deep/er/new.c"), F_OK) < 0 && w.snaps.n == 0);
 
     env.stage = 0;                                                        /* PLAN */
-    CHECK(strstr(EDIT("a.c", "two", "2"), "Error: there is no such tool in PLAN mode"));
-    CHECK(strstr(DELETE("a.c"), "Error: there is no such tool in PLAN mode"));
+    CHECK(strstr(EDIT("a.c", "two", "2"), "Error: there is no such tool in SCOPE mode"));
+    CHECK(strstr(DELETE("a.c"), "Error: there is no such tool in SCOPE mode"));
     AiStrBuf json = { 0 }, stage = { 0 };
     ai_tools_json(&json, AI_API_OPENAI, 0, 0);
     ai_tools_json(&stage, AI_API_OPENAI, 1, 0);

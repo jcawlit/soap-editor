@@ -34,12 +34,12 @@ int ai_session_start(SoapEditor *ed)
     ai->root = root;
     ai->conf = conf;
     ai->curl = "curl";
-    ai->mode = AI_STAGE;
+    ai->mode = AI_RUN;
     ai_brief_init(&ai->brief);
     if (ai_ui_make_buffers(ai) == 0) {
         ai_review_refresh(ed);
         ai_work_find_saved(ed);
-        ai->plan_edits = ai->plan->edits;
+        ai->brief_edits = ai->brief_buf->edits;
         return 0;
     }
     ai_free(ed);
@@ -59,7 +59,6 @@ void ai_free(SoapEditor *ed)
     ai_context_free(&ai->pins);
     ai_work_end(ed);
     ai_strbuf_free(&ai->error);
-    ai_strbuf_free(&ai->plan_due);
     ai_strbuf_free(&ai->allowed);
     ai_strbuf_free(&ai->allowed_due);
     ai_ui_drop_buffers(ai);
@@ -86,7 +85,7 @@ static char *draft(SoapEditor *ed, size_t *len)
 /* What the model can do now. The buffers hold the texts: free them. */
 static AiExtras extras(const AiSession *ai, AiStrBuf *tools, AiStrBuf *commands)
 {
-    int stage = ai->mode == AI_STAGE;
+    int stage = ai->mode == AI_RUN;
     if (ai->conf.tools) {
         ai_tools_json(tools, ai->conf.api, stage, ai_tools_exec(&ai->conf, &ai->brief, stage));
         ai_policy_commands(&ai->conf, !stage, commands);
@@ -117,6 +116,7 @@ static int build(SoapEditor *ed, AiStrBuf *out)
     AiSession *ai = ed->ai;
     AiStrBuf tools = { 0 }, commands = { 0 }; /* both freed below */
     char err[200] = "Out of memory";
+    ai_brief_sync(ed); /* the user may have edited it */
     AiExtras x = extras(ai, &tools, &commands);
     ai_chat_prepare(&ai->chat, prefix(&ai->conf, &x));
     int rc = tools.oom || commands.oom ? -1
@@ -151,7 +151,7 @@ static int add_message(SoapEditor *ed, const char *text, size_t len)
 /* What the model has, as far as a message that may not go out changes it. */
 typedef struct {
     AiContext pins;
-    unsigned long long plan;
+    unsigned long long brief;
     unsigned withdrawn;
 } Sent;
 
@@ -160,18 +160,18 @@ static void unsend(SoapEditor *ed, Sent *was)
 {
     AiSession *ai = ed->ai;
     ai_unpin(ed, &was->pins);
-    ai->plan_sent = was->plan;
+    ai->brief_sent = was->brief;
     if (ai->withdrawn == was->withdrawn)
         return;
     ai_context_forget(&ai->pins); /* the earlier messages have lost theirs too */
-    ai->plan_sent = 0;
+    ai->brief_sent = 0;
 }
 
 int ai_next_request(SoapEditor *ed, AiStrBuf *out)
 {
     AiSession *ai = ed->ai;
     AiChat *c = &ai->chat, was = *c; /* what build() decides: put back below */
-    Sent sent = { .plan = ai->plan_sent, .withdrawn = ai->withdrawn }; /* put back too */
+    Sent sent = { .brief = ai->brief_sent, .withdrawn = ai->withdrawn }; /* put back too */
     size_t len;
     char *text = NULL;
     int rc = -1;
@@ -230,7 +230,7 @@ static int retry(SoapEditor *ed)
 static int send_text(SoapEditor *ed, const char *text, size_t len)
 {
     AiSession *ai = ed->ai;
-    Sent sent = { .plan = ai->plan_sent, .withdrawn = ai->withdrawn }; /* freed or put back here */
+    Sent sent = { .brief = ai->brief_sent, .withdrawn = ai->withdrawn }; /* freed or put back here */
     if (ai_pin_mentions(ed, text, len, &sent.pins) < 0)
         return -1;
     int added = add_message(ed, text, len) == 0, rc = -1;
@@ -347,8 +347,7 @@ int ai_clear(SoapEditor *ed)
     ai_work_end(ed); /* (there are no edits) */
     ai_chat_free(&ai->chat);
     ai_context_forget(&ai->pins);
-    ai->plan_sent = 0;
-    ai_brief_free(&ai->brief); /* a new session, as far as the user can tell */
+    ai->brief_sent = 0;
     ai->failed = 0;
     ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;

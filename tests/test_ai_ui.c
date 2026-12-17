@@ -43,7 +43,7 @@ static void test_ai_turn(void)
     CHECK(spin(ed));
     CHECK_STR(transcript(ed), YOU "say \"hi\"\n\n" AI "Hello\n" AI_UTF8_BAD "[31m");
     check_in_step(ed);
-    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI:STAGE tiny · ~5.0k tok]"));
+    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI:RUN tiny · ~5.0k tok]"));
     CHECK(!ed->ai->failed && ed->ai->transcript->cur.row == ed->ai->transcript->nlines - 1);
 
     const char *body = read_file(tmp_path("ai/body"));
@@ -340,10 +340,10 @@ static void test_ai_stop_at_once(void)
     type(ed, "iq");
     send_prompt(ed);
     command(ed, "ws 1");
-    CHECK(drawn(ed, "[AI:STAGE "));                           /* shown while it works */
+    CHECK(drawn(ed, "[AI:RUN "));                           /* shown while it works */
     keymap_handle(ed, CTRL_KEY('c'));
     CHECK(ed->layout.active == 0 && strstr(ed->msg, "interrupted") != NULL);
-    CHECK(spin(ed) && !drawn(ed, "[AI:STAGE "));
+    CHECK(spin(ed) && !drawn(ed, "[AI:RUN "));
     finish(ed);
 }
 
@@ -739,7 +739,7 @@ static void test_ai_keys(void)
     keymap_handle(ed, KEY_TAB);
     CHECK_STR(ed->prompt, "ai apply");
     keymap_handle(ed, KEY_TAB);
-    CHECK_STR(ed->prompt, "ai cleanup");
+    CHECK_STR(ed->prompt, "ai brief");
     keymap_handle(ed, KEY_ESC);
     finish(ed);
 }

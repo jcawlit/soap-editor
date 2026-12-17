@@ -72,6 +72,11 @@ AiExec ai_policy_exec(const AiConfig *c, const struct AiBrief *brief, const AiSh
 /* The run entries that would let it run without asking: "make check\n". */
 void ai_policy_scope(const AiConfig *c, const struct AiBrief *brief, const AiShell *sh,
                      AiStrBuf *out);
+/* ai_policy_filter.c: may this segment read a pipe without being listed? It
+ * must only read: head, tail, grep, sed -n with a script that prints ... */
+int ai_policy_filter(const char *const *words, int plan);
+/* The word that is sed's script or awk's program: /re/p is no path. 0 = none. */
+size_t ai_policy_script_at(const char *const *words);
 /* Does a word or a redirection's file look like a secret's name (.env, a.pem)? */
 int ai_policy_secret_name(const char *word);
 /* "/etc", "~/x", "a/../../x", and the same after = : or , as in --file=/etc/x */

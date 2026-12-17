@@ -361,7 +361,7 @@ static void test_ai_tools(void)
     CHECK(strstr(t, "[big:1-300 of 1000]") && strstr(t, " 300 | line 300\n") && !strstr(t, "line 301"));
 
     static const struct { const char *name, *args, *why; } bad[] = {
-        { "edit_file", "{\"path\":\"a.txt\"}", "no such tool in PLAN mode" },
+        { "edit_file", "{\"path\":\"a.txt\"}", "no such tool in SCOPE mode" },
         { "run_cmd", "{}", "no such tool" },
         { "read_file", "{\"path\":", "not a complete JSON object" },
         { "read_file", "[1]", "not a complete JSON object" },
@@ -402,8 +402,8 @@ static void test_ai_tools(void)
 
     AiJson j;
     ai_tools_json(&json, AI_API_OPENAI, 0, 0);
-    CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 3) >= 0);
-    CHECK(ai_json_at(&j, 0, 4) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
+    CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 4) >= 0);
+    CHECK(ai_json_at(&j, 0, 5) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
     ai_json_free(&j);
     ai_tool_result_free(&r);
     ai_strbuf_free(&big);

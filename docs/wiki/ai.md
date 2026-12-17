@@ -3,11 +3,12 @@
 `:ai` opens a chat with a model from Anthropic, or from any server that
 speaks the OpenAI "chat completions" format: OpenRouter, or a local
 llama.cpp, Ollama or vLLM. The answer streams in while you go on editing. The model can look
-things up in your project and edit a copy of it; you accept or reject
-its edits one by one (STAGE mode). Or it only reads and writes you a
-plan (PLAN mode). In a git repository your own files change only when
-you accept something. It can run the commands you allow in
-ai.conf, such as `make test`, and asks you first if you want that.
+things up in your project, answer questions, and write a Mission Brief:
+what to change, where, and how to check it (SCOPE mode). Then it carries
+the Brief out in a copy of your project, and you accept or reject its
+edits one by one (RUN mode). In a git repository your own files change
+only when you accept something. It can run commands such as `make test`
+there, and asks you first about anything outside the Brief's scope.
 
 ## Set it up
 
@@ -44,8 +45,9 @@ For a local server that needs no key:
     :ai resume     go on with edits that an earlier soap left
     :ai cleanup    remove copies that were left and have no edits;
                    :ai! cleanup also those that have
-    gam            switch between STAGE and PLAN mode; :ai stage and
-                   :ai plan go to one of them
+    gam            switch between SCOPE and RUN mode; :ai scope and
+                   :ai run go to one of them
+    :ai brief      show the Mission Brief
     gac, :ai context  show or hide what is pinned
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
@@ -62,7 +64,7 @@ The right side shows the file you were in when you typed :ai. It is the
 same file, not a copy: edits and u work in both windows. Without a file
 the conversation has the whole width until you open one. Files opened
 from the conversation appear on the right; :wiki, :make, K, :grep and
-the AI's own windows (Plan, diff, log, :ai inspect) share one window there,
+the AI's own windows (Brief, diff, log, :ai inspect) share one window there,
 below the file. q closes it.
 
 After an error, Enter in the empty Prompt goes on from there. u in the
@@ -116,7 +118,7 @@ Text in `backquotes` is never looked up.
 
 ## Review its edits
 
-In STAGE mode (how soap starts) the model has more tools: edit_file,
+In RUN mode (how soap starts) the model has more tools: edit_file,
 write_file (a new file, or all of one) and delete_file. It does not use
 them on your files. Before its first edit or command, soap makes a copy
 of the project, a git worktree, and the model works there. The status
@@ -189,7 +191,7 @@ system() and the like, which make them do more).
     allow = git status, git diff, git log    # run at once
     ask   = make install                     # you are asked each time
     deny  = git push                         # never
-    plan  = git status                       # also in PLAN mode
+    plan  = git status                       # also in SCOPE mode
 
 An entry matches a command that starts with the same words. deny beats
 ask, ask beats allow. Without `[exec]` entries or Brief `run` entries
@@ -234,7 +236,7 @@ bar says "asks!" and the top bar marks the workspace: [2: ai !]. Keys
 pressed just as it appears do not count, so a y meant for something else
 is no answer.
 
-In PLAN mode commands run in your own files:
+In SCOPE mode commands run in your own files:
 only what `[exec]` lists under both plan and allow, read-only filters
 after a |, nothing that writes a file and no shell syntax beyond quotes.
 
@@ -260,14 +262,43 @@ made by a command, options such as -I/usr, and what a script does inside
 are not looked at. `git -C . push` does not start with "git push": so
 allow few, exact commands (git status) rather than whole programs (git).
 
-## The Plan
+## The Mission Brief
 
-In PLAN mode (gam) the model cannot propose edits. The last answer of
-each turn goes into the Plan window. Edit it like any text: the model
-gets your version with the next message.
-Its next answer replaces it; u brings yours back. Then gam and "do it":
-in STAGE mode the Plan goes along, and again when you change it, until you empty it. The
-Plan is not a file; to keep it, copy it into one.
+In SCOPE mode (gam, :ai scope) the model reads and answers, but cannot
+edit. When you ask for a change, it writes the Mission Brief with its
+tool update_brief, and the Brief window (:ai brief) shows it:
+
+    # Mission: Regex in search_grep
+    write  = src/ai_search.c, tests/
+    run    = make, make test
+    budget = 20 steps, 60k tok
+
+    ## Steps
+    [ ] 1. Read how find() matches
+    [ ] 2. Use regcomp when regex is true
+    [ ] 3. Test it
+
+    ## Codebase Map
+    - src/ai_search.c:22  find(): the literal loop
+
+    write    where edits may go: globs as in list_files ("*.c" in any
+             folder, "src/" all in it). Empty: anywhere in the project
+    run      commands that run without asking; an entry matches what
+             starts with its words (make matches make test)
+    budget   requests and tokens for the mission; default 25 steps, 80k tok
+    model, base   accepted, used by later versions
+
+Edit it like any text, with all of Vim: what you write counts from the
+next request on. If a line has an error, soap says which, and the last
+Brief without errors counts until you fix it. The model gets your version
+with your next message. An answer never replaces the Brief.
+
+In RUN mode (gam, :ai run) the Brief is the scope: edit_file, write_file
+and delete_file refuse a file outside `write`, and run_cmd asks about a
+command outside `run`. The model marks its progress, [>] for the step it
+works on, [x] for one that is done, [!] for one that failed, and adds to
+the map, but cannot change the scope. The Brief is not a file; to keep it,
+copy it into one. `:ai clear` keeps it.
 
 ## What the model cannot see
 
@@ -290,7 +321,7 @@ from a terminal. What a command prints is sent too. Global git ignore
 files and .git/info/exclude are not read.
 
 You can close the windows or work in another workspace meanwhile. The
-status bar shows [AI:STAGE model · 3ctx · ~12k tok · 4hunks] with a
+status bar shows [AI:RUN model · 3ctx · ~12k tok · 4hunks] with a
 moving sign while text arrives; the tokens are about how long the
 conversation is. The top bar marks the workspace: ✓ the answer is
 complete, ! it failed or asks to run a command. The conversation is gone
@@ -371,7 +402,7 @@ the last one for some minutes and charge much less for what is still the
 same. So soap only adds at the end: changed files come again with your
 next message, and earlier text stays as it was. The status bar shows how
 much of the last request the server still had: ~8.4k tok (87% cached).
-Not every server says so. A switch between STAGE and PLAN, another model
+Not every server says so. A switch between SCOPE and RUN, another model
 or a dropped pin starts anew.
 
 Old results of these tools, and of run_cmd, are replaced by one line in

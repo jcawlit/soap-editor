@@ -119,10 +119,11 @@ static const struct {
     { "send",    ai_send,          NULL },
     { "inspect", sub_inspect,      NULL },
     { "clear",   ai_clear,         sub_clear_all },
-    { "plan",    ai_show_plan,     NULL },
+    { "scope",   ai_show_scope,    NULL },
+    { "brief",   ai_show_brief,    NULL },
     { "context", ai_toggle_drawer, NULL },
     { "log",     ai_show_log,      NULL },
-    { "stage",   ai_show_stage,    NULL },
+    { "run",     ai_show_run,      NULL },
     { "diff",    ai_review_show,   NULL },
     { "land",    ai_land,          NULL },
     { "apply",   ai_land,          NULL }, /* its old name */
@@ -149,7 +150,7 @@ int cmd_ai(SoapEditor *ed, const CmdArgs *a)
         editor_error(ed, ":ai opens AI mode; then :ai %s", subs[i].name);
         return -1;
     }
-    editor_error(ed, "Unknown :ai %.*s  ·  try send, plan, stage, diff, land, drop, resume, "
+    editor_error(ed, "Unknown :ai %.*s  ·  try send, scope, brief, run, diff, land, drop, resume, "
                      "cleanup, context, log, inspect, clear", (int)n, a->args);
     return -1;
 }

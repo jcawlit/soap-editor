@@ -155,7 +155,7 @@ void act_ai_land(SoapEditor *ed);
 void act_ai_drop(SoapEditor *ed);
 void act_ai_send(SoapEditor *ed);           /* gas; Enter in the Prompt */
 void act_ai_stop(SoapEditor *ed);           /* Ctrl+c in INSERT */
-void act_ai_mode(SoapEditor *ed);           /* gam: PLAN mode and its window */
+void act_ai_mode(SoapEditor *ed);           /* gam: SCOPE or RUN, and its window */
 void act_ai_context(SoapEditor *ed);        /* gac: the context drawer */
 void act_ai_fold(SoapEditor *ed);           /* za on a tool call */
 

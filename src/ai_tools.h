@@ -10,6 +10,7 @@
 #define SOAP_AI_TOOLS_H
 
 #include "ai_fs.h"
+#include "ai_json.h"
 #include "ai_worktree.h"
 
 #define AI_RESULT_MAX (25u << 10) /* bytes of a result that are sent: all read_file gives */
@@ -22,9 +23,10 @@ typedef struct {
     char *(*live)(void *ctx, const char *full, size_t *len);
     void *ctx;
     AiWorktree *work;   /* where edits go; may be NULL without `stage` */
-    int stage;          /* STAGE mode: edit_file and the like are there too */
+    int stage;          /* RUN mode: edit_file and the like are there too */
     const AiConfig *conf; /* which commands may run; NULL = none */
-    const struct AiBrief *brief; /* RUN mode: its run entries run without asking; may be NULL */
+    const struct AiBrief *brief; /* RUN mode: the scope of edits and commands; may be NULL */
+    struct AiBrief *mission;     /* what update_brief changes; NULL = no such tool */
 } AiToolEnv;
 
 typedef struct {
@@ -39,6 +41,7 @@ typedef struct {
     char *cmd;        /* run_cmd: this line is to be run by sh, and `text` is empty; owned */
     const char *asks; /* ...after asking the user; why */
     int scopable;     /* ...only because it is not in the mission's run scope */
+    int briefed;      /* update_brief changed env->mission */
 } AiToolResult;
 
 /* Run a call. Always fills in a result; free it. */
@@ -83,6 +86,8 @@ int ai_edit_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, AiEditFn
 int ai_write_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, const AiStrBuf *text,
                   AiToolResult *r, AiStrBuf *why);
 int ai_delete_file(const AiToolEnv *env, const AiPath *p, AiToolResult *r, AiStrBuf *why);
+/* update_brief: change env->mission. r->failed and r->brief say why not. */
+void ai_brief_tool(const AiToolEnv *env, const AiJson *args, AiToolResult *r);
 /* Check a command line: r->cmd, r->asks, r->scopable. 0, or -1 + why. */
 int ai_exec_check(const AiToolEnv *env, AiFs *fs, const AiStrBuf *cmd, AiToolResult *r,
                   AiStrBuf *why);

@@ -84,11 +84,13 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_work.c` | Where the AI works, for the editor: opens it before the first edit or command, tells what is not in it, `:ai land drop resume cleanup` | git |
 | `ai_outline.c`, `ai_match.c` | What a source file defines, guessed line by line from a table of languages; literal and regular patterns, refusing those that could take very long. Pure | Files, editor state |
 | `ai_replace.c`, `ai_diff.c` | Exact, unique replacement; two texts as hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
-| `ai_views.c` | The Plan, the context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
+| `ai_mission.c` | The Brief's window: its text read into `ai->brief` before use (`ai_brief_sync()`), the model's changes written back once the user stops typing, the Brief as context; `:ai scope`, `:ai brief`, `:ai run` | What the Brief means |
+| `ai_views.c` | The context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
 | `ai_tools.c`, `ai_read.c`, `ai_search.c`, `ai_edit.c`, `ai_exec.c` | The model's tools: a table with their arguments and modes; `read_file` and `file_outline`; `search_grep` and `list_files`; `edit_file`, `write_file` and `delete_file`, below `AiToolEnv.root`; `run_cmd`'s check. Before there is a worktree a file is read from an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers, running anything |
 | `ai_worktree.c`, `ai_manifest.c`, `ai_changes.c`, `ai_land.c`, `ai_snapshot.c` | The AI's git worktree: making and removing it; the `.ini` beside it, its lock, what was left; the difference to its base; bringing that into the user's tree or undoing it; the same without git | Editor state |
 | `ai_git.c` | One git command, waited for: no shell, hooks or prompts; stdin, and another index file | What it is for |
-| `ai_brief.c`, `ai_brief_update.c` | The Mission Brief: its text, read and written; `update_brief`'s changes, which after the launch may only move steps and add to the map; whether a path is in `write` and a command in `run`. Pure | Files, editor state |
+| `ai_brief.c`, `ai_brief_update.c`, `ai_brief_scope.c` | The Mission Brief: its text, read and written; `update_brief`'s changes, which in RUN mode may only move steps and add to the map; whether a path is in `write` and a command in `run`. Pure | Files, editor state |
+| `ai_brief_tool.c` | `update_brief` as a tool: changes `AiToolEnv.mission`, tells the model how far it is | The window |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
@@ -97,7 +99,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
 | `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
 | `ai_shell.c` | A command line as sh reads it: segments, words, redirections; refuses hidden characters; marks what sh would expand. Pure | Whether it may run |
-| `ai_policy_exec.c` | Which command lines run, ask or are refused: network, privileges, paths, secrets, run scope, read-only pipe filters; what `[s]` adds to the scope. Pure | Files, processes |
+| `ai_policy_exec.c`, `ai_policy_filter.c` | Which command lines run, ask or are refused: network, privileges, paths, secrets, run scope, read-only pipe filters; what `[s]` adds to the scope. Pure | Files, processes |
 | `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. `[exec]`'s deny / ask / allow is in `ai_config.c`. Pure | Files, processes |
 | `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_request_claude.c`, `ai_age.c`, `ai_context.c`, `ai_config.c`, `ai_settings.c`, `ai_models.c`, `ai_sse.c`, `ai_event.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`: the file, what each setting accepts, which model on which server a role stands for; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
@@ -414,7 +416,7 @@ run_cmd ─► ai_exec_check(): ai_shell_parse() ─► ai_policy_exec() ─► 
 
 `AiSession.work` (`ai_worktree.h`) is opened by `have_place()` in `ai_agent.c` right before
 the first call of a tool that changes something. From then on `ai_tool_env()` points all
-tools to the worktree, also in PLAN mode; pins are still read from the user's files.
+tools to the worktree, also in SCOPE mode; pins are still read from the user's files.
 
 - **Base.** `HEAD`, or the commit of `git stash create` if tracked files have changes.
   Nothing is remembered about single edits: `ai_changes_read()` compares the worktree with

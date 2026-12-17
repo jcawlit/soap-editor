@@ -113,7 +113,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_run.c          run_cmd: one command in the background, its result
     ai_approve.c      the question before it: RUN? and its fixed keys
     ai_mention.c      @file #selection @output @term, pinned text
-    ai_views.c        the Plan, the drawer (gac), the log, za
+    ai_mission.c      the Brief's window: read in, written back
+    ai_views.c        the drawer (gac), the log, za
     ai_ui.c           its windows and the workspace's mark
     ai_text.c         the text in its buffers, cursors that follow
     ai_bars.c         its part of the title bars and the status bar
@@ -136,13 +137,15 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
                       your files, ai_snapshot.c is for no git
     ai_git.c          one git command (no shell, no hooks)
     ai_replace.c      exact, unique replacement (pure)
-    ai_brief.c        the Mission Brief: its text, its scope;
-                      ai_brief_update.c is update_brief (pure)
+    ai_brief.c        the Mission Brief: its text; ai_brief_scope.c
+                      its scope, ai_brief_update.c update_brief (pure);
+                      ai_brief_tool.c is the tool
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
     ai_policy.c ai_ignore.c   which files are hidden; .gitignore
                       syntax (pure)
     ai_shell.c        run_cmd's line as sh reads it (pure)
-    ai_policy_exec.c  which lines run, ask or are refused (pure)
+    ai_policy_exec.c  which lines run, ask or are refused;
+                      ai_policy_filter.c the read-only filters (pure)
     ai_chat.c         the conversation; ai_chat_text.c shows it,
                       ai_request.c and ai_request_claude.c make the
                       JSON, ai_age.c leaves out old results,
@@ -195,7 +198,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_ai.c   the pure parts of AI mode
     tests/test_ai_tools.c  what the AI may read, tools, pins
     tests/test_ai_ui.c  AI mode in the editor, with a fake curl
-    tests/test_ai_agent.c  turns with tools, za, Plan, drawer
+    tests/test_ai_agent.c  turns with tools, za, the Brief, drawer
     tests/test_ai_diff.c   replacing, the editing tools, hunks
     tests/test_ai_review.c  accept, reject, conflicts, no git
     tests/test_ai_worktree.c  the AI's copy: make, land, drop, resume

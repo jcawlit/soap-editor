@@ -155,9 +155,10 @@ static const char *refused(SoapEditor *ed)
     AiSession *ai = ed->ai;
     AiShell sh; /* freed below */
     const char *why;
+    ai_brief_sync(ed);
     if (ai_shell_parse(&sh, ai->run.cmd, strlen(ai->run.cmd), &why) < 0)
         return why;
-    AiExec e = ai_policy_exec(&ai->conf, &ai->brief, &sh, ai->mode == AI_PLAN);
+    AiExec e = ai_policy_exec(&ai->conf, &ai->brief, &sh, ai->mode == AI_SCOPE);
     ai_shell_free(&sh);
     return e.tier == AI_TIER_DENY ? e.why : NULL;
 }
@@ -214,6 +215,7 @@ int ai_run_scope(SoapEditor *ed)
         i = (size_t)(nl - add.s) + 1;
     }
     ai_strbuf_free(&add);
+    ai_brief_changed(ed, 0);
     return rc;
 }
 
@@ -263,7 +265,7 @@ int ai_run_tick(SoapEditor *ed, long long now)
         take(run, REST_BYTES);
     if (!ai_proc_tick(&run->proc, now))
         return 0;
-    if (ai->mode == AI_STAGE)
+    if (ai->mode == AI_RUN)
         ai_review_edited(ed); /* it may have changed files */
     if (ai->state == AI_STOPPING) {
         ai->state = AI_IDLE; /* ai_run_interrupt() gave the result */
