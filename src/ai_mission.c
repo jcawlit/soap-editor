@@ -20,6 +20,8 @@ int ai_brief_sync(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     const Buffer *b = ai->brief_buf;
+    if (ai->agent_no) /* an agent of several: the Brief's window is the lead's */
+        return 0;
     if (b->edits == ai->brief_edits || ai->brief_due)
         return 0; /* unchanged, or the model's text is still to go in */
     size_t len;
@@ -61,7 +63,7 @@ static int busy_in_brief(const SoapEditor *ed)
 int ai_ui_brief(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
-    if (busy_in_brief(ed))
+    if (busy_in_brief(ed) || ai->agent_no)
         return 0;
     AiStrBuf text = { 0 }; /* freed below */
     brief_lines(ai, &text);
@@ -75,6 +77,8 @@ int ai_ui_brief(SoapEditor *ed)
 void ai_brief_changed(SoapEditor *ed, int by_model)
 {
     AiSession *ai = ed->ai;
+    if (ai->agent_no)
+        return; /* its own steps: the Mission shows them */
     if (by_model) { /* it need not be told what it wrote */
         AiStrBuf text = { 0 }; /* freed below */
         brief_lines(ai, &text);
@@ -90,7 +94,7 @@ void ai_put_brief(SoapEditor *ed, AiStrBuf *out)
     AiSession *ai = ed->ai;
     const Buffer *b = ai->brief_buf;
     size_t len;
-    if (ai->brief_due || (b->nlines == 1 && !b->lines[0].len))
+    if (ai->agent_no || ai->brief_due || (b->nlines == 1 && !b->lines[0].len))
         return;
     char *s = window_text(b, &len); /* freed below */
     unsigned long long h = s ? ai_hash(AI_HASH_START, s, len) : 0;

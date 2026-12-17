@@ -26,7 +26,10 @@ int ai_pick_model(SoapEditor *ed)
     } else if (ai->model_pick[0]) {
         return 0;
     }
-    if (ai->mode != AI_RUN) {
+    static const AiRole roles[] = { AI_ROLE_BUILDER, AI_ROLE_REVIEWER, AI_ROLE_SCOUT };
+    if (ai->agent_no && !*name) {
+        ai_config_use(&ai->conf, roles[ai->role]); /* an agent of several: as its role */
+    } else if (ai->mode != AI_RUN) {
         ai_config_use(&ai->conf, AI_ROLE_DEFAULT);
     } else if (!*name) {
         ai_config_use(&ai->conf, AI_ROLE_BUILDER);
@@ -84,15 +87,14 @@ static void undo(SoapEditor *ed, const Before *was)
     ai->mission_tokens = was->tokens;
 }
 
-/* The first message of the mission: `text`, with the Brief. */
-static int launch(SoapEditor *ed, const char *text, size_t len)
+int ai_launch(SoapEditor *ed, const char *text, size_t len, AiMode mode)
 {
     AiSession *ai = ed->ai;
     Before was = { ai->mode, ai->launched, ai->mission_steps, ai->mission_tokens,
                    ai->chat.from, ai->chat.n };
     unsigned long long sent = ai->brief_sent;
     ai_add_note(ed, AI_NOTE, "Launched: the model starts anew with the Brief");
-    ai->mode = AI_RUN;
+    ai->mode = mode;
     ai->launched = 1;
     ai->mission_steps = ai->mission_tokens = 0;
     ai->chat.from = ai->chat.n;
@@ -149,7 +151,7 @@ int ai_go(SoapEditor *ed)
         return -1;
     }
     static const char go[] = "Carry out the Mission Brief.";
-    if (launch(ed, go, sizeof go - 1) < 0)
+    if (ai_launch(ed, go, sizeof go - 1, AI_RUN) < 0)
         return -1;
     editor_msg(ed, "Launched: %s  ·  Ctrl+c stops it", ai_strbuf_str(&ai->brief.title));
     return 0;
@@ -173,7 +175,7 @@ int ai_quick_run(SoapEditor *ed, const char *task, size_t len)
         ai_strbuf_add_line(&ai->brief.title, task, len, TITLE_MAX);
         ai_brief_changed(ed, 0);
     }
-    if (launch(ed, task, len) < 0)
+    if (ai_launch(ed, task, len, AI_RUN) < 0)
         return -1;
     editor_msg(ed, "Running: %s  ·  Ctrl+c stops it", ai_strbuf_str(&ai->brief.title));
     return 0;

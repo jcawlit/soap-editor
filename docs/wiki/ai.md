@@ -68,6 +68,8 @@ text:
     /model NAME    ask [model.NAME] of ai.conf from now on, in every mode;
                    /model alone goes back to what ai.conf says
     /term          a terminal in the folder where the AI works
+    /spawn ROLE GOAL  another agent works on GOAL at once (Several
+                   agents, below)
     gac, :ai context  show or hide what is pinned
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
@@ -386,6 +388,24 @@ Edit it like any text, with all of Vim: what you write counts from the
 next request on. If a line has an error, soap says which, and the last
 Brief without errors counts until you fix it. The model gets your version
 with your next message. An answer never replaces the Brief.
+
+## Several agents
+
+Up to 6 agents can work at once, the one you talk to first (#1, the
+lead) too. Each has its own conversation, Transcript, worktree, commands
+and budget; they share the Prompt, which goes to the agent in focus.
+
+    /spawn ROLE [--model=NAME] [--compete] GOAL
+                   a new agent starts on GOAL with the Brief's scope:
+                   builder (edits, in a worktree of its own), reviewer
+                   or scout (both only read). --model a [model.NAME];
+                   else [roles] says. Two builders that may write the
+                   same files are refused unless --compete
+
+An agent that is not in focus and asks to run a command waits for you
+and says so, while the others go on: answer it when it is in focus.
+Ctrl+c stops the agent in focus. A soap that is killed takes every
+agent's command with it.
 
 ## Launch it
 

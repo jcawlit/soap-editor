@@ -26,22 +26,52 @@ static Buffer *new_buffer(BufKind kind, const char *name)
     return b;
 }
 
+int ai_ui_agent_buffers(AiSession *part, const char *label)
+{
+    char name[64];
+    static const char *const kinds[] = { "", ":log", ":diff", ":command" };
+    Buffer **all[] = { &part->transcript, &part->log, &part->diff, &part->command };
+    for (size_t i = 0; i < 4; i++) {
+        if (*label)
+            snprintf(name, sizeof name, "*ai%s %s*", kinds[i], label);
+        else
+            snprintf(name, sizeof name, "*ai%s*", kinds[i]);
+        *all[i] = new_buffer(i == 0 ? BUF_AI_TRANSCRIPT : i == 2 ? BUF_AI_DIFF : BUF_AI_LOG, name);
+        if (!*all[i])
+            return -1;
+    }
+    part->log->syntax = part->command->syntax = NULL; /* any text: no Markdown */
+    part->diff->syntax = syntax_named("diff");
+    return 0;
+}
+
+static void drop(Buffer **b)
+{
+    if (*b && --(*b)->refs <= 0)
+        buffer_free(*b);
+    *b = NULL;
+}
+
+void ai_ui_drop_agent_buffers(AiSession *part)
+{
+    Buffer **all[] = { &part->transcript, &part->log, &part->diff, &part->command };
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        drop(all[i]);
+}
+
 int ai_ui_make_buffers(AiSession *ai)
 {
-    ai->transcript = new_buffer(BUF_AI_TRANSCRIPT, "*ai*");
+    if (ai_ui_agent_buffers(ai, "") < 0)
+        return -1;
     ai->prompt = new_buffer(BUF_AI_PROMPT, "*ai:prompt*");
     ai->payload = new_buffer(BUF_AI_LOG, "*ai:payload*");
-    ai->log = new_buffer(BUF_AI_LOG, "*ai:log*");
     ai->brief_buf = new_buffer(BUF_AI_BRIEF, "*ai:brief*");
     ai->drawer = new_buffer(BUF_AI_CONTEXT, "*ai:context*");
-    ai->diff = new_buffer(BUF_AI_DIFF, "*ai:diff*");
-    ai->command = new_buffer(BUF_AI_LOG, "*ai:command*");
     ai->spot = new_buffer(BUF_AI_SPOTLIGHT, "*ai:spotlight*");
     ai->mission = new_buffer(BUF_AI_ROSTER, "*ai:mission*");
-    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->brief_buf || !ai->drawer ||
-        !ai->diff || !ai->command || !ai->spot || !ai->mission)
+    if (!ai->prompt || !ai->payload || !ai->brief_buf || !ai->drawer || !ai->spot || !ai->mission)
         return -1;
-    ai->log->syntax = ai->drawer->syntax = ai->command->syntax = NULL; /* any text: no Markdown */
+    ai->drawer->syntax = NULL; /* any text: no Markdown */
     ai->spot->syntax = ai->mission->syntax = NULL; /* the Spotlight: the file's own, later */
     static const char spot[] = "What the AI reads and edits shows here.";
     static const char mission[] = "MISSION & MAP\n\nNo Brief yet: ask for a change in SCOPE mode.";
@@ -49,20 +79,16 @@ int ai_ui_make_buffers(AiSession *ai)
         buffer_insert_text(ai->mission, (Pos){ 0, 0 }, mission, sizeof mission - 1, NULL) < 0)
         return -1;
     ai->spot->dirty = ai->mission->dirty = 0;
-    ai->diff->syntax = syntax_named("diff");
     return 0;
 }
 
 void ai_ui_drop_buffers(AiSession *ai)
 {
-    Buffer **all[] = { &ai->transcript, &ai->prompt, &ai->payload, &ai->log,
-                       &ai->brief_buf, &ai->drawer, &ai->diff, &ai->command, &ai->under,
+    ai_ui_drop_agent_buffers(ai);
+    Buffer **all[] = { &ai->prompt, &ai->payload, &ai->brief_buf, &ai->drawer, &ai->under,
                        &ai->spot, &ai->mission };
-    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
-        if (*all[i] && --(*all[i])->refs <= 0)
-            buffer_free(*all[i]);
-        *all[i] = NULL;
-    }
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        drop(all[i]);
 }
 
 /* ---- where things are ------------------------------------------------------------------- */

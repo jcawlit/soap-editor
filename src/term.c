@@ -37,14 +37,20 @@ void term_restore(void)
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_orig);
 }
 
-static volatile sig_atomic_t g_group; /* a pid: an int on Linux, as sig_atomic_t is */
+/* pids: an int on Linux, as sig_atomic_t is. Each is written whole. */
+static volatile sig_atomic_t g_groups[TERM_KILL_MAX];
 
-void term_kill_with_us(pid_t group) { g_group = (sig_atomic_t)group; }
+void term_kill_with_us(const pid_t *groups, size_t n)
+{
+    for (size_t i = 0; i < TERM_KILL_MAX; i++)
+        g_groups[i] = i < n ? (sig_atomic_t)groups[i] : 0;
+}
 
 static void on_fatal_signal(int sig)
 {
-    if (g_group > 1)
-        kill((pid_t)-g_group, SIGKILL);
+    for (size_t i = 0; i < TERM_KILL_MAX; i++)
+        if (g_groups[i] > 1)
+            kill((pid_t)-g_groups[i], SIGKILL);
     term_restore();
     signal(sig, SIG_DFL);
     raise(sig);

@@ -173,7 +173,10 @@ static void fail_turn(SoapEditor *ed, const char *why)
     }
     ai_strbuf_printf(&note, "Error: %s", why);
     ai_add_note(ed, AI_NOTE, ai_strbuf_str(&note));
-    editor_error(ed, "AI: %s  (send again with an empty Prompt)", ai_strbuf_str(&note) + 7);
+    if (ai->agent_no) /* not the one the user sees, perhaps */
+        editor_error(ed, "AI #%zu %s: %s", ai->agent_no + 1, ai->name, ai_strbuf_str(&note) + 7);
+    else
+        editor_error(ed, "AI: %s  (send again with an empty Prompt)", ai_strbuf_str(&note) + 7);
     ai_strbuf_free(&note);
     ai_steer_return(ed);
     ai_ui_notify(ed, 1);

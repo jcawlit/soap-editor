@@ -122,6 +122,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_deck.c         the Flight Deck: where its windows go, gm
     ai_spotlight.c    the Spotlight: the file the AI works on, following it
     ai_roster.c       Mission & Map: the Brief at a glance, where the AI has been
+    ai_orch.c         several agents: each one's part of the session, moved
+                      in and out; ai_squad.c who works (/spawn)
     ai_text.c         the text in its buffers, cursors that follow
     ai_bars.c         its part of the title bars and the status bar
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf

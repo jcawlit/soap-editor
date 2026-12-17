@@ -30,7 +30,7 @@
 #define AI_BRIEF_LIST_MAX 32        /* entries of write, of run */
 #define AI_BRIEF_STEPS 25           /* the budget, if the Brief does not say */
 #define AI_BRIEF_TOKENS 80000L
-#define AI_BRIEF_AGENTS 6           /* [agent.NAME] sections */
+#define AI_BRIEF_AGENTS 5           /* [agent.NAME] sections: with the lead, 6 agents */
 #define AI_BRIEF_NAME_MAX 24        /* of an agent's name */
 
 /* A step's state is the character between its brackets. */
@@ -120,6 +120,10 @@ const AiBrief *ai_brief_agent(const AiBrief *b, const char *name, size_t n); /* 
 /* Do two builders that do not compete share a place to write? Then 1, and
  * why names them and their patterns. */
 int ai_brief_overlap(const AiBrief *b, char *why, size_t cap);
+int ai_brief_meet(const AiBrief *x, const AiBrief *y, char *why, size_t cap); /* the same of two */
+/* A Brief without its sections: title, scope, budget, steps, map. 0, or -1:
+ * then `to` is empty. */
+int ai_brief_copy(const AiBrief *from, AiBrief *to);
 
 /* ---- ai_brief_update.c: the update_brief tool ---- */
 

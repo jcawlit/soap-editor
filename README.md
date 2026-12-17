@@ -59,7 +59,7 @@ soap src/main.c # edit a file
 | `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |
-| `:ai`, write, `Enter` (`\` `Enter` for a new line); `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `/model`, `/compact`, `/term` and more in the Prompt; `:ai inspect` shows what is sent (`:wiki ai`) |
+| `:ai`, write, `Enter` (`\` `Enter` for a new line); `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `/model`, `/compact`, `/term`, `/spawn` and more in the Prompt; `:ai inspect` shows what is sent (`:wiki ai`) |
 | `@file` in the Prompt, `gac`, `gam`, `za` | Pin files, list the pins, switch RUN / SCOPE mode, open a tool call |
 | `:ai diff`: `a` `x` `r` `A`, `]c` `[c`, `gf` | Review the model's edits: accept, reject, reject and say why, accept the file. It works in a git worktree of its own; what you accept is written to your files, not staged |
 | `Enter` on an empty Prompt, `/go`; `/run <task>` | SCOPE mode answers and writes a Mission Brief (`:ai brief`) that you edit; Go launches it in RUN mode, where the model starts anew with just the Brief. `/run` launches a task at once |

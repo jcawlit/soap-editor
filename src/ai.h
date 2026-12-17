@@ -34,7 +34,8 @@
 #include "ai_transport.h"
 #include "soap.h"
 
-#define AI_POLL_FDS 3   /* stdin, stdout, stderr of curl or the command */
+#define AI_AGENTS 6     /* at most, the lead too */
+#define AI_POLL_FDS (AI_AGENTS * 3) /* stdin, stdout, stderr of each one's curl or command */
 #define AI_STEPS_MAX 50 /* requests in one turn, then it asks the user */
 
 /* SCOPE: the AI reads and writes the Mission Brief. RUN: it carries it out
@@ -45,9 +46,10 @@ typedef enum {
 } AiState;
 
 typedef struct AiSession {
+    /* ---- one agent: the focused one. ai_orch.c moves this part, as bytes,
+     * between here and bench[]: nothing may point into it. ---- */
     AiState state;
     AiMode mode;
-    char *root;          /* the project's real path, fixed at creation; owned */
     AiConfig conf;       /* as read for the last message */
     AiChat chat;         /* the truth; the Transcript shows it */
     AiTransport net;
@@ -57,16 +59,11 @@ typedef struct AiSession {
     AiStrBuf spot_path;  /* the Spotlight: a file, below the project; "" = none yet */
     AiStrBuf spot_intent; /* ...why the AI looked there, in its words */
     size_t spot_line;    /* ...where, from 1 */
-    int spot_paused;     /* ...it does not follow the AI: the user looks around */
-    Pos spot_at;         /* ...where it put the cursor: elsewhere, the user moved */
     AiStrBuf trail;      /* Explored / Touched: "R path:line", "M path", "T cmd", newest first */
-    unsigned long long mission_hash; /* of the Mission's text as shown */
     int launched;        /* the Brief was launched: its budget counts */
     char model_pick[AI_NAME_MAX]; /* /model NAME: this one in every mode; "" = as configured */
     long mission_steps;  /* requests since the launch */
     long mission_tokens; /* tokens since then that the server did not have yet */
-    AiMiddleware mw;     /* zeroed: text passes unchanged */
-    AiContext pins;      /* sent with the messages; the drawer lists them */
     unsigned long long brief_sent; /* a hash of the Brief's text the model has; 0 = none */
     AiWorktree work;     /* where the AI edits; AI_WT_NONE until it does */
     AiChanges changes;   /* what it changed there, when the diff was last drawn */
@@ -75,21 +72,11 @@ typedef struct AiSession {
     unsigned long long drawn; /* a hash of the diff's text */
     AiStrBuf work_note;  /* for the model's next result: what is not in its copy */
     AiStrBuf work_told;  /* the same for the user, when there is a place */
-    long long drop_until; /* ms: until then another :ai drop does it */
-    size_t saved;        /* worktrees that earlier sessions left here */
     int staged;          /* there are new ones in this turn */
-    Buffer *transcript, *prompt; /* one ref each: they outlive their windows */
-    Buffer *payload;     /* :ai inspect */
+    Buffer *transcript;  /* one ref: it outlives its windows; so do the others */
     Buffer *log;         /* every tool call with all of its output */
-    Buffer *brief_buf;   /* *ai:brief*: the Brief's text, the user's to edit */
-    Buffer *drawer;      /* the pins */
     Buffer *diff;        /* the changes as a diff */
     Buffer *command;     /* one that is too long for the approval bar */
-    Buffer *under;       /* what the drawer's window showed before, or NULL */
-    Buffer *spot;        /* *ai:spotlight*: the file the AI works on, as it has it */
-    Buffer *mission;     /* *ai:mission*: the Brief at a glance, and where it has been */
-    unsigned long brief_edits; /* brief_buf->edits when it and `brief` were the same */
-    int brief_due;       /* `brief` changed: its text waits until the user stops typing */
     AiStrBuf allowed;    /* files that hold secrets but .aiignore allows: told */
     AiStrBuf allowed_due; /* ...and still to be told; a line each */
     size_t log_bytes;
@@ -97,13 +84,41 @@ typedef struct AiSession {
     AiStrBuf error;      /* what went wrong in this turn; "" = nothing */
     int cut;             /* the answer reached max_tokens */
     int failed;          /* the last turn did: sending an empty Prompt retries */
-    unsigned withdrawn;  /* how often pins were taken back: ai_pins_withdraw() */
     long in, cached, out; /* tokens of the last request: all it read, what of it
                           * the server still had, and what it wrote; 0 = not said */
     long used;           /* tokens the server counted, 0 = unknown... */
     size_t used_bytes;   /* ...when the conversation had this many bytes */
     unsigned spin;       /* moves with every piece received */
+    size_t agent_no;     /* which: 0 is the lead, which has the Brief's window */
+    char name[AI_BRIEF_NAME_MAX]; /* of its [agent.NAME] or /spawn; "" = the lead */
+    AiAgentRole role;
+    AiStrBuf after;      /* agents it waits for, one a line: it is not launched yet */
+    int done;            /* it has finished: 1 well, -1 not */
+
+    /* ---- what all agents share ---- */
+    char *root;          /* the project's real path, fixed at creation; owned */
+    int spot_paused;     /* ...it does not follow the AI: the user looks around */
+    Pos spot_at;         /* ...where it put the cursor: elsewhere, the user moved */
+    unsigned long long mission_hash; /* of the Mission's text as shown */
+    AiMiddleware mw;     /* zeroed: text passes unchanged */
+    AiContext pins;      /* sent with the messages; the drawer lists them */
+    long long drop_until; /* ms: until then another :ai drop does it */
+    size_t saved;        /* worktrees that earlier sessions left here */
+    Buffer *prompt;      /* one ref: what the user writes, to the focused agent */
+    Buffer *payload;     /* :ai inspect */
+    Buffer *brief_buf;   /* *ai:brief*: the Brief's text, the user's to edit */
+    Buffer *drawer;      /* the pins */
+    Buffer *under;       /* what the drawer's window showed before, or NULL */
+    Buffer *spot;        /* *ai:spotlight*: the file the AI works on, as it has it */
+    Buffer *mission;     /* *ai:mission*: the Brief at a glance, and where it has been */
+    unsigned long brief_edits; /* brief_buf->edits when it and `brief` were the same */
+    int brief_due;       /* `brief` changed: its text waits until the user stops typing */
+    unsigned withdrawn;  /* how often pins were taken back: ai_pins_withdraw() */
     const char *curl;    /* the program; tests use their own */
+    struct AiSession *bench[AI_AGENTS]; /* the agents' parts, but not the one above; owned */
+    size_t nagents;      /* 1 = only the lead */
+    size_t cur;          /* whose part is above now: in ai_orch.c's loops, any */
+    size_t focus;        /* ...and when it is done: the one the user sees */
 } AiSession;
 
 /* ---- ai.c: the session, sending, stopping ---- */
@@ -116,6 +131,27 @@ int ai_agent_step(SoapEditor *ed);     /* send the conversation as it is; 0, or 
 /* Add the user's message, with what is pinned and news to the model. 0, or
  * -1 + message: then nothing was added. */
 int ai_add_message(SoapEditor *ed, const char *text, size_t len);
+
+/* ---- ai_orch.c: several agents ---- */
+typedef struct {
+    const char *name;    /* letters, digits, - and _ */
+    AiAgentRole role;
+    const AiBrief *scope; /* its scope and steps; `after` too */
+    const char *model;   /* a [model.NAME]; NULL or "" = as the role says */
+} AiAgentSpec;
+/* A new agent, not launched: its number from 0, or -1 + message. */
+int ai_orch_add(SoapEditor *ed, const AiAgentSpec *spec);
+/* Put agent k's part in the session (0 <= k < nagents). Others than
+ * ai_poll.c put the focused one back after it. */
+void ai_orch_use(SoapEditor *ed, size_t k);
+int ai_orch_focus(SoapEditor *ed, size_t k); /* the user sees it: 0, or -1 + message */
+const AiSession *ai_agent_part(const AiSession *ai, size_t k); /* its fields, to read */
+int ai_orch_find(const AiSession *ai, const char *word, size_t n); /* "#2" or a name: k, or -1 */
+void ai_orch_free(SoapEditor *ed);   /* all agents' parts */
+size_t ai_command_groups(const SoapEditor *ed, pid_t out[AI_AGENTS]); /* of the commands that run */
+
+/* ---- ai_squad.c: who works ---- */
+int ai_squad_spawn(SoapEditor *ed, const char *arg, size_t n); /* /spawn: 0, or -1 + message */
 
 /* ---- ai_steer.c: what the user says while the AI works ---- */
 int ai_steer_busy(AiState s);          /* would a send now be queued? */
@@ -130,6 +166,9 @@ int ai_slash(SoapEditor *ed, const char *text, size_t len, int *rc);
 
 /* ---- ai_launch.c: from SCOPE to RUN ---- */
 int ai_go(SoapEditor *ed);             /* launch the Brief, anew; 0, or -1 + message */
+/* The first message of a mission: `text`, with the Brief, in this mode. The
+ * model starts anew. 0, or -1 + message: nothing has changed. */
+int ai_launch(SoapEditor *ed, const char *text, size_t len, AiMode mode);
 /* /run TASK: launch at once, with the Brief as it is. 0, or -1 + message. */
 int ai_quick_run(SoapEditor *ed, const char *task, size_t len);
 int ai_brief_ready(const AiSession *ai); /* has it something to launch? */
@@ -197,7 +236,6 @@ void ai_poll_fill(const SoapEditor *ed, struct pollfd fds[AI_POLL_FDS]);
 int ai_timeout(const SoapEditor *ed);  /* ms; -1 = nothing to wait for */
 int ai_pump(SoapEditor *ed, const struct pollfd fds[AI_POLL_FDS]); /* 1 = text to draw */
 int ai_tick(SoapEditor *ed, long long now); /* 1 = the turn ended: draw */
-pid_t ai_command_group(const SoapEditor *ed); /* of the command that runs; 0 = none */
 
 /* ---- ai_files.c: ~/.config/soap/ai.conf and the project's .soap-ai.conf ---- */
 int ai_config_path(char *out, size_t cap);  /* 0 or -1 */

@@ -19,6 +19,9 @@ you change something you can see or use (:wiki wiki shows how).
 - The Mission Brief can split the work between agents in [agent.NAME]
   sections; Go refuses builders that would write the same files.
   See :wiki ai
+- Several agents can work at once: /spawn starts one on a goal, with its
+  own conversation, worktree and commands; one that waits for an answer
+  does not stop the others. See :wiki ai
 - Mission & Map shows the Brief at a glance and the files and commands
   the AI has been at; Enter shows one in the Spotlight, e edits the
   Brief. See :wiki ai

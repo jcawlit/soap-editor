@@ -41,8 +41,9 @@ int term_enable_raw(void);        /* raw mode + alternate screen; 0 or -1 */
 void term_restore(void);          /* idempotent; safe to call from atexit */
 int term_get_size(int *rows, int *cols);
 int term_take_resize(void);       /* 1 if SIGWINCH arrived since last call */
-/* If a signal ends soap, this process group ends with it; 0 = none. */
-void term_kill_with_us(pid_t group);
+/* If a signal ends soap, these process groups end with it. */
+#define TERM_KILL_MAX 8
+void term_kill_with_us(const pid_t *groups, size_t n); /* n <= TERM_KILL_MAX */
 int term_resize_fd(void);         /* readable after SIGWINCH (poll() it); -1 before raw */
 int term_key_pending(void);       /* a key is buffered: read it without polling stdin */
 int term_read_key(void);          /* KEY_NONE on timeout (~100 ms) */

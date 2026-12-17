@@ -89,6 +89,7 @@ static void handle_key(SoapEditor *ed, int key)
 enum { POLL_AI = 4 };   /* after stdin, resizes, git status, git cat-file: curl's pipes */
 #define FIXED_POLL (POLL_AI + AI_POLL_FDS) /* then the terminals */
 #define MAX_POLL (FIXED_POLL + 64)
+_Static_assert(AI_AGENTS <= TERM_KILL_MAX, "the fatal-signal handler must know every command");
 
 /* ---- when to draw ------------------------------------------------------------------
  * Our own changes are drawn at once. A terminal program's output often comes
@@ -237,7 +238,8 @@ static void run(SoapEditor *ed)
         for (size_t i = 0; i < n; i++)
             fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
         ai_poll_fill(ed, fds + POLL_AI);
-        term_kill_with_us(ai_command_group(ed)); /* if our terminal is closed now */
+        pid_t groups[AI_AGENTS];
+        term_kill_with_us(groups, ai_command_groups(ed, groups)); /* if our terminal is closed now */
         int ready = poll(fds, FIXED_POLL + n, sleep_ms(ed, &d));
         if (ready < 0 && errno != EINTR)
             break;

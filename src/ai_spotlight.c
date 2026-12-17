@@ -223,8 +223,8 @@ void ai_spot_tool(SoapEditor *ed, const AiBlock *call, int failed)
                    !strcmp(ai_strbuf_str(&call->name), "file_outline");
         ai_mission_trail(ed, read ? 'R' : 'M', path.s, path.len, read ? line : 0);
     }
-    if (!failed && path.len &&
-        record(ai, path.s, path.len, line, &call->intent) == 0 && !stay) {
+    if (!failed && path.len && record(ai, path.s, path.len, line, &call->intent) == 0 && !stay &&
+        ai->cur == ai->focus) { /* another agent's place shows when it is in focus */
         load(ed, &ai->spot_path, ai->spot_line);
         ai_ui_place(ed, ai->spot);
     }
@@ -245,6 +245,15 @@ int ai_spot_follow(SoapEditor *ed)
     }
     editor_msg(ed, "Follow: ON  ·  the Spotlight shows what the AI works on");
     return 0;
+}
+
+void ai_spot_again(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    if (paused(ed) || !ai->spot_path.len)
+        return;
+    load(ed, &ai->spot_path, ai->spot_line);
+    ai_ui_place(ed, ai->spot);
 }
 
 int ai_spot_key(SoapEditor *ed, void (*fn)(SoapEditor *))

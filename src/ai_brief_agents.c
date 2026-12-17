@@ -55,7 +55,7 @@ int ai_brief_agent_begin(AiBrief *b, const char *s, const char *end, int line, A
     if (ai_brief_agent(b, name, n))
         return fail(err, line, "there is an agent of that name already");
     if (b->nagents == AI_BRIEF_AGENTS)
-        return fail(err, line, "6 agents are the most");
+        return fail(err, line, "5 [agent.NAME] sections are the most");
     if (!b->agents && !(b->agents = calloc(AI_BRIEF_AGENTS, sizeof *b->agents)))
         return fail(err, line, "out of memory");
     AiBrief *a = &b->agents[b->nagents++];
@@ -260,11 +260,11 @@ static int globs_meet(const char *a, const char *b)
     return !strncmp(a, b, n);
 }
 
-static int lists_meet(const AiBrief *x, const AiBrief *y, char *why, size_t cap)
+int ai_brief_meet(const AiBrief *x, const AiBrief *y, char *why, size_t cap)
 {
     if (!x->write.len || !y->write.len) {
         snprintf(why, cap, "[agent.%s] and [agent.%s] may both write anywhere: give each a write list",
-                 x->name.s, y->name.s);
+                 ai_strbuf_str(&x->name), ai_strbuf_str(&y->name));
         return 1;
     }
     for (size_t i = 0; i < x->write.len;) {
@@ -276,7 +276,8 @@ static int lists_meet(const AiBrief *x, const AiBrief *y, char *why, size_t cap)
             snprintf(b, sizeof b, "%.*s", (int)m, y->write.s + k);
             if (globs_meet(a, b)) {
                 snprintf(why, cap, "[agent.%s] (%s) and [agent.%s] (%s) may write the same files: "
-                                   "narrow write, or say mode = compete", x->name.s, a, y->name.s, b);
+                                   "narrow write, or say mode = compete", ai_strbuf_str(&x->name), a,
+                         ai_strbuf_str(&y->name), b);
                 return 1;
             }
             k += m + 1;
@@ -292,8 +293,20 @@ int ai_brief_overlap(const AiBrief *b, char *why, size_t cap)
         for (size_t k = i + 1; k < b->nagents; k++) {
             const AiBrief *x = &b->agents[i], *y = &b->agents[k];
             int both = x->role == AI_AGENT_BUILDER && y->role == AI_AGENT_BUILDER;
-            if (both && !x->compete && !y->compete && lists_meet(x, y, why, cap))
+            if (both && !x->compete && !y->compete && ai_brief_meet(x, y, why, cap))
                 return 1;
         }
     return 0;
+}
+
+int ai_brief_copy(const AiBrief *from, AiBrief *to)
+{
+    AiStrBuf text = { 0 }; /* freed below */
+    AiBriefError err;
+    AiBrief only = *from; /* shallow: only to write it without the sections */
+    only.nagents = 0;
+    ai_brief_text(&only, &text);
+    int rc = text.oom ? -1 : ai_brief_parse(to, text.s, text.len, &err);
+    ai_strbuf_free(&text);
+    return rc;
 }

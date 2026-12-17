@@ -2555,6 +2555,7 @@ int main(void)
     run_ai_review_tests();
     run_ai_exec_tests();
     run_ai_run_tests();
+    run_ai_orch_tests();
     run_ai_worktree_tests();
     run_ai_brief_tests();
     rm_rf(g_tmp);

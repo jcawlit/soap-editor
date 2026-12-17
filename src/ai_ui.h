@@ -29,6 +29,10 @@ struct AiSession;
  * conversation outlives its window. */
 int ai_ui_make_buffers(struct AiSession *ai);  /* 0, or -1: then drop them */
 void ai_ui_drop_buffers(struct AiSession *ai);
+/* An agent's own: its Transcript, log, diff and command, "*ai NAME*" and so
+ * on ("" = the lead's). 0, or -1: then drop them. */
+int ai_ui_agent_buffers(struct AiSession *part, const char *label);
+void ai_ui_drop_agent_buffers(struct AiSession *part);
 
 size_t ai_ui_pane_of(const Workspace *w, const Buffer *b); /* SIZE_MAX: not there */
 size_t ai_ui_ws(const SoapEditor *ed);       /* the AI workspace's index, or SIZE_MAX */
@@ -49,6 +53,7 @@ void ai_ui_place(SoapEditor *ed, Buffer *b);
  * moves in it; f follows again. */
 void ai_spot_tool(SoapEditor *ed, const AiBlock *call, int failed); /* a call has run */
 int ai_spot_show(SoapEditor *ed, const char *path, size_t len, size_t line); /* 0 or -1 */
+void ai_spot_again(SoapEditor *ed);   /* another agent is in focus: its place, if it follows */
 int ai_spot_follow(SoapEditor *ed);          /* f, :ai follow: on, or off again */
 int ai_spot_paused(const SoapEditor *ed);    /* off, or the user has moved in it */
 /* A key in the Spotlight's window: f is ai_spot_follow(). 1 if it was. */

@@ -42,6 +42,11 @@ static int do_drop(SoapEditor *ed, const char *arg, size_t n)
     return idle(ed, "/drop") ? ai_drop(ed, 0) : -1;
 }
 
+static int do_spawn(SoapEditor *ed, const char *arg, size_t n)
+{
+    return ai_squad_spawn(ed, arg, n);
+}
+
 static int do_compact(SoapEditor *ed, const char *arg, size_t n)
 {
     (void)arg;
@@ -96,6 +101,7 @@ static const struct {
 } slashes[] = {
     { "go", do_go },       { "run", do_run },         { "land", do_land }, { "drop", do_drop },
     { "compact", do_compact }, { "model", do_model }, { "term", do_term },
+    { "spawn", do_spawn },
 };
 
 int ai_slash(SoapEditor *ed, const char *text, size_t len, int *rc)

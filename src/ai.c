@@ -34,6 +34,7 @@ int ai_session_start(SoapEditor *ed)
     ai->root = root;
     ai->conf = conf;
     ai->curl = "curl";
+    ai->nagents = 1; /* the lead */
     ai->mode = AI_SCOPE; /* questions are answered, changes become a Brief */
     ai_brief_init(&ai->brief);
     if (ai_ui_make_buffers(ai) == 0) {
@@ -52,19 +53,8 @@ void ai_free(SoapEditor *ed)
     AiSession *ai = ed->ai;
     if (!ai)
         return;
-    ai_transport_free(&ai->net);
-    ai_run_free(&ai->run);
-    ai_brief_free(&ai->brief);
-    ai_chat_free(&ai->chat);
+    ai_orch_free(ed);
     ai_context_free(&ai->pins);
-    ai_work_end(ed);
-    ai_strbuf_free(&ai->error);
-    ai_strbuf_free(&ai->allowed);
-    ai_strbuf_free(&ai->steer);
-    ai_strbuf_free(&ai->spot_path);
-    ai_strbuf_free(&ai->spot_intent);
-    ai_strbuf_free(&ai->trail);
-    ai_strbuf_free(&ai->allowed_due);
     ai_ui_drop_buffers(ai);
     free(ai->root);
     free(ai);
@@ -208,6 +198,7 @@ int ai_agent_step(SoapEditor *ed)
     if (rc < 0)
         return -1;
     ai->state = AI_STREAMING;
+    ai->done = 0;
     ai->steps++;
     ai->mission_steps += ai->launched;
     ai->failed = ai->cut = 0;
@@ -336,6 +327,7 @@ int ai_interrupt(SoapEditor *ed)
         return 0;
     ai_approve_close(ed);
     ai_ui_mark(ed, ALERT_NONE); /* no question any more */
+    ai->done = -1;
     ai_steer_return(ed);
     if (ai->state != AI_STOPPING) {
         AiState was = ai->state;
