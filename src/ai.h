@@ -53,6 +53,9 @@ typedef struct AiSession {
     AiTransport net;
     AiRun run;           /* the command for run_cmd */
     AiBrief brief;       /* the Mission Brief: what runs without asking */
+    int launched;        /* the Brief was launched: its budget counts */
+    long mission_steps;  /* requests since the launch */
+    long mission_tokens; /* tokens since then that the server did not have yet */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with the messages; the drawer lists them */
     unsigned long long brief_sent; /* a hash of the Brief's text the model has; 0 = none */
@@ -99,6 +102,17 @@ int ai_send(SoapEditor *ed);           /* the Prompt; 0, or -1 + message */
 int ai_interrupt(SoapEditor *ed);      /* Ctrl+c: 1 if there was something to stop */
 int ai_clear(SoapEditor *ed);          /* forget the conversation */
 int ai_agent_step(SoapEditor *ed);     /* send the conversation as it is; 0, or -1 + message */
+
+/* ---- ai_launch.c: from SCOPE to RUN ---- */
+int ai_go(SoapEditor *ed);             /* launch the Brief, anew; 0, or -1 + message */
+/* /run TASK: launch at once, with the Brief as it is. 0, or -1 + message. */
+int ai_quick_run(SoapEditor *ed, const char *task, size_t len);
+int ai_brief_ready(const AiSession *ai); /* has it something to launch? */
+/* Is the launched mission's budget spent? Then 1 + message. */
+int ai_budget_spent(SoapEditor *ed);
+void ai_budget_count(AiSession *ai);   /* a request is over: count what it cost */
+/* The model for the mode: the builder's in RUN, or the Brief's. 0, or -1 + message. */
+int ai_pick_model(SoapEditor *ed);
 /* The request that ai_send() would send now. 0, or -1 + message. */
 int ai_next_request(SoapEditor *ed, AiStrBuf *out);
 size_t ai_sent_bytes(const AiSession *ai); /* all that goes with a request */

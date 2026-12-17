@@ -110,6 +110,8 @@ AiTier ai_config_listed(const AiConfig *c, const char *const *argv, int *listed)
 int ai_config_in_plan(const AiConfig *c, const char *const *argv);
 /* Make the model with this role the one in use. */
 void ai_config_use(AiConfig *c, AiRole role);
+/* The same with [model.NAME] as the builder: 0, or -1 if there is none. */
+int ai_config_use_named(AiConfig *c, const char *name);
 /* After parsing: fill in what was left out, and check that the names lead
  * somewhere. 0, or -1 + err. */
 int ai_config_resolve(AiConfig *c, AiConfigError *err);

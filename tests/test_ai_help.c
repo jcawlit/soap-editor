@@ -60,8 +60,10 @@ SoapEditor *ai_editor(const char *script)
     ed->screen_cols = 140;
     command(ed, "ai");
     CHECK(ed->ai != NULL && !ed->msg_error);
-    if (ed->ai)
+    if (ed->ai) {
         ed->ai->curl = fake_curl(script);
+        ed->ai->mode = AI_RUN; /* most tests are about edits; SCOPE has its own */
+    }
     return ed;
 }
 
@@ -102,8 +104,10 @@ SoapEditor *repo_editor(const char *script)
     ed->screen_cols = 140;
     command(ed, "ai");
     CHECK(ed->ai != NULL && !ed->msg_error);
-    if (ed->ai)
+    if (ed->ai) {
         ed->ai->curl = fake_curl(script);
+        ed->ai->mode = AI_RUN; /* most tests are about edits; SCOPE has its own */
+    }
     return ed;
 }
 

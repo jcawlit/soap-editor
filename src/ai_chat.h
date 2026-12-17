@@ -49,6 +49,7 @@ typedef struct {
     AiBlock *blocks; /* owned */
     size_t n, cap;
     size_t step;     /* what new blocks get */
+    size_t from;     /* the first block that is sent: a launch starts anew */
     size_t aged;     /* old results before this block are sent as one line */
     unsigned long long prefix; /* of the last request: ai_chat_prepare() */
     unsigned long epoch; /* goes up when something sent before has changed */

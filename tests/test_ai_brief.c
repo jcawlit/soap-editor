@@ -1,9 +1,17 @@
-/* test_ai_brief.c — the Mission Brief: reading, writing, update_brief, and
- * the questions about its scope. No editor. */
+/* test_ai_brief.c — the Mission Brief: reading, writing, update_brief, the
+ * questions about its scope; then in the editor, launching it with a clean
+ * slate, /run and the budget. The model is a fake curl. */
 #include <string.h>
+#include <unistd.h>
 
+#include "ai.h"
 #include "ai_brief.h"
+#include "ai_ui.h"
+#include "editor.h"
+#include "keymap.h"
+#include "term.h"
 #include "test.h"
+#include "test_ai_help.h"
 
 #define FULL "# Mission: Regex in search_grep\n" \
              "model  = code\n" \
@@ -173,9 +181,109 @@ static void test_brief_update(void)
     CHECK(strstr(update(FULL, "{\"write\":\"\"}", 0), "write  = \n"));
 }
 
+/* ---- launching ----------------------------------------------------------------------------- */
+
+#define FIX_B "{\\\"title\\\":\\\"Fix b\\\",\\\"write\\\":[\\\"code.c\\\"],\\\"run\\\":[\\\"make\\\"]," \
+              "\\\"steps\\\":[\\\"Change b\\\"],\\\"map\\\":[\\\"code.c:2  b\\\"]}"
+#define B_TO_X "{\\\"path\\\":\\\"code.c\\\",\\\"edits\\\":[{\\\"old_str\\\":\\\"int b;\\\"," \
+               "\\\"new_str\\\":\\\"int x;\\\"}]}"
+
+/* Questions are answered; a change becomes a Brief; Enter on an empty
+ * Prompt launches it, and the model starts with nothing but the Brief. */
+static void test_brief_go(void)
+{
+    conf("");
+    write_file(tmp_path("code.c"), "int a;\nint b;\nint c;\n");
+    SoapEditor *ed = editor_in(tmp_path("code.c"));
+    command(ed, "ai");
+    CHECK(ed->ai && ed->ai->mode == AI_SCOPE);              /* how a session starts */
+    finish(ed);
+
+    ed = agent_editor();
+    ed->ai->mode = AI_SCOPE;
+    answer(1, DELTA("b is at code.c:2."));
+    answer(2, CALL(0, "b1", "update_brief", FIX_B));
+    answer(3, DELTA("The Brief is ready."));
+    answer(4, CALL(0, "e1", "edit_file", B_TO_X) CALL(1, "s1", "update_brief", "{\\\"step_done\\\":1}"));
+    answer(5, DELTA("Changed b to x in code.c."));
+    ask(ed, "where is b?");
+    CHECK(spin(ed) && !ai_brief_ready(ed->ai));
+    send_prompt(ed);                                       /* nothing to launch yet */
+    CHECK(ed->ai->state == AI_IDLE && has(ed->msg, "The Prompt is empty"));
+    command(ed, "ai go");
+    CHECK(has(ed->msg, "The Brief is empty"));
+    ask(ed, "rename b to x");
+    CHECK(spin(ed) && ai_brief_ready(ed->ai) && ed->ai->mode == AI_SCOPE);
+    CHECK(has(text_of(ed->ai->brief_buf), "# Mission: Fix b"));
+
+    send_prompt(ed);                                       /* Go */
+    CHECK(ed->ai->mode == AI_RUN && ed->ai->launched && has(ed->msg, "Launched: Fix b"));
+    CHECK(spin(ed) && !ed->ai->failed);
+    const char *b = body(4);                               /* the clean slate */
+    CHECK(has(b, "You carry out the Mission Brief") && has(b, "\"name\":\"edit_file\""));
+    CHECK(count_of(b, "\"role\":\"user\"") == 1 && !has(b, "\"role\":\"assistant\""));
+    CHECK(has(b, "The Mission Brief\\n\\n```\\n# Mission: Fix b\\nwrite  = code.c\\nrun    = make\\n"));
+    CHECK(has(b, "- code.c:2  b\\n```\\n\\nCarry out the Mission Brief.\""));
+    CHECK(!has(b, "where is b") && !has(b, "rename b to x") && !has(b, "The Brief is ready"));
+    CHECK(has(transcript(ed), "where is b?") && has(transcript(ed), "Launched: the model starts anew"));
+    CHECK_STR(read_file(tmp_path("code.c")), "int a;\nint x;\nint c;\n");
+    CHECK(has(text_of(ed->ai->brief_buf), "[x] 1. Change b") && ed->ai->mission_steps == 2);
+
+    answer(6, DELTA("ok"));                                /* and the conversation goes on */
+    ask(ed, "thanks");
+    CHECK(spin(ed) && count_of(body(6), "\"role\":\"user\"") == 2 && has(body(6), "Changed b to x"));
+    finish(ed);
+}
+
+/* /run launches at once; the budget stops it, and more budget goes on. */
+static void test_brief_run_budget(void)
+{
+    SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_SCOPE;
+    AiBriefError err;
+    CHECK(ai_brief_set(&ed->ai->brief, "budget", "1 step, 50k tok", &err) == 0);
+    ai_brief_changed(ed, 0);
+    answer(1, CALL(0, "r1", "read_file", "{\\\"path\\\":\\\"code.c\\\"}"));
+    answer(2, DELTA("Read it."));
+    ask(ed, "/run look at code.c");
+    CHECK(ed->ai->mode == AI_RUN && has(text_of(ed->ai->brief_buf), "# Mission: look at code.c"));
+    CHECK(spin(ed) && ed->ai->failed);
+    CHECK(has(transcript(ed), "budget is spent: 1 of 1 steps"));
+    CHECK(count_of(body(1), "\"role\":\"user\"") == 1 && has(body(1), "budget = 1 steps, 50k tok"));
+    CHECK(has(body(1), "```\\n\\nlook at code.c\""));
+    send_prompt(ed);                                       /* still spent */
+    CHECK(has(ed->msg, "budget is spent") && ed->ai->state == AI_IDLE);
+    CHECK(ai_brief_set(&ed->ai->brief, "budget", "5 steps", &err) == 0);
+    ai_brief_changed(ed, 0);
+    send_prompt(ed);                                       /* an empty Prompt goes on */
+    CHECK(spin(ed) && !ed->ai->failed && has(transcript(ed), "Read it."));
+
+    ed->ai->in = 1000;                                     /* what the server did not have */
+    ed->ai->cached = 400;
+    ed->ai->out = 100;
+    long before = ed->ai->mission_tokens;
+    ai_budget_count(ed->ai);
+    CHECK(ed->ai->mission_tokens == before + 700);
+    ed->ai->mission_tokens = 50000;
+    CHECK(ai_budget_spent(ed) && has(ed->msg, "50000 of 50000 tokens"));
+
+    command(ed, "ai! clear");                              /* the Brief stays, the launch not */
+    CHECK(!ed->ai->launched && !ai_budget_spent(ed) && ai_brief_ready(ed->ai));
+    ask(ed, "/run");
+    CHECK(has(ed->msg, "/run needs a task"));
+    command(ed, "ai brief");
+    type(ed, "ggOmodel = nope");
+    keymap_handle(ed, KEY_ESC);
+    command(ed, "ai go");
+    CHECK(has(ed->msg, "no [model.nope]") && ed->ai->state == AI_IDLE && !ed->ai->launched);
+    finish(ed);
+}
+
 void run_ai_brief_tests(void)
 {
     RUN(test_brief_parse);
     RUN(test_brief_scope);
     RUN(test_brief_update);
+    RUN(test_brief_go);
+    RUN(test_brief_run_budget);
 }

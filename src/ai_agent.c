@@ -212,6 +212,7 @@ void ai_agent_step_done(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     int stopped = ai->state == AI_STOPPING;
+    ai_budget_count(ai);
     if (!stopped && !ai->error.len)
         ai_transport_error(&ai->net, &ai->error);
     ai_transport_free(&ai->net);

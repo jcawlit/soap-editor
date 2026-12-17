@@ -48,6 +48,9 @@ For a local server that needs no key:
     gam            switch between SCOPE and RUN mode; :ai scope and
                    :ai run go to one of them
     :ai brief      show the Mission Brief
+    Enter, empty   in SCOPE mode with a Brief: launch it (Go); also /go
+                   in the Prompt, or :ai go
+    /run TASK      in the Prompt: do TASK at once in RUN mode
     gac, :ai context  show or hide what is pinned
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
@@ -67,7 +70,8 @@ from the conversation appear on the right; :wiki, :make, K, :grep and
 the AI's own windows (Brief, diff, log, :ai inspect) share one window there,
 below the file. q closes it.
 
-After an error, Enter in the empty Prompt goes on from there. u in the
+After an error, Enter in the empty Prompt goes on from there (before it
+launches anything). u in the
 Prompt brings back the text you sent.
 
 ## What the model looks up
@@ -118,7 +122,7 @@ Text in `backquotes` is never looked up.
 
 ## Review its edits
 
-In RUN mode (how soap starts) the model has more tools: edit_file,
+In RUN mode the model has more tools: edit_file,
 write_file (a new file, or all of one) and delete_file. It does not use
 them on your files. Before its first edit or command, soap makes a copy
 of the project, a git worktree, and the model works there. The status
@@ -285,13 +289,35 @@ tool update_brief, and the Brief window (:ai brief) shows it:
              folder, "src/" all in it). Empty: anywhere in the project
     run      commands that run without asking; an entry matches what
              starts with its words (make matches make test)
-    budget   requests and tokens for the mission; default 25 steps, 80k tok
-    model, base   accepted, used by later versions
+    budget   requests to the model and tokens for the mission, from its
+             launch; default 25 steps, 80k tok. Tokens count what the
+             server read anew and wrote, not what it still had
+    model    a [model.NAME] of ai.conf for RUN mode; else [roles] builder
+    base     accepted, used by later versions
 
 Edit it like any text, with all of Vim: what you write counts from the
 next request on. If a line has an error, soap says which, and the last
 Brief without errors counts until you fix it. The model gets your version
 with your next message. An answer never replaces the Brief.
+
+## Launch it
+
+soap starts in SCOPE mode. Ask a question and the model answers it; ask
+for a change and it writes the Brief, then stops. Read and edit the
+Brief, then press Enter in the empty Prompt (or send /go, or :ai go).
+That is Go: soap switches to RUN mode and the model starts anew. Its
+first request holds only the system text, the tools, and the Brief with
+its map; the conversation so far stays in the Transcript, but is not
+sent. Pinned items go with your next message. Go on talking to it as
+usual: the mission's conversation continues.
+
+For a small task, /run TASK skips the Brief: it launches at once, with
+TASK as the Brief's title if the Brief is empty, and the Brief's scope
+as it is (empty: anywhere, and the commands ai.conf allows).
+
+When the mission has spent its budget, the turn stops and says so.
+Raise `budget` in the Brief, then Enter in the empty Prompt goes on.
+`:ai clear` ends the launch; the Brief stays.
 
 In RUN mode (gam, :ai run) the Brief is the scope: edit_file, write_file
 and delete_file refuse a file outside `write`, and run_cmd asks about a

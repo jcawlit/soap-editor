@@ -117,7 +117,7 @@ static void put_messages(const AiChat *c, const AiConfig *conf, AiStrBuf *out)
     AiStrBuf list = { 0 }; /* freed below; each message has a comma before it */
     size_t cache = 0;
     int stopped = 0;
-    for (size_t i = 0; i < c->n;) {
+    for (size_t i = c->from; i < c->n;) {
         stopped |= c->blocks[i].kind == AI_INTERRUPTED;
         if (c->blocks[i].kind == AI_USER) {
             AiStrBuf text = { 0 }; /* freed below */

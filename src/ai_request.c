@@ -175,7 +175,7 @@ static size_t put_answer(const AiChat *c, size_t i, AiStrBuf *out)
 static void put_messages(const AiChat *c, AiStrBuf *out)
 {
     int stopped = 0;
-    for (size_t i = 0; i < c->n;) {
+    for (size_t i = c->from; i < c->n;) {
         stopped |= c->blocks[i].kind == AI_INTERRUPTED;
         if (c->blocks[i].kind == AI_USER) {
             AiStrBuf text = { 0 }; /* freed below */
@@ -221,7 +221,7 @@ size_t ai_chat_bytes(const AiChat *c)
 {
     size_t n = 0;
     AiStrBuf result = { 0 }; /* freed below */
-    for (size_t i = 0; i < c->n; i++) {
+    for (size_t i = c->from; i < c->n; i++) {
         const AiBlock *b = &c->blocks[i];
         if (b->kind == AI_CALL) {
             ai_strbuf_clear(&result);

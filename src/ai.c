@@ -34,7 +34,7 @@ int ai_session_start(SoapEditor *ed)
     ai->root = root;
     ai->conf = conf;
     ai->curl = "curl";
-    ai->mode = AI_RUN;
+    ai->mode = AI_SCOPE; /* questions are answered, changes become a Brief */
     ai_brief_init(&ai->brief);
     if (ai_ui_make_buffers(ai) == 0) {
         ai_review_refresh(ed);
@@ -117,6 +117,8 @@ static int build(SoapEditor *ed, AiStrBuf *out)
     AiStrBuf tools = { 0 }, commands = { 0 }; /* both freed below */
     char err[200] = "Out of memory";
     ai_brief_sync(ed); /* the user may have edited it */
+    if (ai_pick_model(ed) < 0)
+        return -1;
     AiExtras x = extras(ai, &tools, &commands);
     ai_chat_prepare(&ai->chat, prefix(&ai->conf, &x));
     int rc = tools.oom || commands.oom ? -1
@@ -194,6 +196,8 @@ int ai_agent_step(SoapEditor *ed)
     AiSession *ai = ed->ai;
     AiStrBuf payload = { 0 }; /* the transport takes it; freed here if not */
     char err[200];
+    if (ai_budget_spent(ed))
+        return -1;
     int rc = build(ed, &payload);
     if (rc == 0 &&
         (rc = ai_transport_start(&ai->net, ai->curl, &ai->conf, &payload, err, sizeof err)) < 0)
@@ -203,6 +207,7 @@ int ai_agent_step(SoapEditor *ed)
         return -1;
     ai->state = AI_STREAMING;
     ai->steps++;
+    ai->mission_steps += ai->launched;
     ai->failed = ai->cut = 0;
     ai->in = ai->cached = ai->out = 0;
     ai_strbuf_clear(&ai->error);
@@ -287,8 +292,14 @@ int ai_send(SoapEditor *ed)
     char *text = draft(ed, &len); /* owned here */
     if (!text)
         return -1;
-    int rc = -1;
-    if (len)
+    int rc = -1, go = len == 3 && !memcmp(text, "/go", 3);
+    int quick = len >= 4 && !memcmp(text, "/run", 4) && (len == 4 || strchr(" \n", text[4]));
+    int launch = go || quick || (!len && !ai->failed && ai->mode == AI_SCOPE && ai_brief_ready(ai));
+    if (quick)
+        rc = ai_quick_run(ed, text + 4, len - 4);
+    else if (launch)
+        rc = ai_go(ed); /* /go, or Enter on an empty Prompt */
+    else if (len)
         rc = send_text(ed, text, len);
     else if (ai->failed)
         rc = retry(ed);
@@ -297,7 +308,8 @@ int ai_send(SoapEditor *ed)
     free(text);
     if (rc == 0) {
         ai_ui_to_end(ed);
-        editor_msg(ed, "Sent  ·  Ctrl+c stops the answer");
+        if (!launch) /* else it said what was launched */
+            editor_msg(ed, "Sent  ·  Ctrl+c stops the answer");
     }
     return rc;
 }
@@ -349,6 +361,7 @@ int ai_clear(SoapEditor *ed)
     ai_context_forget(&ai->pins);
     ai->brief_sent = 0;
     ai->failed = 0;
+    ai->launched = 0;
     ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;
     ai_ui_rebuild(ed);

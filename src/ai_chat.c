@@ -45,6 +45,7 @@ void ai_chat_truncate(AiChat *c, size_t n)
     while (c->n > n)
         free_block(&c->blocks[--c->n]);
     c->aged = c->aged < c->n ? c->aged : c->n;
+    c->from = c->from < c->n ? c->from : c->n;
 }
 
 static void remove_block(AiChat *c, size_t i)

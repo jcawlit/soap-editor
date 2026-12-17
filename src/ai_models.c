@@ -46,6 +46,15 @@ void ai_config_use(AiConfig *c, AiRole role)
     snprintf(c->model, sizeof c->model, "%s", m->model);
 }
 
+int ai_config_use_named(AiConfig *c, const char *name)
+{
+    if (!find_model(c, name))
+        return -1;
+    snprintf(c->roles[AI_ROLE_BUILDER], sizeof c->roles[AI_ROLE_BUILDER], "%s", name);
+    ai_config_use(c, AI_ROLE_BUILDER); /* model_for() takes what [roles] says */
+    return 0;
+}
+
 static int fail(AiConfigError *err, int line, const char *what, const char *name)
 {
     err->line = line;

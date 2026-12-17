@@ -20,6 +20,11 @@ you change something you can see or use (:wiki wiki shows how).
 - In RUN the Brief is the scope: edits outside `write` are refused, and
   the model checks off its steps. :ai plan and :ai stage are now
   :ai scope and :ai run. See :wiki ai
+- soap starts in SCOPE mode. Enter on an empty Prompt (or /go, :ai go)
+  launches the Brief: the model starts anew with only the Brief. /run
+  TASK launches a task at once. See :wiki ai
+- The Brief's budget (steps and tokens) stops a mission that runs too
+  long; its model line picks the model for RUN. See :wiki ai
 
 ## 2026-12-16 — AI mode: several models and servers
 
