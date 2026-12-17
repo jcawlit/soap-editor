@@ -117,7 +117,10 @@ int termpane_pump(TermPane *tp)
         close(tp->fd); /* EOF or EIO: every slave fd is closed */
         tp->fd = -1;
         tp->exited = 1;
-        reap(tp, 0);
+        /* The pty can close a moment before the child is reapable: give it
+         * up to ~50 ms so the title can show its exit status. */
+        for (int t = 0; t < 10 && !reap(tp, 0); t++)
+            poll(NULL, 0, 5);
         return -1;
     }
     if (tp->vt.reply_len) { /* answer cursor-position and device queries */
