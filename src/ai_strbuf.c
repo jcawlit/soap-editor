@@ -53,6 +53,18 @@ void ai_strbuf_printf(AiStrBuf *b, const char *fmt, ...)
     b->len += (size_t)n;
 }
 
+int ai_strbuf_has_line(const AiStrBuf *lines, const char *s, size_t len)
+{
+    for (size_t i = 0; i < lines->len;) {
+        const char *nl = memchr(lines->s + i, '\n', lines->len - i);
+        size_t n = nl ? (size_t)(nl - lines->s) - i : lines->len - i;
+        if (n == len && memcmp(lines->s + i, s, n) == 0)
+            return 1;
+        i += n + 1;
+    }
+    return 0;
+}
+
 const char *ai_strbuf_str(const AiStrBuf *b) { return b->s ? b->s : ""; }
 
 void ai_strbuf_clear(AiStrBuf *b)

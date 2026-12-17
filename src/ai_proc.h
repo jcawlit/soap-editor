@@ -33,6 +33,8 @@ typedef struct {
     AiStrBuf *input;      /* taken over on success; may be NULL */
     const AiStrBuf *secret; /* the child can read it at AI_PROC_SECRET_PATH; may be NULL */
     const char *drop_env; /* a variable the child does not get; may be NULL */
+    const char *cwd;      /* NULL = ours */
+    int merge;            /* stderr goes into stdout's pipe, in the order written */
 } AiSpawn;
 
 int ai_proc_start(AiProc *p, const AiSpawn *s);   /* 0, or -1 with errno */
@@ -41,6 +43,7 @@ void ai_proc_write(AiProc *p);                    /* `in` is ready: send more, t
  * ended, and *fd is closed. */
 ssize_t ai_proc_read(int *fd, char *buf, size_t cap);
 int ai_proc_ended(const AiProc *p);               /* both outputs are closed */
+int ai_proc_exited(const AiProc *p);              /* it is over, but not reaped yet */
 void ai_proc_stop(AiProc *p, long long now);      /* SIGTERM to the whole group */
 int ai_proc_tick(AiProc *p, long long now);       /* 1 = it is gone and reaped */
 void ai_proc_kill(AiProc *p);                     /* stop and wait: at most about 1 s */

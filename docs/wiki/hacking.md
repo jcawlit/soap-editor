@@ -107,6 +107,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     editor_alert.c    marks for workspaces whose terminal needs you
     ai.c              AI mode: the session, sending, stopping (ai.h)
     ai_agent.c        the answer, the tool calls, the next step
+    ai_poll.c         AI mode in the event loop: pipes, time, ticks
+    ai_run.c          run_cmd: one command in the background, its result
+    ai_approve.c      the question before it: RUN? and its fixed keys
     ai_mention.c      @file #selection @output @term, pinned text
     ai_views.c        the Plan, the drawer (gac), the log, za
     ai_ui.c           its windows and the workspace's mark
@@ -116,13 +119,15 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_transport.c    one request through curl; AiMiddleware
     ai_proc.c         a child with three pipes, its own group
     ai_tools.c        the table of tools, read_file; ai_search.c has
-                      search_grep and list_files, ai_edit.c edit_file
+                      search_grep and list_files, ai_edit.c edit_file,
+                      ai_exec.c checks a command for run_cmd
     ai_overlay.c      edits that wait for review (pure)
     ai_diff.c         hunks, the diff's text, reading it back (pure)
     ai_review.c       the diff window and its keys
     ai_accept.c       a hunk goes into the live file, or is refused
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
-    ai_policy.c ai_ignore.c   which files are hidden; .gitignore syntax
+    ai_policy.c ai_ignore.c   which files are hidden, which commands may
+                      run; .gitignore syntax (pure)
     ai_chat.c         the conversation; ai_chat_text.c shows it,
                       ai_request.c makes the JSON, ai_context.c the pins
     ai_config.c ai_sse.c ai_json.c ai_strbuf.c   ai.conf, the stream,
@@ -173,6 +178,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_ai_agent.c  turns with tools, za, Plan, drawer
     tests/test_ai_diff.c   the overlay, edit_file, hunks, the diff
     tests/test_ai_review.c  accept, reject, conflicts, parked files
+    tests/test_ai_exec.c   which commands may run: injection, fuzzing
+    tests/test_ai_run.c    commands that run, the question, stopping
     tests/test_ai_help.c   what the AI tests share
     tests/test_git.c  git, background jobs, files changing on disk
 
@@ -180,13 +187,14 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
 
     main.c run():  editor_refresh_tick() if due (:wiki git), then
                    poll(stdin, resize pipe, git status, git
-                   cat-file, curl's pipes, every terminal's pty)
+                   cat-file, the AI's pipes, every terminal's pty)
       term_read_key()            bytes -> int key (term.h: KEY_*,
                                  CTRL_KEY('x'), KEY_ALT('h'))
         KEY_PASTE                the terminal pasted: term_read_paste()
                                  reads it all, act_paste_text() inserts
                                  it (keymap is skipped)
       keymap_handle(ed, key)
+        MODE_AI_APPROVE          ai_approve_key() takes it: y a n v
         dispatch()
           ed->await set?         the key is a character for r / f / t /
                                  a text object: give_char() calls

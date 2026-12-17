@@ -9,9 +9,14 @@
  *                     |  `---- all have run ------------'|
  *                     `- Ctrl+c --> STOPPING --> IDLE <--' Ctrl+c
  *
+ * A tool that runs a command takes its time: from TOOLS to RUNNING, perhaps
+ * through APPROVE (the user is asked), and back (ai_run.h). curl never runs
+ * at the same time, so both use the same places in poll().
+ *
  * In PLAN mode the AI only reads. In STAGE mode it can also propose edits:
  * they wait in the overlay (ai_overlay.h) until the user accepts them in the
- * review (ai_review.c). No tool changes a file or a Buffer.
+ * review (ai_review.c). No tool changes a file or a Buffer; a
+ * command can, so ai.conf says which may run.
  */
 #ifndef SOAP_AI_H
 #define SOAP_AI_H
@@ -20,15 +25,18 @@
 
 #include "ai_chat.h"
 #include "ai_context.h"
+#include "ai_run.h"
 #include "ai_tools.h"
 #include "ai_transport.h"
 #include "soap.h"
 
-#define AI_POLL_FDS 3   /* curl's stdin, stdout, stderr */
+#define AI_POLL_FDS 3   /* stdin, stdout, stderr of curl or the command */
 #define AI_STEPS_MAX 50 /* requests in one turn, then it asks the user */
 
 typedef enum { AI_PLAN, AI_STAGE } AiMode;
-typedef enum { AI_IDLE, AI_STREAMING, AI_TOOLS, AI_STOPPING } AiState;
+typedef enum {
+    AI_IDLE, AI_STREAMING, AI_TOOLS, AI_APPROVE, AI_RUNNING, AI_STOPPING
+} AiState;
 
 typedef struct AiSession {
     AiState state;
@@ -37,6 +45,7 @@ typedef struct AiSession {
     AiConfig conf;       /* as read for the last message */
     AiChat chat;         /* the truth; the Transcript shows it */
     AiTransport net;
+    AiRun run;           /* the command for run_cmd */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with every request; the drawer lists them */
     AiOverlay overlay;   /* edits that wait for review */
@@ -48,6 +57,7 @@ typedef struct AiSession {
     Buffer *plan;        /* the last answer; the user may edit it */
     Buffer *drawer;      /* the pins */
     Buffer *diff;        /* the overlay as a diff */
+    Buffer *command;     /* one that is too long for the approval bar */
     Buffer *under;       /* what the drawer's window showed before, or NULL */
     unsigned long plan_edits; /* plan->edits when the model's text went in */
     AiStrBuf plan_due;   /* a plan that waits until the user stops typing in it */
@@ -80,6 +90,7 @@ long ai_tokens(const AiSession *ai);   /* the same, in tokens, about */
 void ai_agent_event(void *ctx, const AiEvent *ev); /* a piece of the answer; ctx: ed */
 void ai_agent_step_done(SoapEditor *ed); /* curl is gone */
 void ai_agent_tool(SoapEditor *ed);    /* run the next call, or send the results */
+void ai_agent_result(SoapEditor *ed, AiBlock *b, const AiToolResult *r); /* a call is done */
 void ai_add_note(SoapEditor *ed, AiBlockKind kind, const char *text);
 /* Files that usually hold secrets were read because .aiignore allows it, a
  * line each: the user is told once about each, when there is a place. */
@@ -109,11 +120,12 @@ int ai_pin_selection(SoapEditor *ed, const char *text, size_t len, const char *w
 /* All pins as text for a request; files are read now. 0, or -1 + message. */
 int ai_context_text(SoapEditor *ed, AiStrBuf *out);
 
-/* The event loop's side (main.c). */
+/* ---- ai_poll.c: the event loop's side (main.c) ---- */
 void ai_poll_fill(const SoapEditor *ed, struct pollfd fds[AI_POLL_FDS]);
 int ai_timeout(const SoapEditor *ed);  /* ms; -1 = nothing to wait for */
 int ai_pump(SoapEditor *ed, const struct pollfd fds[AI_POLL_FDS]); /* 1 = text to draw */
 int ai_tick(SoapEditor *ed, long long now); /* 1 = the turn ended: draw */
+pid_t ai_command_group(const SoapEditor *ed); /* of the command that runs; 0 = none */
 
 /* ---- ai_files.c: ~/.config/soap/ai.conf and the project's .soap-ai.conf ---- */
 int ai_config_path(char *out, size_t cap);  /* 0 or -1 */

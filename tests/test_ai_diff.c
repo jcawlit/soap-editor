@@ -312,8 +312,8 @@ static void test_edit_file(void)
     env.stage = 0;                                                        /* PLAN */
     CHECK(strstr(EDIT("a.c", "two", "2"), "Error: there is no such tool in PLAN mode") && o.n == 2);
     AiStrBuf json = { 0 }, stage = { 0 };
-    ai_tools_json(&json, 0);
-    ai_tools_json(&stage, 1);
+    ai_tools_json(&json, 0, 0);
+    ai_tools_json(&stage, 1, 0);
     CHECK(!strstr(str(&json), "edit_file") && strstr(str(&stage), "\"name\":\"edit_file\""));
     ai_strbuf_free(&json);
     ai_strbuf_free(&stage);

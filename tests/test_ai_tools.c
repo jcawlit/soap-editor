@@ -396,7 +396,7 @@ static void test_ai_tools(void)
     CHECK(refused(root, "bin", "binary"));
 
     AiJson j;
-    ai_tools_json(&json, 0);
+    ai_tools_json(&json, 0, 0);
     CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 2) >= 0);
     CHECK(ai_json_at(&j, 0, 3) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
     ai_json_free(&j);

@@ -19,7 +19,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
    ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_json.c
-   │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c
+   │     ├─► ai_poll.c (pipes, ticks);  ai_run.c, ai_approve.c (commands) ─► ai_proc.c
+   │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c, runner.c (splitting)
    │     └─► ai_review.c ─► ai_accept.c ─► layout.c;  ai_overlay.c, ai_diff.c ─► linediff.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
@@ -68,14 +69,17 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_term_copy.c` | NORMAL on a terminal: the read-only text copy (`ed->term_copy`, `BUF_TERM`) of its scrollback + screen that `editor_buf()` returns, the view following its cursor, the selection overlay, and `p` into the pty | Drawing, the pty |
 | `complete.c` | Tab completion in the `:` prompt: command, file and wiki-page candidates, the shared prefix, stepping through | Drawing |
 | `editor_term.c` | Terminal windows in the editor: where `:term` / `:vs` / `:tabterm` open (`TermWhere`), leaving TERM when focus moves away, scrollback | Drawing, the pty |
-| `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): its states, sending, stopping, and the hooks for `main.c` | Windows, the wire format |
+| `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): its states, sending, stopping | Windows, the wire format |
+| `ai_poll.c` | AI mode in `main.c`'s loop: which pipes (curl's or the command's, never both), how long to sleep, what to do next | Drawing |
+| `ai_run.c` | `run_cmd`: starts the checked command, collects its output, its result, the deadline, stopping it | Whether it may run |
+| `ai_approve.c` | `MODE_AI_APPROVE`: when the question may appear, its fixed keys, the view of a long command | Processes |
 | `ai_agent.c` | What comes back: text and tool calls; runs one call per loop of `main.c`, sends the results, until an answer has none | Files, windows |
 | `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each request | Policy |
 | `ai_review.c` | The diff window: draws the overlay, finds the hunk under the cursor by reading the diff's own text, the keys `a A x r gf ]c`, `:ai diff`, `:ai apply` | Changing a file's Buffer |
 | `ai_accept.c` | Hunks → the live Buffer, as one undo step; refuses if its text is not exactly what the AI read; parks a file that is not open | Windows, drawing |
 | `ai_overlay.c`, `ai_diff.c` | Staged files as two texts, `base` and `staged`; exact, unique replacement; hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
 | `ai_views.c` | The Plan, the context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
-| `ai_tools.c`, `ai_search.c`, `ai_edit.c` | The model's tools: a table with their arguments and modes, `read_file`; `search_grep` and `list_files`; `edit_file`, which only changes the overlay. A file is read from the overlay, else an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers |
+| `ai_tools.c`, `ai_search.c`, `ai_edit.c`, `ai_exec.c` | The model's tools: a table with their arguments and modes, `read_file`; `search_grep` and `list_files`; `edit_file`, which only changes the overlay; `run_cmd`'s check. A file is read from the overlay, else an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers, running anything |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
@@ -83,7 +87,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_cmd.c`, `ai_files.c` | `:ai` with its subcommands and keys; reading and creating `ai.conf` / `.soap-ai.conf` | The config format |
 | `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
 | `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
-| `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. Pure | Files |
+| `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. Which commands run: splitting, refusing shell syntax, deny / ask / allow, what asks anyway. Pure | Files, processes |
 | `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_context.c`, `ai_config.c`, `ai_sse.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
@@ -358,6 +362,35 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   (or `esc()` in `vterm.c`), then a `test_vterm_*` check that feeds the
   bytes and inspects cells with `vterm_cell()`.
 
+## How the AI runs a command
+
+```
+run_cmd ─► ai_exec_check(): ai_policy_split() ─► ai_policy_exec() ─► hidden files, links
+             │ refused: an error is the result
+             ▼
+        ai_run_call() ─► AI_APPROVE ─ y, a ─► ai_run_start() ─► AI_RUNNING ─► deliver() ─► AI_TOOLS
+```
+
+- **No shell, at any point.** `ai_policy_split()` looks at the raw bytes first and
+  refuses `;`, `|`, `&`, `<`, `>`, a backtick, `$(`, line breaks, control characters and
+  characters that cannot be seen, quoted or not. Then `runner_split_args()` makes the
+  `argv` for `execvp()`. `ai_policy_show()` turns it back into text so that two different
+  commands never look the same; the bar and "allow session" use that text.
+- **Tiers.** `ai_config_tier()` takes the strictest match, and a project's
+  `.soap-ai.conf` can only make it stricter. `ai_run_start()` asks the policy again,
+  because the mode may have changed while the question was open.
+- **The process** is an `AiProc`: `fork()`, `setpgid(0, 0)`, `execvp()`, and one
+  `O_NONBLOCK` pipe for stdout and stderr. It uses curl's slots in `main.c`'s `poll()`;
+  the two never run together. While a command runs, `poll()` wakes every 100 ms to see
+  whether it ended, since a child of it may hold the pipe open. The question itself
+  needs no timer.
+- **Ending.** `Ctrl+c` and the deadline send SIGTERM to the group, then SIGKILL after
+  500 ms. When the command is gone, SIGKILL goes to what is left of the group before it
+  is reaped. If a signal ends soap, `term.c` kills the group (`term_kill_with_us()`). A
+  program that leaves the group with `setsid()` is not followed.
+- **The question** takes all keys in `keymap_handle()`, before counts, `.` and the
+  keymap. It appears only in the AI workspace, in NORMAL, with nothing half typed.
+
 ## How to add a theme
 
 1. In `src/theme.h`, copy `theme_warm()` to a new function, say `theme_dusk()`,
@@ -388,7 +421,8 @@ shared helpers; `tests/test_main.c` has `main()` and most tests;
 jumps, `:grep`, `:wa`, file operations, paste and the clipboard;
 `tests/test_features.c` covers search, `.`, block moves, the finder, change
 marks, window paths, wrapping, languages, alerts and painting;
-`tests/test_git.c` covers git, background jobs and files changing on disk. Write a
+`tests/test_git.c` covers git, background jobs and files changing on disk;
+`tests/test_ai*.c` cover AI mode with a fake `curl`, never the network. Write a
 `static void test_x(void)`, then add `RUN(test_x);` to `main` (or to
 `run_editing_tests()`). Tests that drive the whole editor use
 `editor_in(path)` plus `type(ed, "keys")` and `command(ed, "wq")`, which go

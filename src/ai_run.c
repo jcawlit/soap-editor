@@ -1,0 +1,243 @@
+/* ai_run.c — run a command for the AI and give it the result. See ai_run.h. */
+#include "ai_run.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "ai.h"
+#include "ai_ui.h"
+#include "editor.h"
+#include "editor_refresh.h"
+#include "runner.h"
+
+#define PUMP_BYTES (64u << 10) /* read at once, so that keys get their turn */
+#define REST_BYTES (1u << 20)  /* read at most after the program has ended */
+#define NAMES_MAX 10           /* files named in "Not included" */
+
+/* ---- what it does not see ------------------------------------------------------------ */
+
+static void name_file(AiRun *run, const char *how, const char *rel)
+{
+    if (run->nunseen++ >= NAMES_MAX)
+        return;
+    ai_strbuf_printf(&run->unseen, "%s%s ", run->unseen.len ? "; " : "", how);
+    ai_strbuf_add_line(&run->unseen, rel, strlen(rel), 120);
+}
+
+/* A Buffer can be in several windows: is this its first time? */
+static int first_time(const SoapEditor *ed, const Buffer *b, size_t it)
+{
+    size_t before = 0;
+    const Buffer *other;
+    while ((other = layout_next_buffer(&ed->layout, &before)) != NULL && before < it)
+        if (other == b)
+            return 0;
+    return 1;
+}
+
+/* Which files are newer in soap than on disk? */
+static void find_unseen(SoapEditor *ed)
+{
+    const AiSession *ai = ed->ai;
+    AiRun *run = &ed->ai->run;
+    ai_strbuf_clear(&run->unseen);
+    run->nunseen = 0;
+    for (size_t i = 0; i < ai->overlay.n; i++)
+        name_file(run, "staged", ai->overlay.files[i].path);
+    const Buffer *b;
+    for (size_t it = 0; (b = layout_next_buffer(&ed->layout, &it)) != NULL;) {
+        const char *rel = b->kind == BUF_FILE && b->path && buffer_unsaved(b)
+                              ? ai_policy_inside(ai->root, b->path) : NULL;
+        if (rel && first_time(ed, b, it))
+            name_file(run, "unsaved", rel);
+    }
+    if (run->nunseen > NAMES_MAX)
+        ai_strbuf_printf(&run->unseen, "; and %zu more", run->nunseen - NAMES_MAX);
+}
+
+/* ---- the result -------------------------------------------------------------------------- */
+
+static void forget(AiRun *run)
+{
+    runner_free_args(run->argv);
+    run->argv = NULL;
+    ai_strbuf_free(&run->shown);
+    ai_strbuf_free(&run->unseen);
+    ai_strbuf_free(&run->out);
+    run->nunseen = run->dropped = 0;
+    run->late = run->told = run->seen = 0;
+    run->asks = NULL;
+}
+
+void ai_run_free(AiRun *run)
+{
+    ai_proc_kill(&run->proc);
+    forget(run);
+    ai_strbuf_free(&run->granted);
+}
+
+static void put_output(const AiRun *run, AiStrBuf *out)
+{
+    const char *s = ai_strbuf_str(&run->out);
+    size_t cut = run->dropped ? AI_RUN_OUTPUT / 2 : 0; /* where take() left a gap */
+    ai_strbuf_add_clean(out, s, cut);
+    if (cut)
+        ai_strbuf_printf(out, "\n[... %zu bytes of output dropped ...]\n", run->dropped);
+    ai_strbuf_add_clean(out, s + cut, run->out.len - cut);
+    if (!run->out.len)
+        ai_strbuf_puts(out, "[no output]");
+}
+
+/* Give the call its result: what the files were, how it ended, its output. */
+static void deliver(SoapEditor *ed, const char *how, const char *after)
+{
+    AiRun *run = &ed->ai->run;
+    AiBlock *b = ai_chat_next_call(&ed->ai->chat);
+    AiToolResult r = { 0 }; /* freed below */
+    if (run->nunseen)
+        ai_strbuf_printf(&r.text, "[soap: ran on the files on disk. Not included: %s]\n",
+                         ai_strbuf_str(&run->unseen));
+    ai_strbuf_printf(&r.text, "[%s]\n", how);
+    put_output(run, &r.text);
+    ai_strbuf_puts(&r.text, after);
+    ai_strbuf_puts(&r.brief, how);
+    if (run->nunseen)
+        ai_strbuf_printf(&r.brief, ", without %zu staged or unsaved file%s", run->nunseen,
+                         run->nunseen == 1 ? "" : "s");
+    if (r.text.oom || run->out.oom) {
+        ai_strbuf_free(&r.text);
+        ai_strbuf_puts(&r.text, "Error: out of memory");
+    }
+    if (b)
+        ai_agent_result(ed, b, &r);
+    ai_tool_result_free(&r);
+}
+
+/* It did not run. */
+static void fail_call(SoapEditor *ed, const char *why, const char *brief)
+{
+    AiToolResult r = { .failed = 1 }; /* freed below */
+    AiBlock *b = ai_chat_next_call(&ed->ai->chat);
+    ai_strbuf_printf(&r.text, "Error: %s", why);
+    ai_strbuf_puts(&r.brief, brief);
+    if (b)
+        ai_agent_result(ed, b, &r);
+    ai_tool_result_free(&r);
+    forget(&ed->ai->run);
+    ed->ai->state = AI_TOOLS; /* on to the next call */
+}
+
+/* ---- starting ------------------------------------------------------------------------------- */
+
+void ai_run_call(SoapEditor *ed, AiToolResult *r)
+{
+    AiRun *run = &ed->ai->run;
+    forget(run);
+    run->argv = r->argv;
+    r->argv = NULL;
+    run->asks = r->asks;
+    ai_policy_show((const char *const *)run->argv, &run->shown);
+    find_unseen(ed);
+    if (run->shown.oom || run->unseen.oom)
+        fail_call(ed, "out of memory", "out of memory");
+    else if (!run->asks || ai_strbuf_has_line(&run->granted, run->shown.s, run->shown.len))
+        ai_run_start(ed);
+    else
+        ed->ai->state = AI_APPROVE;
+}
+
+void ai_run_start(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    AiRun *run = &ai->run;
+    /* The mode may have changed while the question was open. */
+    AiExec e = ai_policy_exec(&ai->conf, (const char *const *)run->argv, ai->mode == AI_PLAN);
+    AiSpawn s = { .argv = run->argv, .cwd = ai->root, .merge = 1,
+                  .drop_env = ai->conf.api_key_env[0] ? ai->conf.api_key_env : NULL };
+    find_unseen(ed);
+    if (e.tier == AI_TIER_DENY) {
+        fail_call(ed, e.why, "not allowed");
+        return;
+    }
+    if (ai_proc_start(&run->proc, &s) < 0) {
+        fail_call(ed, strerror(errno), "cannot start");
+        return;
+    }
+    run->deadline = now_ms() + AI_RUN_MS;
+    ai->state = AI_RUNNING;
+    if (run->nunseen && ai_ui_on_screen(ed))
+        editor_msg(ed, "Running without %zu staged or unsaved file%s: commands see the disk",
+                   run->nunseen, run->nunseen == 1 ? "" : "s");
+}
+
+void ai_run_refuse(SoapEditor *ed)
+{
+    fail_call(ed, "the user said no to this command. Do not try it another way; go on without "
+                  "it, or ask what to do", "refused");
+}
+
+void ai_run_grant(SoapEditor *ed)
+{
+    AiRun *run = &ed->ai->run;
+    ai_strbuf_printf(&run->granted, "%s\n", ai_strbuf_str(&run->shown));
+}
+
+/* ---- while it runs -------------------------------------------------------------------------------- */
+
+/* Read up to `most` bytes of what it printed. */
+static size_t take(AiRun *run, size_t most)
+{
+    char buf[16384];
+    size_t got = 0;
+    while (run->proc.out >= 0 && got < most) {
+        ssize_t n = ai_proc_read(&run->proc.out, buf, sizeof buf);
+        if (n <= 0)
+            break;
+        got += (size_t)n;
+        ai_strbuf_add(&run->out, buf, (size_t)n);
+        if (run->out.len <= AI_RUN_OUTPUT)
+            continue;
+        const size_t keep = AI_RUN_OUTPUT / 2, cut = AI_RUN_OUTPUT / 4;
+        memmove(run->out.s + keep, run->out.s + keep + cut, run->out.len - keep - cut + 1);
+        run->out.len -= cut;
+        run->dropped += cut;
+    }
+    return got;
+}
+
+int ai_run_pump(SoapEditor *ed) { return take(&ed->ai->run, PUMP_BYTES) > 0; }
+
+void ai_run_interrupt(SoapEditor *ed)
+{
+    AiRun *run = &ed->ai->run;
+    take(run, REST_BYTES);
+    ai_proc_stop(&run->proc, now_ms());
+    deliver(ed, "stopped", "\n" AI_INTERRUPTED_TEXT);
+}
+
+int ai_run_tick(SoapEditor *ed, long long now)
+{
+    AiSession *ai = ed->ai;
+    AiRun *run = &ai->run;
+    if (!run->proc.kill_at && now >= run->deadline) {
+        take(run, REST_BYTES);
+        run->late = 1;
+        ai_proc_stop(&run->proc, now);
+    }
+    if (ai_proc_exited(&run->proc)) /* first: then nothing it printed can be missed */
+        take(run, REST_BYTES);
+    if (!ai_proc_tick(&run->proc, now))
+        return 0;
+    if (ai->state == AI_STOPPING) {
+        ai->state = AI_IDLE; /* ai_run_interrupt() gave the result */
+    } else {
+        char how[64];
+        snprintf(how, sizeof how, "exit %d", run->proc.exit_code);
+        deliver(ed, run->late ? "stopped after 10 minutes" : how, "");
+        ai->state = AI_TOOLS;
+    }
+    forget(run);
+    editor_refresh_soon(ed); /* it may have changed files */
+    return 1;
+}

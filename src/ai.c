@@ -1,5 +1,5 @@
-/* ai.c — the AI session: sending, stopping, the event loop's side. What comes
- * back is in ai_agent.c. See ai.h. */
+/* ai.c — the AI session: sending and stopping. What comes back is in
+ * ai_agent.c, the event loop's side in ai_poll.c. See ai.h. */
 #include "ai.h"
 
 #include <stdlib.h>
@@ -7,9 +7,8 @@
 
 #include "ai_ui.h"
 #include "editor.h"
-#include "editor_refresh.h"
-
-#define REAP_MS 20 /* how often to ask whether an ending curl is gone */
+#include "editor_alert.h"
+#include "editor_refresh.h" /* now_ms() */
 
 /* ---- lifecycle ------------------------------------------------------------------------ */
 
@@ -52,6 +51,7 @@ void ai_free(SoapEditor *ed)
     if (!ai)
         return;
     ai_transport_free(&ai->net);
+    ai_run_free(&ai->run);
     ai_chat_free(&ai->chat);
     ai_context_free(&ai->pins);
     ai_overlay_free(&ai->overlay);
@@ -80,23 +80,34 @@ static char *draft(SoapEditor *ed, size_t *len)
     return s;
 }
 
+/* What the model can do now. The buffers hold the texts: free them. */
+static AiExtras extras(const AiSession *ai, AiStrBuf *tools, AiStrBuf *commands)
+{
+    int stage = ai->mode == AI_STAGE;
+    if (ai->conf.tools) {
+        ai_tools_json(tools, stage, ai_tools_exec(&ai->conf, stage));
+        ai_policy_commands(&ai->conf, !stage, commands);
+    }
+    return (AiExtras){ .tools = tools->s, .stage = stage, .commands = commands->s };
+}
+
 /* Build the request for the conversation as it is. 0, or -1 + message. */
 static int build(SoapEditor *ed, AiStrBuf *out)
 {
     AiSession *ai = ed->ai;
-    AiStrBuf tools = { 0 }, context = { 0 }; /* both freed below */
+    AiStrBuf tools = { 0 }, context = { 0 }, commands = { 0 }; /* all freed below */
     char err[200] = "Out of memory";
     int rc = ai_context_text(ed, &context);
     if (rc == 0) {
-        if (ai->conf.tools)
-            ai_tools_json(&tools, ai->mode == AI_STAGE);
-        AiExtras x = { .tools = tools.s, .context = context.s, .stage = ai->mode == AI_STAGE };
-        rc = tools.oom || context.oom ? -1
+        AiExtras x = extras(ai, &tools, &commands);
+        x.context = context.s;
+        rc = tools.oom || commands.oom || context.oom ? -1
              : ai_request_build(&ai->mw, &ai->conf, &ai->chat, &x, out, err, sizeof err);
         if (rc < 0)
             editor_error(ed, "%s", err);
     }
     ai_strbuf_free(&tools);
+    ai_strbuf_free(&commands);
     ai_strbuf_free(&context);
     return rc;
 }
@@ -183,6 +194,23 @@ static int send_text(SoapEditor *ed, const char *text, size_t len)
     return 0;
 }
 
+static int busy(SoapEditor *ed)
+{
+    switch (ed->ai->state) {
+    case AI_IDLE:
+        return 0;
+    case AI_STOPPING:
+        editor_error(ed, "Still stopping: try again in a moment");
+        break;
+    case AI_APPROVE:
+        editor_error(ed, "The AI waits for an answer about a command (Ctrl+c stops it)");
+        break;
+    default:
+        editor_error(ed, "The AI is still answering (Ctrl+c stops it)");
+    }
+    return 1;
+}
+
 int ai_send(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
@@ -190,10 +218,8 @@ int ai_send(SoapEditor *ed)
         editor_error(ed, ":ai opens AI mode");
         return -1;
     }
-    if (ai->state != AI_IDLE) {
-        editor_error(ed, "The AI is still answering (Ctrl+c stops it)");
+    if (busy(ed))
         return -1;
-    }
     AiConfig conf; /* read again, so that edits to ai.conf count at once */
     if (ai_config_load(ed, ai->root, &conf) < 0)
         return -1;
@@ -224,18 +250,22 @@ int ai_interrupt(SoapEditor *ed)
     AiSession *ai = ed->ai;
     if (!ai || ai->state == AI_IDLE)
         return 0;
+    ai_approve_close(ed);
+    ai_ui_mark(ed, ALERT_NONE); /* no question any more */
     if (ai->state != AI_STOPPING) {
-        int asking = ai->state == AI_STREAMING; /* else no curl is running */
-        ai->state = asking ? AI_STOPPING : AI_IDLE;
-        if (asking)
+        AiState was = ai->state;
+        ai->state = was == AI_STREAMING || was == AI_RUNNING ? AI_STOPPING : AI_IDLE;
+        if (was == AI_STREAMING)
             ai_proc_stop(&ai->net.proc, now_ms());
+        else if (was == AI_RUNNING)
+            ai_run_interrupt(ed);
         ai_chat_settle(&ai->chat, AI_INTERRUPTED_TEXT);
         ai_ui_rebuild(ed);
         ai_add_note(ed, AI_INTERRUPTED, "");
     }
     if (ai_ui_on_screen(ed)) {
         ai_ui_focus_prompt(ed);
-        editor_msg(ed, "Interrupted  ·  say how to go on, then send");
+        editor_msg(ed, "Interrupted  ·  i: say how to go on, then send  ·  nothing is forgotten");
     } else {
         editor_msg(ed, "The AI was interrupted  ·  :ai goes there");
     }
@@ -245,16 +275,15 @@ int ai_interrupt(SoapEditor *ed)
 int ai_clear(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
-    if (ai->state != AI_IDLE) {
-        editor_error(ed, "The AI is still answering (Ctrl+c stops it)");
+    if (busy(ed))
         return -1;
-    }
     if (ai->hunks) {
         editor_error(ed, "%zu edit%s still to review (:ai diff, :ai apply), or :ai! clear to "
                          "drop them too", ai->hunks, ai->hunks == 1 ? " is" : "s are");
         return -1;
     }
     ai_chat_free(&ai->chat);
+    ai_strbuf_free(&ai->run.granted); /* a new session, as far as the user can tell */
     ai->failed = 0;
     ai->used = 0;
     ai->used_bytes = 0;
@@ -266,12 +295,13 @@ int ai_clear(SoapEditor *ed)
 
 size_t ai_sent_bytes(const AiSession *ai)
 {
-    AiStrBuf tools = { 0 }; /* freed below */
-    if (ai->conf.tools)
-        ai_tools_json(&tools, ai->mode == AI_STAGE);
-    size_t n = strlen(ai_chat_system(ai->conf.tools, ai->mode == AI_STAGE)) + tools.len +
-               ai_chat_bytes(&ai->chat) + ai_context_bytes(&ai->pins);
+    AiStrBuf tools = { 0 }, commands = { 0 }, system = { 0 }; /* all freed below */
+    AiExtras x = extras(ai, &tools, &commands);
+    ai_chat_system(&x, &system);
+    size_t n = system.len + tools.len + ai_chat_bytes(&ai->chat) + ai_context_bytes(&ai->pins);
     ai_strbuf_free(&tools);
+    ai_strbuf_free(&commands);
+    ai_strbuf_free(&system);
     return n;
 }
 
@@ -280,53 +310,4 @@ long ai_tokens(const AiSession *ai)
     size_t bytes = ai_sent_bytes(ai); /* 4 bytes are about one token */
     return bytes < ai->used_bytes ? (long)(bytes / 4)
                                   : ai->used + (long)((bytes - ai->used_bytes) / 4);
-}
-
-/* ---- the event loop's side ------------------------------------------------------------------------ */
-
-void ai_poll_fill(const SoapEditor *ed, struct pollfd fds[AI_POLL_FDS])
-{
-    const AiProc *p = ed->ai ? &ed->ai->net.proc : NULL;
-    int on = p && p->pid;
-    fds[0] = (struct pollfd){ .fd = on ? p->in : -1, .events = POLLOUT };
-    fds[1] = (struct pollfd){ .fd = on ? p->out : -1, .events = POLLIN };
-    fds[2] = (struct pollfd){ .fd = on ? p->err : -1, .events = POLLIN };
-}
-
-int ai_timeout(const SoapEditor *ed)
-{
-    const AiProc *p = ed->ai ? &ed->ai->net.proc : NULL;
-    if (ed->ai && ed->ai->state == AI_TOOLS)
-        return 0; /* ai_tick() runs the next tool at once */
-    return p && p->pid && (p->kill_at || ai_proc_ended(p)) ? REAP_MS : -1;
-}
-
-int ai_pump(SoapEditor *ed, const struct pollfd fds[AI_POLL_FDS])
-{
-    AiSession *ai = ed->ai;
-    if (!ai || !ai->net.proc.pid)
-        return 0;
-    int ready[AI_POLL_FDS];
-    for (int i = 0; i < AI_POLL_FDS; i++)
-        ready[i] = fds[i].revents != 0;
-    if (!ai_transport_pump(&ai->net, ready, ai_agent_event, ed))
-        return 0;
-    ai->spin++;
-    return ai_ui_on_screen(ed); /* elsewhere nothing of it shows */
-}
-
-int ai_tick(SoapEditor *ed, long long now)
-{
-    AiSession *ai = ed->ai;
-    if (!ai)
-        return 0;
-    int draw = ai->plan_due.len && ai_ui_plan(ed);
-    if (ai->state == AI_TOOLS) {
-        ai_agent_tool(ed); /* one at a time: keys and the screen go between */
-        return 1;
-    }
-    if (!ai->net.proc.pid || ai_timeout(ed) < 0 || !ai_proc_tick(&ai->net.proc, now))
-        return draw;
-    ai_agent_step_done(ed);
-    return 1;
 }

@@ -5,7 +5,8 @@
 vLLM. The answer streams in while you go on editing. The model can look
 things up in your project and propose edits, which you accept or reject
 one by one (STAGE mode), or only read and write you a plan (PLAN mode).
-It never writes a file itself, and it cannot run commands.
+It never writes a file itself. It can run the commands you allow in
+ai.conf, such as `make test`, and asks you first if you want that.
 
 ## Set it up
 
@@ -31,7 +32,7 @@ For a local server that needs no key:
     :ai            open the AI workspace, or go back to it
     i              write in the Prompt (bottom left); Enter is a new line
     Esc, Enter     send it: in NORMAL, Enter in the Prompt sends
-    Ctrl+c         stop the answer; then say how to go on
+    Ctrl+c         stop the answer or the command; then say how to go on
     gas, :ai send  send it too, from any window of the AI workspace
     :ai inspect    show exactly what would be sent now, and its size
     :ai clear      forget the conversation (the Prompt and pins stay);
@@ -124,6 +125,71 @@ rename or make folders, and not edit .gitignore, .aiignore or
 .soap-ai.conf. Staged edits are lost when soap closes, like the
 conversation.
 
+## Let it run commands
+
+The model has a tool run_cmd for the commands that `[exec]` in ai.conf
+lists. A command belongs to an entry if it starts with the same words:
+
+    [exec]
+    allow = git status, git diff, git log    # run at once
+    ask   = make                             # you are asked each time
+    deny  = git push                         # never
+    plan  = git status                       # also in PLAN mode
+
+deny beats ask, ask beats allow, and what is not listed is refused. In
+PLAN mode only what is under both plan and allow can run; an empty plan
+means nothing. Without any entry the model has no such tool.
+
+When it asks, the two bottom rows show exactly what would run:
+
+     RUN?  make test
+    [y] run once  [a] allow session  [n] deny
+
+    y              run it this time
+    a              and do not ask again about exactly these words, until
+                   `:ai clear` or until soap closes
+    n, Esc         no; the model is told and goes on without it
+    Ctrl+c         no, and stop the whole turn
+    v              if it is too long for the row: show all of it. j and k
+                   move; y and a work once you have seen the end
+
+These keys are fixed, and all others do nothing. The question comes only
+while the AI workspace is on the screen in NORMAL; until then the status
+bar says "asks!" and the top bar marks the workspace: [2: ai !]. Keys
+pressed just as it appears do not count, so a y meant for something else
+is no answer.
+
+Quotes in the row show where a word begins and ends: 'a b' is one word.
+There is no shell. A command with ; | & < > ` or $( in it, or with a
+line break, is refused, even inside quotes, and * or $HOME stay as they
+are. To run something longer, put it into a script or the Makefile,
+read it, and allow that.
+
+An allowed command asks all the same if one of its words points outside
+the project (/etc/x, ~/x, ../x, or a link that leads out), names a file
+the model may not see (.env), or looks like an output file (-o x,
+--output=x).
+
+A command sees the files on disk, not what is only in soap. If edits are
+staged or unsaved, the question says "not on disk" and the result begins
+with their names:
+
+    [soap: ran on the files on disk. Not included: staged src/a.c]
+
+So to test an edit: accept it, :wa, then tell the model to run the test.
+
+Commands run in the project's folder, in the background, one at a time,
+without input. You can go on editing; files they change are read again.
+After 10 minutes a command is stopped. Ctrl+c stops it with everything
+it started. The model then knows what had been printed so far and that
+you interrupted it, so just write what to do instead and send.
+
+This is a check, not a sandbox. A program you allow can do all that you
+can do, and make or a test runs code the model may have written. Links
+made by a command, options such as -I/usr, and what a script does inside
+are not looked at. `git -C . push` does not start with "git push": so
+allow few, exact commands (git status) rather than whole programs (git).
+
 ## The Plan
 
 In PLAN mode (gam) the model cannot propose edits. The last answer of
@@ -150,15 +216,15 @@ Plan is not a file; to keep it, copy it into one.
 
 This is for tools and @mentions. It does not look inside files: a
 password in src/main.c is sent with it, and so is all you select or pin
-from a terminal. Global git ignore files and .git/info/exclude are not
-read.
+from a terminal. What a command prints is sent too. Global git ignore
+files and .git/info/exclude are not read.
 
 You can close the windows or work in another workspace meanwhile. The
 status bar shows [AI:STAGE model · 3ctx · ~12k tok · 4hunks] with a
 moving sign while text arrives; the tokens are about how long the
 conversation is. The top bar marks the workspace: ✓ the answer is
-complete, ! it failed. Nothing is saved: the conversation is gone when
-soap closes.
+complete, ! it failed or asks to run a command. Nothing is saved: the
+conversation is gone when soap closes.
 
 ## Settings — ~/.config/soap/ai.conf
 
@@ -180,8 +246,9 @@ It is read again for every message, so :w is enough.
                    name from your network)
     scrub_secrets  not available yet; true is refused
 
-    [exec]         allow, ask, deny, plan: for running commands, which
-                   the AI cannot do yet. The file is checked already.
+    [exec]
+    allow, ask, deny, plan   which commands may run: lists with commas,
+                   see "Let it run commands" above
 
 A project can have its own .soap-ai.conf in the folder soap started in.
 It can only make [exec] stricter (ask and deny); anything else in it is
@@ -190,7 +257,8 @@ an error, so a project you downloaded cannot redirect your messages.
 ## Where your key and text go
 
 - The key goes to curl through a pipe. It is never in a file, in the
-  process list, in soap's windows or in `:ai inspect`.
+  process list, in soap's windows or in `:ai inspect`. Commands the
+  model runs do not get the variable.
 - With a key set, http:// is refused unless the server is this computer.
 - Redirects are not followed, and ~/.curlrc is ignored.
 - Control characters in an answer are replaced, so a model cannot send
@@ -212,6 +280,11 @@ an error, so a project you downloaded cannot redirect your messages.
 - How a hunk gets into a file, and when it is refused: src/ai_accept.c.
   Lines around a change: AI_DIFF_CONTEXT in src/ai_diff.h.
 - The built-in list of secret files: secrets[] in src/ai_policy.c.
+- What a command may contain: bad_command() there. When an allowed one
+  asks: ai_policy_exec() there and names_hidden() in src/ai_exec.c. Add
+  a line to the tables in tests/test_ai_exec.c.
+- The question and its keys: ai_approve_key() in src/ai_approve.c. Time
+  and size limits of commands: the top of src/ai_run.h.
 - Limits: the top of src/ai_tools.c, AI_STEPS_MAX in src/ai.h,
   AI_PIN_BYTES in src/ai_context.h.
 - A new @mention: pin_mention() in src/ai_mention.c.
@@ -230,8 +303,8 @@ an error, so a project you downloaded cannot redirect your messages.
   is_turn() in src/syntax_md.c.
 - The status bar and the title bars: src/ai_bars.c. Line numbers in the
   conversation: editor_gutter_width() in src/editor.c.
-- How it works: curl's three pipes are in the poll() of src/main.c.
-  ai_pump() reads them, ai_sse.c finds the events, src/ai_agent.c adds
-  them to the conversation (src/ai_chat.c), runs the tools one by one
-  and asks again.
+- How it works: the pipes of curl, or of a command, are in the poll() of
+  src/main.c. ai_pump() in src/ai_poll.c reads them, ai_sse.c finds the
+  events, src/ai_agent.c adds them to the conversation (src/ai_chat.c),
+  runs the tools one by one and asks again.
 - Try it without a server: tests/test_ai_help.c writes a fake curl.

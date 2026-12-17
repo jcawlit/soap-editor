@@ -36,6 +36,8 @@ void ai_strbuf_add_line(AiStrBuf *b, const char *s, size_t n, size_t most);
  * with "[... N bytes cut ...]" between. Cuts at line ends where there are
  * some nearby, never inside a character. The same input gives the same. */
 void ai_truncate(const char *s, size_t len, size_t most, AiStrBuf *out);
+/* Is s[0..n) one of the lines in b? */
+int ai_strbuf_has_line(const AiStrBuf *b, const char *s, size_t n);
 const char *ai_strbuf_str(const AiStrBuf *b);     /* never NULL */
 void ai_strbuf_clear(AiStrBuf *b);                /* empty it, keep the memory */
 void ai_strbuf_free(AiStrBuf *b);

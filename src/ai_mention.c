@@ -47,7 +47,7 @@ AiToolEnv ai_tool_env(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     return (AiToolEnv){ .root = ai->root, .live = live_text, .ctx = ed, .overlay = &ai->overlay,
-                        .stage = ai->mode == AI_STAGE };
+                        .stage = ai->mode == AI_STAGE, .conf = &ai->conf };
 }
 
 /* ---- pinning ---------------------------------------------------------------------------------- */

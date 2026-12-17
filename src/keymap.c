@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "actions.h"
+#include "ai_run.h"
 #include "ai_ui.h"
 #include "editor.h"
 #include "editor_changes.h"
@@ -308,6 +309,15 @@ static void dispatch(SoapEditor *ed, int key)
 
 void keymap_handle(SoapEditor *ed, int key)
 {
+    if (ed->mode == MODE_AI_APPROVE) { /* its few keys are fixed, the rest do nothing */
+        ai_approve_key(ed, key);
+        return;
+    }
+    if (key == CTRL_KEY('c') && ai_ui_busy(ed) && ed->mode == MODE_NORMAL) {
+        operator_cancel(ed); /* half a command must not cost a second Ctrl+c */
+        ed->await = NULL;
+        ed->npending = ed->count = 0;
+    }
     repeat_before_key(ed, key);
     dispatch(ed, key);
     repeat_after_key(ed);

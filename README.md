@@ -60,6 +60,7 @@ soap src/main.c # edit a file
 | `:ai`, write, `Esc` `Enter`; `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `:ai inspect` shows what is sent (`:wiki ai`) |
 | `@file` in the Prompt, `gac`, `gam`, `za` | Pin files, list the pins, switch STAGE / PLAN mode, open a tool call |
 | `:ai diff`: `a` `x` `r` `A`, `]c` `[c`, `gf` | Review the edits the model proposes: accept, reject, reject and say why, accept the file. Nothing is written until `:w`, `u` undoes; `:ai apply` accepts all |
+| `RUN?` at the bottom: `y` `a` `n` | The model asks to run a command: once, for the session, no. Which commands may run, or ask, is in `~/.config/soap/ai.conf`; nothing else does, and never through a shell. `Ctrl+c` stops it |
 | `:keys` | Edit keybindings (`~/.config/soap/keys.conf`, applied on `:w`) |
 
 To use `jj` as Escape, run `:keys`, find the `[insert]` section, set

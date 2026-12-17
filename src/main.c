@@ -233,6 +233,7 @@ static void run(SoapEditor *ed)
         for (size_t i = 0; i < n; i++)
             fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
         ai_poll_fill(ed, fds + POLL_AI);
+        term_kill_with_us(ai_command_group(ed)); /* if our terminal is closed now */
         int ready = poll(fds, FIXED_POLL + n, sleep_ms(ed, &d));
         if (ready < 0 && errno != EINTR)
             break;

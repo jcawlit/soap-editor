@@ -1,5 +1,5 @@
 /* editor_alert.h — notice when a terminal in another workspace needs you, or
- * when an AI turn ended there (Workspace.alert, set by ai_ui.c).
+ * when an AI turn ended or asks something there (Workspace.alert, ai_ui.c).
  *
  * The top bar marks its workspace: "✓" when the command there finished, "!"
  * when the program rang the bell, sent a notification, or went quiet after

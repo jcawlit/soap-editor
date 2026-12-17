@@ -16,25 +16,40 @@ static const char system_plain[] = ROLE
                  "do not look for a way around that."
 
 static const char system_plan[] = ROLE
-    "You are in PLAN mode: your tools read the user's project, but nothing you do changes "
-    "a file or runs a command. Look things up instead of guessing, and name files with "
+    "You are in PLAN mode: your tools read the user's project, but you cannot edit "
+    "files. Look things up instead of guessing, and name files with "
     "their paths. When the user wants something changed, answer with a plan: numbered steps "
     "that say which file to change and how. Your last answer of a turn goes into a window "
-    "where the user can edit it. " MATERIAL;
+    "where the user can edit it. ";
 
 static const char system_stage[] = ROLE
     "You are in STAGE mode: your tools read the user's project, and edit_file proposes "
     "changes. An edit is staged: the user reviews it piece by piece and accepts or rejects "
     "it. Until then no file changes, though read_file shows you the file with your edits. "
-    "You cannot run commands, so do not say that something compiles or passes its tests. "
     "Look things up instead of guessing. When the user wants something changed, read the "
     "file first, then make small edits and nothing that was not asked for. Once you are "
     "done, say in a few lines what you changed and why; do not repeat the code. The user "
-    "can edit or reject in between, so read a file again before you go on with it. " MATERIAL;
+    "can edit or reject in between, so read a file again before you go on with it. ";
 
-const char *ai_chat_system(int tools, int stage)
+void ai_chat_system(const AiExtras *x, AiStrBuf *out)
 {
-    return !tools ? system_plain : stage ? system_stage : system_plan;
+    if (!x || !x->tools) {
+        ai_strbuf_puts(out, system_plain);
+        return;
+    }
+    ai_strbuf_puts(out, x->stage ? system_stage : system_plan);
+    if (x->commands && x->commands[0])
+        ai_strbuf_printf(out,
+            "run_cmd runs one program in the project's folder, without a shell. It can run "
+            "commands that start with: %s. Some ask the user first; if the user says no, do "
+            "not try it another way. A command works on the files on disk: it does not see "
+            "staged or unsaved edits, and the first line of its result then names them. The "
+            "user has to accept and save your edits before a command can check them: never "
+            "say that something works because of a result without them. ", x->commands);
+    else
+        ai_strbuf_puts(out, "You cannot run commands, so do not say that something compiles or "
+                            "passes its tests. ");
+    ai_strbuf_puts(out, MATERIAL);
 }
 
 static void put_message(AiStrBuf *out, const char *role, const char *text, size_t len)
@@ -133,7 +148,8 @@ static size_t put_answer(const AiChat *c, size_t i, AiStrBuf *out)
 void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, AiStrBuf *out)
 {
     const char *tools = x ? x->tools : NULL, *context = x && x->context ? x->context : "";
-    const char *system = ai_chat_system(tools != NULL, x && x->stage);
+    AiStrBuf system = { 0 }; /* freed below */
+    ai_chat_system(x, &system);
     ai_strbuf_puts(out, "{\"model\":");
     ai_json_put_string(out, conf->model, strlen(conf->model));
     ai_strbuf_printf(out, ",\"max_tokens\":%ld,\"stream\":true,"
@@ -142,7 +158,9 @@ void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, A
     if (tools)
         ai_strbuf_printf(out, "\"tools\":%s,", tools);
     ai_strbuf_puts(out, "\"messages\":[");
-    put_message(out, "system", system, strlen(system));
+    put_message(out, "system", ai_strbuf_str(&system), system.len);
+    out->oom |= system.oom;
+    ai_strbuf_free(&system);
     int stopped = 0;
     for (size_t i = 0; i < c->n;) {
         const AiBlock *b = &c->blocks[i];

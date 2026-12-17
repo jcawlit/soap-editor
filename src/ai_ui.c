@@ -41,10 +41,11 @@ int ai_ui_make_buffers(AiSession *ai)
     ai->plan = new_buffer(BUF_AI_PLAN, "*ai:plan*");
     ai->drawer = new_buffer(BUF_AI_CONTEXT, "*ai:context*");
     ai->diff = new_buffer(BUF_AI_DIFF, "*ai:diff*");
+    ai->command = new_buffer(BUF_AI_LOG, "*ai:command*");
     if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->plan || !ai->drawer ||
-        !ai->diff)
+        !ai->diff || !ai->command)
         return -1;
-    ai->log->syntax = ai->drawer->syntax = NULL; /* any text: no Markdown */
+    ai->log->syntax = ai->drawer->syntax = ai->command->syntax = NULL; /* any text: no Markdown */
     ai->diff->syntax = syntax_named("diff");
     return 0;
 }
@@ -52,7 +53,7 @@ int ai_ui_make_buffers(AiSession *ai)
 void ai_ui_drop_buffers(AiSession *ai)
 {
     Buffer **all[] = { &ai->transcript, &ai->prompt, &ai->payload, &ai->log,
-                       &ai->plan, &ai->drawer, &ai->diff, &ai->under };
+                       &ai->plan, &ai->drawer, &ai->diff, &ai->command, &ai->under };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
         if (*all[i] && --(*all[i])->refs <= 0)
             buffer_free(*all[i]);
@@ -85,6 +86,8 @@ int ai_ui_on_screen(const SoapEditor *ed)
 {
     return ed->ai && ai_ws(ed) == ed->layout.active;
 }
+
+int ai_ui_busy(const SoapEditor *ed) { return ed->ai && ed->ai->state != AI_IDLE; }
 
 void ai_ui_focus_prompt(SoapEditor *ed)
 {
@@ -258,13 +261,20 @@ int ai_ui_show(SoapEditor *ed, Buffer *b)
 
 /* ---- the workspace's mark --------------------------------------------------------------------- */
 
-void ai_ui_notify(SoapEditor *ed, int failed)
+int ai_ui_mark(SoapEditor *ed, int alert)
 {
     size_t at = ai_ws(ed);
-    if (at == ed->layout.active)
+    if (at == SIZE_MAX || at == ed->layout.active || ed->layout.ws[at].alert == alert)
+        return 0;
+    ed->layout.ws[at].alert = alert;
+    return 1;
+}
+
+void ai_ui_notify(SoapEditor *ed, int failed)
+{
+    if (ai_ui_on_screen(ed))
         return;
-    if (at != SIZE_MAX)
-        ed->layout.ws[at].alert = failed ? ALERT_WANTS : ALERT_DONE;
+    ai_ui_mark(ed, failed ? ALERT_WANTS : ALERT_DONE);
     if (!failed && !ed->msg[0] && !editor_prompting(ed))
         editor_msg(ed, "The AI has answered  ·  :ai goes there");
 }

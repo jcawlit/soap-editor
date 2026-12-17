@@ -191,28 +191,37 @@ void ai_agent_step_done(SoapEditor *ed)
 
 /* ---- tools ---------------------------------------------------------------------------------------- */
 
-static void run_call(SoapEditor *ed, AiBlock *b)
+void ai_agent_result(SoapEditor *ed, AiBlock *b, const AiToolResult *r)
 {
-    AiToolEnv env = ai_tool_env(ed);
-    AiToolResult r; /* freed below */
-    const char *name = ai_strbuf_str(&b->name);
-    ai_tool_run(&env, name, ai_strbuf_str(&b->args), b->args.len, &r);
-    ai_truncate(ai_strbuf_str(&r.text), r.text.len, AI_RESULT_MAX, &b->text);
-    ai_strbuf_add(&b->title, ai_strbuf_str(&r.title), r.title.len);
-    ai_strbuf_add(&b->brief, ai_strbuf_str(&r.brief), r.brief.len);
-    if (b->text.len < r.text.len)
+    ai_truncate(ai_strbuf_str(&r->text), r->text.len, AI_RESULT_MAX, &b->text);
+    ai_strbuf_add(&b->brief, ai_strbuf_str(&r->brief), r->brief.len);
+    if (b->text.len < r->text.len)
         ai_strbuf_puts(&b->brief, ", cut: see :ai log");
     if (b->text.oom) { /* a call must have some result */
         ai_strbuf_free(&b->text);
         ai_strbuf_puts(&b->text, "Error: out of memory");
     }
     b->done = 1;
-    ai_ui_log(ed, b, &r.text);
+    ai_ui_log(ed, b, &r->text);
+    ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
+}
+
+static void run_call(SoapEditor *ed, AiBlock *b)
+{
+    AiToolEnv env = ai_tool_env(ed);
+    AiToolResult r; /* freed below */
+    ai_tool_run(&env, ai_strbuf_str(&b->name), ai_strbuf_str(&b->args), b->args.len, &r);
+    ai_strbuf_add(&b->title, ai_strbuf_str(&r.title), r.title.len);
     ai_allowed_secrets(ed, &r.secrets);
+    if (r.argv) { /* the result comes later */
+        ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
+        ai_run_call(ed, &r);
+    } else {
+        ai_agent_result(ed, b, &r);
+    }
     if (r.edited)
         ai_review_edited(ed);
     ai_tool_result_free(&r);
-    ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
 }
 
 void ai_agent_tool(SoapEditor *ed)
@@ -241,25 +250,13 @@ void ai_agent_tool(SoapEditor *ed)
 
 /* ---- files the user allowed ------------------------------------------------------------------------- */
 
-static int has_line(const AiStrBuf *lines, const char *s, size_t len)
-{
-    for (size_t i = 0; i < lines->len;) {
-        const char *nl = memchr(lines->s + i, '\n', lines->len - i);
-        size_t n = nl ? (size_t)(nl - lines->s) - i : lines->len - i;
-        if (n == len && memcmp(lines->s + i, s, n) == 0)
-            return 1;
-        i += n + 1;
-    }
-    return 0;
-}
-
 void ai_allowed_secrets(SoapEditor *ed, const AiStrBuf *paths)
 {
     AiSession *ai = ed->ai;
     for (size_t i = 0; i < paths->len;) {
         const char *nl = memchr(paths->s + i, '\n', paths->len - i);
         size_t n = nl ? (size_t)(nl - paths->s) - i : paths->len - i;
-        if (!has_line(&ai->allowed, paths->s + i, n)) {
+        if (!ai_strbuf_has_line(&ai->allowed, paths->s + i, n)) {
             AiStrBuf *both[] = { &ai->allowed, &ai->allowed_due };
             for (int k = 0; k < 2; k++) {
                 ai_strbuf_add(both[k], paths->s + i, n);

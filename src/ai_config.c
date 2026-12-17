@@ -21,11 +21,12 @@ static const char template_text[] =
     "tools       = true                           # false: for models that cannot use tools\n"
     "\n"
     "[exec]\n"
-    "# Commands the agent may run. Not used yet: today it cannot run anything.\n"
+    "# Commands the AI may run: those that start with these words, without a shell.\n"
+    "# deny beats ask, ask beats allow; what is not listed is refused.\n"
     "allow = git status, git diff, git log\n"
-    "ask   = make\n"
+    "ask   = make                                 # you are asked each time\n"
     "deny  = git push\n"
-    "plan  =\n"
+    "plan  =                                      # of allow: also in PLAN mode\n"
     "\n"
     "[privacy]\n"
     "proxy_url     =                              # http://, https:// or socks5h://\n"
@@ -308,6 +309,14 @@ AiTier ai_config_tier(const AiConfig *c, const char *const *argv)
     if (!listed)
         return AI_TIER_DENY;
     return project < global ? project : global;
+}
+
+int ai_config_in_plan(const AiConfig *c, const char *const *argv)
+{
+    for (size_t i = 0; i < c->nrules; i++)
+        if (c->rules[i].plan && matches(&c->rules[i], argv))
+            return 1;
+    return 0;
 }
 
 int ai_config_key_is_safe(const AiConfig *c)

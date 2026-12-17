@@ -52,6 +52,8 @@ const char *ai_config_template(void); /* a commented ai.conf with the defaults *
 /* The tier of a command. Not listed means denied; the project's opinion only
  * counts where it is stricter. */
 AiTier ai_config_tier(const AiConfig *c, const char *const *argv);
+/* Does [exec] plan list it? (Its tier must be ALLOW as well.) */
+int ai_config_in_plan(const AiConfig *c, const char *const *argv);
 /* May the key go to base_url? Not over plain http, unless it is this machine. */
 int ai_config_key_is_safe(const AiConfig *c);
 

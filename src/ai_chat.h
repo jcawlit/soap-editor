@@ -86,11 +86,12 @@ typedef struct {
     const char *tools;   /* a JSON array, or NULL: no tools */
     const char *context; /* what the user pinned; goes before the first message */
     int stage;           /* STAGE mode: it can propose edits */
+    const char *commands; /* what run_cmd may run: "make, git log"; NULL or "": nothing */
 } AiExtras;
 
 /* `x` may be NULL: neither. */
 void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, AiStrBuf *out);
-const char *ai_chat_system(int tools, int stage); /* the system message */
+void ai_chat_system(const AiExtras *x, AiStrBuf *out); /* the system message */
 size_t ai_chat_bytes(const AiChat *c);           /* of text that is sent */
 
 #define AI_INTERRUPTED_TEXT "[Interrupted by user]"

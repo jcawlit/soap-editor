@@ -69,13 +69,17 @@ static void child(const AiSpawn *s, int fds[NPIPES][2], pid_t parent)
         _exit(127);
     dup2(fds[P_IN][0], STDIN_FILENO);
     dup2(fds[P_OUT][1], STDOUT_FILENO);
-    dup2(fds[P_ERR][1], STDERR_FILENO);
+    dup2(fds[s->merge ? P_OUT : P_ERR][1], STDERR_FILENO);
     if (s->secret && fds[P_SECRET][0] != SECRET_FD)
         dup2(fds[P_SECRET][0], SECRET_FD); /* the copy stays open in the program */
     else if (s->secret)
         fcntl(SECRET_FD, F_SETFD, 0);
     if (s->drop_env)
         unsetenv(s->drop_env);
+    if (s->cwd && chdir(s->cwd) < 0) {
+        dprintf(STDERR_FILENO, "soap: cannot go to %s: %s\n", s->cwd, strerror(errno));
+        _exit(127);
+    }
     execvp(s->argv[0], s->argv);
     dprintf(STDERR_FILENO, "soap: cannot run %s: %s\n", s->argv[0], strerror(errno));
     _exit(127); /* skip atexit handlers: they belong to the editor */
@@ -118,6 +122,8 @@ int ai_proc_start(AiProc *p, const AiSpawn *s)
     }
     if (!p->input.len)
         close_fd(&p->in);
+    if (s->merge)
+        close_fd(&p->err);
     return 0;
 }
 
@@ -189,13 +195,19 @@ static void reap(AiProc *p)
     p->kill_at = 0;
 }
 
-int ai_proc_tick(AiProc *p, long long now)
+int ai_proc_exited(const AiProc *p)
 {
     siginfo_t si;
+    memset(&si, 0, sizeof si);
+    return p->pid && (waitid(P_PID, (id_t)p->pid, &si, WEXITED | WNOHANG | WNOWAIT) != 0 ||
+                      si.si_pid != 0);
+}
+
+int ai_proc_tick(AiProc *p, long long now)
+{
     if (!p->pid)
         return 0;
-    memset(&si, 0, sizeof si);
-    if (waitid(P_PID, (id_t)p->pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == 0) {
+    if (!ai_proc_exited(p)) {
         if (p->kill_at && now >= p->kill_at) {
             kill(-p->pid, SIGKILL);
             p->kill_at = now + AI_PROC_GRACE_MS;

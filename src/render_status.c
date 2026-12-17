@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ai.h"
 #include "ai_ui.h"
 #include "complete.h"
 #include "editor.h"
@@ -21,6 +22,7 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
     case MODE_TREE:   *color = th->mode_tree;   return " TREE ";
     case MODE_TERM:   *color = th->mode_term;   return " TERM ";
     case MODE_FIND:   *color = th->mode_command; return " FIND ";
+    case MODE_AI_APPROVE: *color = th->mode_command; return AI_APPROVE_LABEL;
     case MODE_COMMAND:
     case MODE_SEARCH: *color = th->mode_command; return " COMMAND ";
     default:          *color = th->mode_normal; return " NORMAL ";
@@ -115,8 +117,28 @@ static int draw_completions(const SoapEditor *ed, ABuf *ab, int screen_row)
     return 1;
 }
 
+/* The AI asks to run a command: all of it, or its start and "…". */
+static void draw_command(const SoapEditor *ed, ABuf *ab, int screen_row)
+{
+    const char *color, *label = mode_label(ed, &color);
+    int cols = ed->screen_cols, fits = ai_approve_fits(ed);
+    ab_move(ab, screen_row, 1);
+    ab_puts(ab, color);
+    int used = ab_put_clipped(ab, label, cols);
+    ab_puts(ab, ed->theme->status);
+    used += ab_put_clipped(ab, " ", cols - used);
+    used += ab_put_clipped(ab, ai_strbuf_str(&ed->ai->run.shown), cols - used - !fits);
+    if (!fits)
+        used += ab_put_clipped(ab, "…", cols - used);
+    ab_pad(ab, cols - used);
+}
+
 void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
 {
+    if (ed->mode == MODE_AI_APPROVE) {
+        draw_command(ed, ab, screen_row);
+        return;
+    }
     if (draw_completions(ed, ab, screen_row))
         return;
     const Theme *th = ed->theme;
@@ -164,6 +186,12 @@ void render_message(const SoapEditor *ed, ABuf *ab, int screen_row)
         ab_puts(ab, th->text);
         ab_append(ab, ed->mode == MODE_COMMAND ? ":" : ed->mode == MODE_FIND ? ">" : "/", 1);
         ab_pad(ab, ed->screen_cols - 1 - ab_put_clipped(ab, ed->prompt, ed->screen_cols - 1));
+        return;
+    }
+    if (ed->mode == MODE_AI_APPROVE) {
+        char keys[512];
+        ai_approve_keys(ed, keys, sizeof keys);
+        ab_put_field(ab, th->msg, keys, ed->screen_cols);
         return;
     }
     ab_put_field(ab, ed->msg_error ? th->msg_error : th->msg, ed->msg, ed->screen_cols);

@@ -8,6 +8,7 @@
 #define SOAP_TERM_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 #define CTRL_KEY(k) ((k) & 0x1f)
 
@@ -39,6 +40,8 @@ int term_enable_raw(void);        /* raw mode + alternate screen; 0 or -1 */
 void term_restore(void);          /* idempotent; safe to call from atexit */
 int term_get_size(int *rows, int *cols);
 int term_take_resize(void);       /* 1 if SIGWINCH arrived since last call */
+/* If a signal ends soap, this process group ends with it; 0 = none. */
+void term_kill_with_us(pid_t group);
 int term_resize_fd(void);         /* readable after SIGWINCH (poll() it); -1 before raw */
 int term_key_pending(void);       /* a key is buffered: read it without polling stdin */
 int term_read_key(void);          /* KEY_NONE on timeout (~100 ms) */

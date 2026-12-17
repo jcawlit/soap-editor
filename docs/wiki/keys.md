@@ -10,6 +10,9 @@ PROMPT  (after : or /, fixed)
 FIND  (the file finder, fixed)
   Enter opens, Ctrl+v right, Ctrl+s below, Up / Down (or Tab, Ctrl+n,
   Ctrl+p) choose, Esc cancels.
+RUN?  (the AI asks to run a command, fixed)
+  y once, a for the session, n or Esc no, v shows a long one (j k move),
+  Ctrl+c stops the AI.
 WAITING FOR A CHARACTER (fixed)
   after r f t F T: the character; after d c y (or in VISUAL):
   i or a, then w " ' ` ( ) b { } B [ ]. Esc cancels.

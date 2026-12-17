@@ -18,10 +18,20 @@ you change something you can see or use (:wiki wiki shows how).
   refused. See :wiki ai
 - Edits accepted into a file that is not open are kept: :e shows them,
   :wa saves them, and soap does not quit over them. See :wiki ai
+- The model can run the commands you allow in ai.conf ([exec] allow,
+  ask, deny, plan), without a shell. What is under ask shows the exact
+  command at the bottom: y runs it once, a allows it for the session, n
+  says no. See :wiki ai
+- Ctrl+c also stops a running command and all it started; the model keeps
+  what was printed, so you can tell it how to go on. See :wiki ai
+- The top bar shows [2: ai !] when the AI asks in another workspace. See
+  :wiki ai
+- An ai.conf made before this already has an [exec] part: it counts from
+  now on, so look at it. See :wiki ai
 - gam switches between STAGE and PLAN (the model only reads). gf opens
   the file of a line in a diff, also in git's. See :wiki ai
-- The model can read and search your project. za opens a tool call in the Transcript, :ai log has the full
-  output. See :wiki ai
+- The model can read and search your project. za opens a tool call in
+  the Transcript, :ai log has the full output. See :wiki ai
 - In PLAN mode the last answer goes into a Plan you can edit. See
   :wiki ai
 - @file, @output, @term in the Prompt, or :ai on a selection, pin things

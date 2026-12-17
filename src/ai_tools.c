@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "ai_json.h"
+#include "runner.h"
 
 #define READ_LINES 400
 #define READ_BYTES (32u << 10)
@@ -180,19 +181,35 @@ static void edit_file(Call *c)
     ai_strbuf_free(&why);
 }
 
+static void run_cmd(Call *c)
+{
+    AiStrBuf cmd = { 0 }, why = { 0 }; /* both freed below */
+    AiToolResult *r = c->r;
+    if (arg(c, "cmd", 0, &cmd) == 0 && ai_exec_check(c->env, &c->fs, &cmd, r, &why) < 0)
+        fail(r, why.len ? why.s : "out of memory");
+    if (r->argv)
+        ai_policy_show((const char *const *)r->argv, &r->title);
+    else
+        ai_strbuf_add(&r->title, ai_strbuf_str(&cmd), cmd.len);
+    ai_strbuf_free(&cmd);
+    ai_strbuf_free(&why);
+}
+
 /* ---- the table ----------------------------------------------------------------------------------- */
 
 #define GLOB_HELP "Which files: \\\"*.c\\\" (in any folder), \\\"src/**/*.h\\\", \\\"docs\\\" " \
                   "(all in that folder). No {a,b}. Leave it out for all files."
 
+enum { ALWAYS, IN_STAGE, IF_EXEC }; /* in STAGE mode; if ai.conf lets a command run */
+
 static const struct {
     const char *name;
-    int stage;          /* in STAGE mode only */
+    int when;
     void (*run)(Call *c);
     const char *help;   /* help and args go into JSON as they are: escape " and \ */
     const char *args;
 } tools[] = {
-    { "read_file", 0, read_file,
+    { "read_file", ALWAYS, read_file,
       "Read a text file of the project, with the user's unsaved edits. At most 400 lines or "
       "32 KiB at a time; the first line of the result says which lines it has, and of how many.",
       "{\"type\":\"object\",\"properties\":{"
@@ -200,18 +217,18 @@ static const struct {
       "\"start_line\":{\"type\":\"integer\",\"description\":\"From 1; default 1\"},"
       "\"end_line\":{\"type\":\"integer\",\"description\":\"Included\"}},"
       "\"required\":[\"path\"]}" },
-    { "search_grep", 0, search_grep,
+    { "search_grep", ALWAYS, search_grep,
       "Find lines that contain a text, in all files of the project that are not ignored. The "
       "text is literal, not a regular expression, and upper and lower case differ.",
       "{\"type\":\"object\",\"properties\":{"
       "\"pattern\":{\"type\":\"string\",\"description\":\"Literal text, one line\"},"
       "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}},"
       "\"required\":[\"pattern\"]}" },
-    { "list_files", 0, list_files,
+    { "list_files", ALWAYS, list_files,
       "List the files of the project that are not ignored.",
       "{\"type\":\"object\",\"properties\":{"
       "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}}}" },
-    { "edit_file", 1, edit_file,
+    { "edit_file", IN_STAGE, edit_file,
       "Replace old_str with new_str in a text file of the project. old_str must be in the file "
       "exactly once, blanks included: copy it from read_file, with enough lines around it. An "
       "empty old_str makes a new file. The edit waits for the user's review: files on disk do "
@@ -221,14 +238,36 @@ static const struct {
       "\"old_str\":{\"type\":\"string\",\"description\":\"The text to replace\"},"
       "\"new_str\":{\"type\":\"string\",\"description\":\"What comes in its place\"}},"
       "\"required\":[\"path\",\"old_str\",\"new_str\"]}" },
+    { "run_cmd", IF_EXEC, run_cmd,
+      "Run one program in the project's folder and get its output (stdout and stderr) and exit "
+      "status. There is no shell: no pipes, redirections, ; or &&, and * and $NAME stay as "
+      "they are. Quotes group words. It has no input and 10 minutes.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"cmd\":{\"type\":\"string\",\"description\":\"For example: git log --oneline -5\"}},"
+      "\"required\":[\"cmd\"]}" },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
 
-void ai_tools_json(AiStrBuf *out, int stage)
+static int available(size_t i, int stage, int exec)
+{
+    return tools[i].when == ALWAYS || (tools[i].when == IN_STAGE ? stage : exec);
+}
+
+int ai_tools_exec(const AiConfig *conf, int stage)
+{
+    AiStrBuf list = { 0 }; /* freed below */
+    if (conf)
+        ai_policy_commands(conf, !stage, &list);
+    int any = list.len > 0;
+    ai_strbuf_free(&list);
+    return any;
+}
+
+void ai_tools_json(AiStrBuf *out, int stage, int exec)
 {
     const char *sep = "[";
     for (size_t i = 0; i < NTOOLS; i++) {
-        if (tools[i].stage && !stage)
+        if (!available(i, stage, exec))
             continue;
         ai_strbuf_printf(out, "%s{\"type\":\"function\",\"function\":{\"name\":\"%s\","
                               "\"description\":\"%s\",\"parameters\":%s}}",
@@ -238,13 +277,13 @@ void ai_tools_json(AiStrBuf *out, int stage)
     ai_strbuf_puts(out, "]");
 }
 
-static void no_such_tool(AiToolResult *r, int stage)
+static void no_such_tool(AiToolResult *r, int stage, int exec)
 {
     AiStrBuf why = { 0 }; /* freed below */
     ai_strbuf_printf(&why, "there is no such tool in %s mode, only", stage ? "STAGE" : "PLAN");
     const char *sep = " ";
     for (size_t i = 0; i < NTOOLS; i++)
-        if (stage || !tools[i].stage) {
+        if (available(i, stage, exec)) {
             ai_strbuf_printf(&why, "%s%s", sep, tools[i].name);
             sep = ", ";
         }
@@ -258,11 +297,12 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
     Call c = { .env = env, .r = r };
     AiStrBuf why = { 0 }; /* freed below */
     size_t i = 0;
+    int exec = ai_tools_exec(env->conf, env->stage);
     *r = (AiToolResult){ 0 };
     while (i < NTOOLS && strcmp(tools[i].name, name) != 0)
         i++;
-    if (i == NTOOLS || (tools[i].stage && !env->stage))
-        no_such_tool(r, env->stage);
+    if (i == NTOOLS || !available(i, env->stage, exec))
+        no_such_tool(r, env->stage, exec);
     else if (ai_json_parse(&c.args, len ? args : "{}", len ? len : 2) < 0 ||
              !ai_json_is(&c.args, 0, AI_JSON_OBJECT))
         fail(r, "the arguments are not a complete JSON object");
@@ -285,4 +325,6 @@ void ai_tool_result_free(AiToolResult *r)
     ai_strbuf_free(&r->title);
     ai_strbuf_free(&r->brief);
     ai_strbuf_free(&r->secrets);
+    runner_free_args(r->argv);
+    r->argv = NULL;
 }

@@ -31,6 +31,10 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
     out[0] = '\0';
     if (ai && b && b == ai->transcript && ai->state == AI_TOOLS) {
         snprintf(first, sizeof first, "reading");
+    } else if (ai && b && b == ai->transcript && ai->state == AI_APPROVE) {
+        snprintf(first, sizeof first, "asks to run a command");
+    } else if (ai && b && b == ai->transcript && ai->state == AI_RUNNING) {
+        snprintf(first, sizeof first, "%s running", spinner(ai));
     } else if (ai && b && b == ai->transcript && ai->state == AI_STREAMING) {
         snprintf(first, sizeof first, "%s streaming", spinner(ai));
     } else if (ai && b && b == ai->transcript && ai->state == AI_STOPPING) {
@@ -57,8 +61,8 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
     out[0] = '\0';
     if (!ai || (ai->state == AI_IDLE && !ai_ui_on_screen(ed)))
         return;
-    const char *doing = ai->state == AI_STREAMING || ai->state == AI_TOOLS ? spinner(ai)
-                        : ai->state == AI_STOPPING ? "stopping" : "";
+    const char *doing = ai->state == AI_IDLE ? "" : ai->state == AI_STOPPING ? "stopping"
+                        : ai->state == AI_APPROVE ? "asks!" : spinner(ai);
     long tok = ai_tokens(ai);
     char count[32];
     if (tok < 1000)

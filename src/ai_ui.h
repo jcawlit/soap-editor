@@ -31,6 +31,7 @@ void ai_ui_drop_buffers(struct AiSession *ai);
 
 int ai_ui_open(SoapEditor *ed);              /* go there, or build it; 0, or -1 + message */
 int ai_ui_on_screen(const SoapEditor *ed);   /* is it the active workspace? */
+int ai_ui_busy(const SoapEditor *ed);        /* is a turn going on? */
 void ai_ui_focus_prompt(SoapEditor *ed);     /* when it is on screen */
 /* A file is about to open: if the Transcript or the Prompt has the focus,
  * move it to the right column so they stay. 0, or -1 + message. */
@@ -72,5 +73,6 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap);
  * columns: the Prompt's keys, "streaming" on the Transcript, else "". */
 void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, size_t cap);
 void ai_ui_notify(SoapEditor *ed, int failed); /* a turn ended: mark the workspace */
+int ai_ui_mark(SoapEditor *ed, int alert);     /* ALERT_*, if it is not on screen; 1 = new */
 
 #endif
