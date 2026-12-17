@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "ai.h"
+#include "ai_brief.h"
 #include "ai_ui.h"
 #include "editor.h"
 #include "editor_refresh.h"
@@ -47,14 +48,23 @@ static void script(const char *name, const char *text)
     chmod(tmp_path(name), 0700);
 }
 
+static void fresh(void)
+{
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        for (int n = 0; n < 4; n++) {
+            char name[64];
+            snprintf(name, sizeof name, n ? "ai/sse.%s.%d" : "ai/n.%s", names[i], n);
+            unlink(tmp_path(name));
+        }
+}
+
 static SoapEditor *squad_editor(void)
 {
+    fresh();
     SoapEditor *ed = ai_editor(BY_TASK);
     conf("[exec]\nallow = ./both\nask = ./ask\n");
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         char name[64];
-        snprintf(name, sizeof name, "ai/n.%s", names[i]);
-        unlink(tmp_path(name));
         snprintf(name, sizeof name, "%s.on", names[i]);
         unlink(tmp_path(name));
     }
@@ -135,7 +145,81 @@ static void test_orch_three(void)
     finish(ed);
 }
 
+#define EDIT(id, path, from, to) \
+    CALL(0, id, "edit_file", "{\\\"path\\\":\\\"" path "\\\",\\\"old_str\\\":\\\"" from \
+         "\\\",\\\"new_str\\\":\\\"" to "\\\"}")
+
+#define SECTIONS(alpha_write) "# Mission: Two at once\n" \
+    "[agent.alpha]\nrole = builder\nwrite = " alpha_write "\nsteps = alpha-task\n" \
+    "[agent.beta]\nrole = builder\nwrite = other.c\nsteps = beta-task\n" \
+    "[agent.gamma]\nrole = reviewer\nafter = alpha, beta\nsteps = gamma-task\n"
+
+/* In the repository, with this Brief. */
+static SoapEditor *brief_editor(const char *text)
+{
+    fresh();
+    SoapEditor *ed = repo_editor(BY_TASK);
+    AiBriefError err;
+    ai_brief_free(&ed->ai->brief);
+    CHECK(ai_brief_parse(&ed->ai->brief, text, strlen(text), &err) == 0);
+    ai_brief_changed(ed, 0);
+    spin_once(ed);
+    return ed;
+}
+
+/* Go with [agent.NAME] sections: the builders at once, each in a worktree
+ * of its own, the reviewer when both are done, with what they changed. */
+static void test_orch_brief(void)
+{
+    SoapEditor *ed = brief_editor(SECTIONS("other.c"));
+    ask(ed, "/go"); /* they would both write other.c */
+    CHECK(ed->msg_error && has(ed->msg, "[agent.alpha] (other.c) and [agent.beta] (other.c)"));
+    CHECK(ed->ai->nagents == 1);
+    finish(ed);
+
+    ed = brief_editor(SECTIONS("code.c"));
+    reply("alpha", 1, EDIT("a", "code.c", "9\\\\n", "nine\\\\n"));
+    reply("alpha", 2, DELTA("alpha done"));
+    reply("beta", 1, EDIT("b", "other.c", "y\\\\n", "why\\\\n"));
+    reply("beta", 2, DELTA("beta done"));
+    reply("gamma", 1, DELTA("looks fine"));
+    ai_ui_clear_prompt(ed);
+    ask(ed, "/go");
+    CHECK(!ed->msg_error && has(ed->msg, "Launched 2 agents, the others wait for them"));
+    CHECK(ed->ai->nagents == 4 && !part(ed, 3)->launched && ed->ai->state == AI_IDLE);
+    CHECK(part(ed, 1)->state != AI_IDLE && part(ed, 2)->state != AI_IDLE);
+    for (long long end = now_ms() + 10000; part(ed, 3)->done == 0 && now_ms() < end;)
+        spin_once(ed);
+    CHECK(part(ed, 1)->done == 1 && part(ed, 2)->done == 1 && part(ed, 3)->done == 1);
+    const char *review = sent("gamma", 1);
+    CHECK(has(review, "## alpha: 1 change") && has(review, "+nine"));
+    CHECK(has(review, "## beta: 1 change") && has(review, "+why"));
+    CHECK(part(ed, 3)->mode == AI_SCOPE && part(ed, 1)->mode == AI_RUN);
+    CHECK(strcmp(part(ed, 1)->work.path, part(ed, 2)->work.path) != 0); /* a worktree each */
+    CHECK(!strcmp(read_file(IN_REPO("code.c")), TEN));  /* nothing landed */
+    finish(ed);
+    rm_rf(tmp_path("repo"));
+}
+
+/* A reviewer whose builder failed does not start. */
+static void test_orch_after_failed(void)
+{
+    SoapEditor *ed = brief_editor(SECTIONS("code.c"));
+    reply("alpha", 1, DELTA("alpha done"));             /* beta gets no answer: it fails */
+    ai_ui_clear_prompt(ed);
+    ask(ed, "/go");
+    for (long long end = now_ms() + 10000; part(ed, 3)->done == 0 && now_ms() < end;)
+        spin_once(ed);
+    CHECK(part(ed, 1)->done == 1 && part(ed, 2)->done == -1 && part(ed, 3)->done == -1);
+    CHECK(!part(ed, 3)->launched && has(text_of(part(ed, 3)->transcript), "beta did not finish well"));
+    CHECK(has(ed->msg, "AI #3 beta"));
+    finish(ed);
+    rm_rf(tmp_path("repo"));
+}
+
 void run_ai_orch_tests(void)
 {
     RUN(test_orch_three);
+    RUN(test_orch_brief);
+    RUN(test_orch_after_failed);
 }

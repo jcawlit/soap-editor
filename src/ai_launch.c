@@ -150,6 +150,8 @@ int ai_go(SoapEditor *ed)
         editor_error(ed, "%s", why);
         return -1;
     }
+    if (ai->brief.nagents) /* the sections work; this one stays to talk to */
+        return ai_squad_go(ed);
     static const char go[] = "Carry out the Mission Brief.";
     if (ai_launch(ed, go, sizeof go - 1, AI_RUN) < 0)
         return -1;

@@ -131,6 +131,7 @@ int ai_tick(SoapEditor *ed, long long now)
             ai->done = ai->failed || ai->error.len ? -1 : 1; /* the turn is over */
     }
     ai_orch_use(ed, ai->focus);
+    draw |= ai_squad_tick(ed);
     draw |= ai_ui_mission(ed);
     return draw;
 }

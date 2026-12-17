@@ -152,6 +152,8 @@ size_t ai_command_groups(const SoapEditor *ed, pid_t out[AI_AGENTS]); /* of the 
 
 /* ---- ai_squad.c: who works ---- */
 int ai_squad_spawn(SoapEditor *ed, const char *arg, size_t n); /* /spawn: 0, or -1 + message */
+int ai_squad_go(SoapEditor *ed);  /* Go with [agent.NAME] sections: 0, or -1 + message */
+int ai_squad_tick(SoapEditor *ed); /* those with after = start when those are done; 1 = draw */
 
 /* ---- ai_steer.c: what the user says while the AI works ---- */
 int ai_steer_busy(AiState s);          /* would a send now be queued? */

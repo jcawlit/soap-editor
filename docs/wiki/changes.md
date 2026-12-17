@@ -19,6 +19,9 @@ you change something you can see or use (:wiki wiki shows how).
 - The Mission Brief can split the work between agents in [agent.NAME]
   sections; Go refuses builders that would write the same files.
   See :wiki ai
+- Go starts the Brief's [agent.NAME] sections as agents; a reviewer with
+  after = starts when its builders are done, with their diffs.
+  See :wiki ai
 - Several agents can work at once: /spawn starts one on a goal, with its
   own conversation, worktree and commands; one that waits for an answer
   does not stop the others. See :wiki ai

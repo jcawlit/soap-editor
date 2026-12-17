@@ -380,9 +380,12 @@ map:
     model, write, run, budget
              its own; else the Brief's
 
-Builders write in places of their own: Go refuses two that share a file,
-a folder or a pattern, and names them, unless one says mode = compete.
-At most 6 agents.
+Go starts each section as an agent of its own (Several agents, below);
+the lead stays to talk to. One with `after` starts when those are done,
+with what they changed in its first message; if one of them failed, it
+does not start, and says why. Builders write in places of their own: Go
+refuses two that share a file, a folder or a pattern, and names them,
+unless one says mode = compete. At most 5 sections.
 
 Edit it like any text, with all of Vim: what you write counts from the
 next request on. If a line has an error, soap says which, and the last

@@ -4,10 +4,12 @@
 #include <string.h>
 
 #include "ai.h"
+#include "ai_review_text.h"
 #include "ai_ui.h"
 #include "editor.h"
 
-#define TITLE_MAX 100 /* characters of a goal that become its title */
+#define TITLE_MAX 100       /* characters of a goal that become its title */
+#define REVIEW_MAX (60u << 10) /* bytes of each diff a reviewer gets */
 
 static const char *const role_names[] = { "builder", "reviewer", "scout" };
 
@@ -36,6 +38,114 @@ static int collides(SoapEditor *ed, const AiBrief *scope)
         return 1;
     }
     return 0;
+}
+
+/* ---- Go: the Brief's [agent.NAME] sections --------------------------------------------------- */
+
+static const char go_text[] = "Carry out the Mission Brief.";
+
+int ai_squad_go(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    const AiBrief *b = &ai->brief;
+    size_t first = ai->nagents, started = 0, waiting = 0;
+    if (ai->nagents + b->nagents > AI_AGENTS) {
+        editor_error(ed, "%zu agents and %zu more are too many: %d are the most", ai->nagents,
+                     b->nagents, AI_AGENTS);
+        return -1;
+    }
+    for (size_t i = 0; i < b->nagents; i++) {
+        const AiBrief *a = &b->agents[i];
+        if (ai_orch_add(ed, &(AiAgentSpec){ a->name.s, a->role, a, NULL }) < 0)
+            return -1; /* those before it are there */
+        if (a->after.len)
+            waiting++;
+        else if (start(ed, first + i, go_text, sizeof go_text - 1) == 0)
+            started++;
+        else
+            return -1;
+    }
+    editor_msg(ed, "Launched %zu agent%s%s  ·  1-%zu in the Squad shows one", started,
+               started == 1 ? "" : "s", waiting ? ", the others wait for them" : "", ai->nagents);
+    return 0;
+}
+
+/* ---- after = ...: a reviewer starts when those are done ----------------------------------------- */
+
+/* Does agent k wait still (0), may it start (1), or never (-1, why names the one)? */
+static int ready(const AiSession *ai, const AiSession *p, char *why, size_t cap)
+{
+    int all = 1;
+    for (size_t i = 0; i < p->after.len;) {
+        const char *nl = memchr(p->after.s + i, '\n', p->after.len - i);
+        size_t n = (size_t)(nl - p->after.s) - i;
+        int dep = ai_orch_find(ai, p->after.s + i, n);
+        int done = dep < 0 ? -1 : ai_agent_part(ai, (size_t)dep)->done;
+        if (done < 0) {
+            snprintf(why, cap, "%.*s did not finish well", (int)n, p->after.s + i);
+            return -1;
+        }
+        all &= done == 1;
+        i += n + 1;
+    }
+    return all;
+}
+
+/* The first message for k: what those it waited for changed. In `out`. */
+static void review_text(SoapEditor *ed, size_t k, AiStrBuf *out)
+{
+    AiSession *ai = ed->ai;
+    AiStrBuf after = { 0 }; /* a copy: the parts move; freed below */
+    ai_orch_use(ed, k);
+    ai_strbuf_add(&after, ai_strbuf_str(&ai->after), ai->after.len);
+    ai_strbuf_puts(out, "Review what these agents changed, against the Mission Brief. Say what is "
+                        "wrong or missing, with file and line; change nothing.\n");
+    for (size_t i = 0; i < after.len;) {
+        const char *nl = memchr(after.s + i, '\n', after.len - i);
+        size_t n = (size_t)(nl - after.s) - i;
+        int dep = ai_orch_find(ai, after.s + i, n);
+        ai_orch_use(ed, (size_t)dep);
+        ai_review_refresh(ed);
+        AiStrBuf diff = { 0 }; /* freed below */
+        size_t hunks = ai_changes_text(&ai->changes, &diff);
+        ai_strbuf_printf(out, "\n## %.*s: %zu change%s\n", (int)n, after.s + i, hunks,
+                         hunks == 1 ? "" : "s");
+        if (hunks)
+            ai_strbuf_printf(out, "```diff\n%.*s\n```\n", (int)(diff.len < REVIEW_MAX ? diff.len : REVIEW_MAX),
+                             ai_strbuf_str(&diff));
+        ai_strbuf_free(&diff);
+        i += n + 1;
+    }
+    ai_strbuf_free(&after);
+    ai_orch_use(ed, ai->focus);
+}
+
+int ai_squad_tick(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    int draw = 0;
+    for (size_t k = 1; k < ai->nagents; k++) {
+        const AiSession *p = ai_agent_part(ai, k);
+        char why[120];
+        int go = p->after.len && !p->launched && !p->done ? ready(ai, p, why, sizeof why) : 0;
+        if (go < 0) {
+            ai_orch_use(ed, k);
+            ai->done = -1;
+            ai_add_note(ed, AI_NOTE, why);
+            ai_orch_use(ed, ai->focus);
+        } else if (go) {
+            AiStrBuf text = { 0 }; /* freed below */
+            review_text(ed, k, &text);
+            if (text.oom || start(ed, k, text.s, text.len) < 0) {
+                ai_orch_use(ed, k);
+                ai->done = -1; /* not again: the user can send it the task */
+                ai_orch_use(ed, ai->focus);
+            }
+            ai_strbuf_free(&text);
+        }
+        draw |= go != 0;
+    }
+    return draw;
 }
 
 /* ---- /spawn ROLE [--model=NAME] [--compete] GOAL ------------------------------------------ */
