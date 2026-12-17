@@ -18,6 +18,15 @@ you change something you can see or use (:wiki wiki shows how).
 - The model gets an outline of a file (file_outline), searches with
   regular expressions, with lines around a match or only for file names,
   and sees line numbers. The Transcript says why it looks. See :wiki ai
+- The model works in a copy of your project, a git worktree: it can build
+  and test its edits, and your files change when you accept them, on
+  disk and not staged. gal accepts all, gax drops all. See :wiki ai
+- It can also make and delete files, and make several edits at once. See
+  :wiki ai
+- Edits that wait are kept when soap closes: :ai resume, :ai cleanup. See
+  :wiki ai
+- Without git the model changes your files directly; :ai diff and gax
+  take that back. See :wiki ai
 - A pinned item is sent once, and again when it has changed, instead of
   with every request. See :wiki ai
 

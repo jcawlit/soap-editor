@@ -55,7 +55,7 @@ static void make_tmpdir(void)
     }
 }
 
-static void rm_rf(const char *path)
+void rm_rf(const char *path)
 {
     struct stat st;
     if (lstat(path, &st) < 0)
@@ -2468,6 +2468,7 @@ int main(void)
 {
     make_tmpdir();
     snprintf(g_home, sizeof g_home, "%s-home", g_tmp);
+    unsetenv("XDG_CACHE_HOME"); /* the AI's worktrees go below HOME */
     if (mkdir(g_home, 0700) < 0 || setenv("HOME", g_home, 1) < 0) {
         perror(g_home);
         return 1;
@@ -2554,6 +2555,7 @@ int main(void)
     run_ai_review_tests();
     run_ai_exec_tests();
     run_ai_run_tests();
+    run_ai_worktree_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

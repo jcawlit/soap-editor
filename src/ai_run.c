@@ -13,15 +13,16 @@
 
 #define PUMP_BYTES (64u << 10) /* read at once, so that keys get their turn */
 #define REST_BYTES (1u << 20)  /* read at most after the program has ended */
-#define NAMES_MAX 10           /* files named in "Not included" */
+#define NAMES_MAX 10           /* files named as unsaved */
+#define RUN_SENT (12u << 10)   /* bytes of output that are sent; the log has all */
 
 /* ---- what it does not see ------------------------------------------------------------ */
 
-static void name_file(AiRun *run, const char *how, const char *rel)
+static void name_file(AiRun *run, const char *rel)
 {
     if (run->nunseen++ >= NAMES_MAX)
         return;
-    ai_strbuf_printf(&run->unseen, "%s%s ", run->unseen.len ? "; " : "", how);
+    ai_strbuf_puts(&run->unseen, run->unseen.len ? "; " : "");
     ai_strbuf_add_line(&run->unseen, rel, strlen(rel), 120);
 }
 
@@ -36,21 +37,22 @@ static int first_time(const SoapEditor *ed, const Buffer *b, size_t it)
     return 1;
 }
 
-/* Which files are newer in soap than on disk? */
+/* Which files are newer in soap than on disk? In a worktree the command sees
+ * the AI's own copies, so the user's do not matter. */
 static void find_unseen(SoapEditor *ed)
 {
     const AiSession *ai = ed->ai;
     AiRun *run = &ed->ai->run;
     ai_strbuf_clear(&run->unseen);
     run->nunseen = 0;
-    for (size_t i = 0; i < ai->overlay.n; i++)
-        name_file(run, "staged", ai->overlay.files[i].path);
     const Buffer *b;
+    if (ai->work.kind == AI_WT_GIT)
+        return;
     for (size_t it = 0; (b = layout_next_buffer(&ed->layout, &it)) != NULL;) {
         const char *rel = b->kind == BUF_FILE && b->path && buffer_unsaved(b)
                               ? ai_policy_inside(ai->root, b->path) : NULL;
         if (rel && first_time(ed, b, it))
-            name_file(run, "unsaved", rel);
+            name_file(run, rel);
     }
     if (run->nunseen > NAMES_MAX)
         ai_strbuf_printf(&run->unseen, "; and %zu more", run->nunseen - NAMES_MAX);
@@ -94,16 +96,17 @@ static void deliver(SoapEditor *ed, const char *how, const char *after)
 {
     AiRun *run = &ed->ai->run;
     AiBlock *b = ai_chat_next_call(&ed->ai->chat);
-    AiToolResult r = { 0 }; /* freed below */
+    AiToolResult r = { .most = RUN_SENT }; /* freed below */
     if (run->nunseen)
-        ai_strbuf_printf(&r.text, "[soap: ran on the files on disk. Not included: %s]\n",
+        ai_strbuf_printf(&r.text, "[soap: ran on the files on disk, without the unsaved edits in %s]\n",
                          ai_strbuf_str(&run->unseen));
-    ai_strbuf_printf(&r.text, "[%s]\n", how);
+    double s = (double)(now_ms() - run->started) / 1000;
+    ai_strbuf_printf(&r.text, "[%s · %.1fs]\n", how, s);
     put_output(run, &r.text);
     ai_strbuf_puts(&r.text, after);
-    ai_strbuf_puts(&r.brief, how);
+    ai_strbuf_printf(&r.brief, "%s · %.1fs", how, s);
     if (run->nunseen)
-        ai_strbuf_printf(&r.brief, ", without %zu staged or unsaved file%s", run->nunseen,
+        ai_strbuf_printf(&r.brief, ", without %zu unsaved file%s", run->nunseen,
                          run->nunseen == 1 ? "" : "s");
     if (r.text.oom || run->out.oom) {
         ai_strbuf_free(&r.text);
@@ -153,7 +156,7 @@ void ai_run_start(SoapEditor *ed)
     AiRun *run = &ai->run;
     /* The mode may have changed while the question was open. */
     AiExec e = ai_policy_exec(&ai->conf, (const char *const *)run->argv, ai->mode == AI_PLAN);
-    AiSpawn s = { .argv = run->argv, .cwd = ai->root, .merge = 1,
+    AiSpawn s = { .argv = run->argv, .cwd = ai_tool_env(ed).root, .merge = 1,
                   .drop_env = ai->conf.api_key_env[0] ? ai->conf.api_key_env : NULL };
     find_unseen(ed);
     if (e.tier == AI_TIER_DENY) {
@@ -164,10 +167,11 @@ void ai_run_start(SoapEditor *ed)
         fail_call(ed, strerror(errno), "cannot start");
         return;
     }
-    run->deadline = now_ms() + AI_RUN_MS;
+    run->started = now_ms();
+    run->deadline = run->started + AI_RUN_MS;
     ai->state = AI_RUNNING;
     if (run->nunseen && ai_ui_on_screen(ed))
-        editor_msg(ed, "Running without %zu staged or unsaved file%s: commands see the disk",
+        editor_msg(ed, "Running without %zu unsaved file%s: commands see the disk",
                    run->nunseen, run->nunseen == 1 ? "" : "s");
 }
 
@@ -229,8 +233,11 @@ int ai_run_tick(SoapEditor *ed, long long now)
         take(run, REST_BYTES);
     if (!ai_proc_tick(&run->proc, now))
         return 0;
+    if (ai->mode == AI_STAGE)
+        ai_review_edited(ed); /* it may have changed files */
     if (ai->state == AI_STOPPING) {
         ai->state = AI_IDLE; /* ai_run_interrupt() gave the result */
+        ai_review_flush(ed);
     } else {
         char how[64];
         snprintf(how, sizeof how, "exit %d", run->proc.exit_code);
@@ -238,6 +245,6 @@ int ai_run_tick(SoapEditor *ed, long long now)
         ai->state = AI_TOOLS;
     }
     forget(run);
-    editor_refresh_soon(ed); /* it may have changed files */
+    editor_refresh_soon(ed); /* and the user's */
     return 1;
 }

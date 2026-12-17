@@ -3,9 +3,10 @@
 `:ai` opens a chat with a model from Anthropic, or from any server that
 speaks the OpenAI "chat completions" format: OpenRouter, or a local
 llama.cpp, Ollama or vLLM. The answer streams in while you go on editing. The model can look
-things up in your project and propose edits, which you accept or reject
-one by one (STAGE mode), or only read and write you a plan (PLAN mode).
-It never writes a file itself. It can run the commands you allow in
+things up in your project and edit a copy of it; you accept or reject
+its edits one by one (STAGE mode). Or it only reads and writes you a
+plan (PLAN mode). In a git repository your own files change only when
+you accept something. It can run the commands you allow in
 ai.conf, such as `make test`, and asks you first if you want that.
 
 ## Set it up
@@ -38,7 +39,11 @@ For a local server that needs no key:
     :ai clear      forget the conversation (the Prompt and pins stay);
                    :ai! clear also drops edits you have not reviewed
     :ai diff       review the edits it proposes
-    :ai apply      accept all of them
+    gal, :ai land  accept all of them
+    gax, :ai drop  throw all of them away; it asks for a second time
+    :ai resume     go on with edits that an earlier soap left
+    :ai cleanup    remove copies that were left and have no edits;
+                   :ai! cleanup also those that have
     gam            switch between STAGE and PLAN mode; :ai stage and
                    :ai plan go to one of them
     gac, :ai context  show or hide what is pinned
@@ -65,7 +70,8 @@ Prompt brings back the text you sent.
 
 ## What the model looks up
 
-It sees your unsaved edits, and its own that still wait for you. Its
+It sees your unsaved edits, until it starts to edit itself: from then
+on it sees its own copy (see "Review its edits"). Its
 tools for this:
 
     read_file      up to 300 lines of a file, with their numbers
@@ -110,10 +116,11 @@ Text in `backquotes` is never looked up.
 
 ## Review its edits
 
-In STAGE mode (how soap starts) the model has one more tool, edit_file.
-What it edits is only staged: your files, the open ones too, stay as
-they are until you say so. The status bar counts what is waiting
-(4hunks). `:ai diff` shows it:
+In STAGE mode (how soap starts) the model has more tools: edit_file,
+write_file (a new file, or all of one) and delete_file. It does not use
+them on your files. Before its first edit or command, soap makes a copy
+of the project, a git worktree, and the model works there. The status
+bar counts what is waiting (4hunks). `:ai diff` shows it:
 
     ]c  [c         next, previous hunk
     a              accept this hunk
@@ -121,24 +128,47 @@ they are until you say so. The status bar counts what is waiting
     x              reject this hunk
     r              reject it, and say why: the place is written into the
                    Prompt and you go on typing there
-    gf, Enter      open the file at this line; :ai diff comes back
+    gf, Enter      open your file at this line; :ai diff comes back
     q              close the window; nothing is lost
+    gal            accept everything: :ai land
+    gax, gax       drop everything: :ai drop
 
-An accepted hunk is an edit like yours: it is in the open file, not on
-disk. u in that file undoes it (A is one step), :w saves it. It does not
-need to be open: then soap keeps it in memory, `:e` shows it, `:wa`
-saves it, and soap does not quit without asking (:qa! discards it).
+What you accept is written into your files on disk, and open windows
+follow. It is not staged: look at it with `git diff`, or in the sidebar.
+Your index, your branches and your stash are never changed.
 
-Did the file change since the model read it, because you typed in it or
-another program wrote it? Then a, A and :ai apply refuse: they compare
-the whole text, so nothing of yours is overwritten. Undo your change, or
-reject with x or r and let the model look again. This also happens if
-you undo one accepted hunk while others of that file are waiting.
+Did you change the file meanwhile? Changes in other places go together.
+In the same place you get both, between <<<<<<< and >>>>>>>, and soap
+names the files: resolve them, then reject the hunk with x, or use gax
+when all is done. If a file has unsaved edits, soap asks you to :w first.
 
-␍ at the end of a line is a Windows line end. The model cannot delete,
-rename or make folders, and not edit .gitignore, .aiignore or
-.soap-ai.conf. Staged edits are lost when soap closes, like the
-conversation.
+Good to know:
+
+- The copy starts from your files as they are on disk, also what you have
+  not committed. Files that git does not know yet (`git add` them) and
+  unsaved edits are not in it; the Transcript names them.
+- What git ignores is not in it either. If your build needs a folder such
+  as node_modules, name it under `[worktree] link` in ai.conf: the copy
+  gets a link to yours. Submodules are empty.
+- Without edits that wait, each message starts from a new copy.
+- soap closed, or crashed, with edits that wait? They are kept. `:ai`
+  then says [1 saved worktree · :ai resume / :ai cleanup]. The copies are
+  in ~/.cache/soap/wt (or $XDG_CACHE_HOME/soap/wt).
+- A file that has no hunks to show (it is binary, or only its mode is
+  new) has a line that starts with \, and goes as a whole.
+- ␍ at the end of a line is a Windows line end.
+- The model cannot edit .gitignore, .aiignore or .soap-ai.conf. Your own
+  .aiignore counts in the copy, too.
+
+### Without git
+
+In a folder that is no git repository, or has no commit yet, there is no
+copy: the model changes your files directly, and the status bar says
+"no-git: snapshot". soap remembers how each file was. `:ai diff` and its
+keys work the same: x takes a hunk back, a keeps it, gax takes back all.
+A file that you, or a command, changed after the model is left out of
+gax. soap remembers this only until it closes, and does not know what a
+command changed or deleted in other files.
 
 ## Let it run commands
 
@@ -185,22 +215,24 @@ the project (/etc/x, ~/x, ../x, or a link that leads out), names a file
 the model may not see (.env), or looks like an output file (-o x,
 --output=x).
 
-A command sees the files on disk, not what is only in soap. If edits are
-staged or unsaved, the question says "not on disk" and the result begins
-with their names:
+A command runs in the model's copy of the project and sees its edits, so
+the model can build and test them before you look. What the command
+writes is an edit like the others. Without git it runs in your own
+folder and sees the files on disk; if you have unsaved edits, the
+question says "not on disk" and the result begins with their names:
 
-    [soap: ran on the files on disk. Not included: staged src/a.c]
+    [soap: ran on the files on disk, without the unsaved edits in src/a.c]
 
-So to test an edit: accept it, :wa, then tell the model to run the test.
-
-Commands run in the project's folder, in the background, one at a time,
-without input. You can go on editing; files they change are read again.
-After 10 minutes a command is stopped. Ctrl+c stops it with everything
+Commands run in the background, one at a time, without input. The result
+begins with how it ended and how long it took, [exit 0 · 0.6s]; of long
+output the model gets the start and the end (12 KiB), and `:ai log` has
+all. After 10 minutes a command is stopped. Ctrl+c stops it with everything
 it started. The model then knows what had been printed so far and that
 you interrupted it, so just write what to do instead and send.
 
 This is a check, not a sandbox. A program you allow can do all that you
-can do, and make or a test runs code the model may have written. Links
+can do, also outside the copy, and make or a test runs code the model may
+have written. Links
 made by a command, options such as -I/usr, and what a script does inside
 are not looked at. `git -C . push` does not start with "git push": so
 allow few, exact commands (git status) rather than whole programs (git).
@@ -238,8 +270,8 @@ You can close the windows or work in another workspace meanwhile. The
 status bar shows [AI:STAGE model · 3ctx · ~12k tok · 4hunks] with a
 moving sign while text arrives; the tokens are about how long the
 conversation is. The top bar marks the workspace: ✓ the answer is
-complete, ! it failed or asks to run a command. Nothing is saved: the
-conversation is gone when soap closes.
+complete, ! it failed or asks to run a command. The conversation is gone
+when soap closes; edits that wait are kept.
 
 ## Settings — ~/.config/soap/ai.conf
 
@@ -339,6 +371,7 @@ server read the rest again. The Transcript and `:ai log` keep everything.
 
 - Keys: `:keys`, follow (Enter), ai_send (gas), quit_hint and ai_stop
   (Ctrl+c in NORMAL and INSERT), ai_mode (gam), ai_context (gac),
+  ai_land (gal), ai_drop (gax),
   ai_fold (za). The title bar shows what you choose
   (:wiki keybindings).
 - What the model is told first: ai_chat_system() in src/ai_request.c.
@@ -348,8 +381,11 @@ server read the rest again. The Transcript and `:ai log` keep everything.
 - The keys in the review: keys[] at the end of ai_review_action() in
   src/ai_review.c. They follow your own keys: if you move append from a
   to another key, that one accepts.
-- How a hunk gets into a file, and when it is refused: src/ai_accept.c.
-  Lines around a change: AI_DIFF_CONTEXT in src/ai_diff.h.
+- The model's copy: ai_worktree_open() in src/ai_worktree.c makes it,
+  src/ai_land.c brings edits into your files, src/ai_snapshot.c is for
+  folders without git, src/ai_work.c has gal, gax and what they say. Try
+  changes with tests/test_ai_worktree.c, which makes real repositories.
+- Lines around a change: AI_DIFF_CONTEXT in src/ai_diff.h.
 - The built-in list of secret files: secrets[] in src/ai_policy.c.
 - What a command may contain: bad_command() there. When an allowed one
   asks: ai_policy_exec() there and names_hidden() in src/ai_exec.c. Add

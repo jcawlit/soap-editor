@@ -75,9 +75,9 @@ static void test_ai_run_result(void)
     CHECK(spin(ed) && !ed->ai->failed);
     /* no shell, the project's folder, no input, stderr in its place */
     const char *got = body(2);
-    CHECK(has(got, "\"content\":\"[exit 3]\\nout\\nerr\\na  b|*|$HOME|#q|\\n/"));
-    CHECK(has(transcript(ed), "▸ run_cmd ./show 'a b' '*' '$HOME' '#q' (exit 3)\n\ndone"));
-    CHECK(has(text_of(ed->ai->log), "[exit 3]\nout\nerr\n"));
+    CHECK(has(got, "directly]\\n[exit 3 · ") && has(got, "s]\\nout\\nerr\\na  b|*|$HOME|#q|\\n/"));
+    CHECK(has(transcript(ed), "▸ run_cmd ./show 'a b' '*' '$HOME' '#q' (exit 3 · ") && has(transcript(ed), "s)\n\n> There is no git repository"));
+    CHECK(has(text_of(ed->ai->log), "s]\nout\nerr\n"));
     CHECK(has(body(1), "\"name\":\"run_cmd\"") && has(body(1), "commands that start with: ./show."));
     check_in_step(ed);
     finish(ed);
@@ -86,7 +86,7 @@ static void test_ai_run_result(void)
                     "{\\\"cmd\\\":\\\"rm code.c\\\"}") CALL(2, "t", "run_cmd",
                     "{\\\"cmd\\\":\\\"./show; rm code.c\\\"}"));
     ask(ed, "go");
-    CHECK(spin(ed) && has(body(2), "[exit 127]\\nsoap: cannot run ./no: No such file"));
+    CHECK(spin(ed) && has(body(2), "[exit 127 · ") && has(body(2), "s]\\nsoap: cannot run ./no: No such file"));
     CHECK(has(body(2), "do not allow this command. These can run: ./show, ./no"));
     CHECK(has(body(2), "there is no shell") && exists("code.c"));
     finish(ed);
@@ -118,8 +118,8 @@ static void test_ai_run_output(void)
     CHECK(spin(ed));
     const AiBlock *b = &ed->ai->chat.blocks[1];
     const char *got = ai_strbuf_str(&b->text);
-    CHECK(b->kind == AI_CALL && strlen(got) == b->text.len && b->text.len < AI_RESULT_MAX + 64);
-    CHECK(has(got, "[exit 0]\nfirst\nxxx") && has(got, "bytes cut") && has(got, "last\n"));
+    CHECK(b->kind == AI_CALL && strlen(got) == b->text.len && b->text.len < (12u << 10) + 200);
+    CHECK(has(got, "[exit 0 · ") && has(got, "s]\nfirst\nxxx") && has(got, "bytes cut") && has(got, "last\n"));
     const Buffer *log = ed->ai->log;                      /* over 8 MiB: that has a gap too */
     int gaps = 0;
     for (size_t i = 0; i < log->nlines; i++)
@@ -133,23 +133,22 @@ static void test_ai_run_unseen(void)
 {
     SoapEditor *ed = run_editor("allow = cat\nask = ./show\n", RUN_CMD("cat code.c"));
     ask(ed, "go");
-    CHECK(spin(ed) && has(body(2), "\"content\":\"[exit 0]\\nint a;")); /* all is on disk */
+    CHECK(spin(ed) && has(body(2), "s]\\nint a;")); /* all is on disk */
     finish(ed);
 
+    write_file(tmp_path("made.c"), "old\n");
     ed = run_editor("allow = cat\n",
-                    CALL(0, "e", "edit_file", "{\\\"path\\\":\\\"code.c\\\",\\\"old_str\\\":"
-                         "\\\"int b;\\\",\\\"new_str\\\":\\\"long b;\\\"}")
-                    CALL(1, "f", "edit_file", "{\\\"path\\\":\\\"made.c\\\",\\\"old_str\\\":"
-                         "\\\"\\\",\\\"new_str\\\":\\\"int n;\\\"}")
-                    CALL(2, "r", "run_cmd", "{\\\"cmd\\\":\\\"cat code.c\\\"}"));
+                    CALL(0, "e", "edit_file", "{\\\"path\\\":\\\"made.c\\\",\\\"old_str\\\":"
+                         "\\\"old\\\",\\\"new_str\\\":\\\"int n;\\\"}")
+                    CALL(1, "r", "run_cmd", "{\\\"cmd\\\":\\\"cat code.c made.c\\\"}"));
     command(ed, "ws 1");
     type(ed, "ggx");                                      /* unsaved, and in two windows */
     command(ed, "ai");
     ask(ed, "go");
     CHECK(spin(ed));
-    CHECK(has(body(2), "[soap: ran on the files on disk. Not included: staged code.c; staged "
-                       "made.c; unsaved code.c]\\n[exit 0]\\nint a;\\nint b;"));
-    CHECK(has(transcript(ed), "(exit 0, without 3 staged or unsaved files)"));
+    CHECK(has(body(2), "[soap: ran on the files on disk, without the unsaved edits in code.c]\\n[exit 0 · "));
+    CHECK(has(body(2), "int a;\\nint b;\\nint c;\\nint n;")); /* the AI's own edit is there */
+    CHECK(has(transcript(ed), ", without 1 unsaved file)"));
     command(ed, "ai! clear");
     command(ed, "ws 1");
     command(ed, "e!");
@@ -157,29 +156,9 @@ static void test_ai_run_unseen(void)
     answer(3, RUN_CMD("cat code.c"));                     /* nothing is pending again */
     answer(4, DELTA("ok"));
     ask(ed, "again");
-    CHECK(spin(ed) && has(body(4), "[exit 0]") && !has(body(4), "Not included"));
-    finish(ed);
-}
-
-/* An accepted hunk in a file that no window shows is still not on disk. */
-static void test_ai_run_unseen_parked(void)
-{
-    write_file(tmp_path("parked.c"), "one\n");
-    SoapEditor *ed = run_editor("allow = cat\n",
-                                CALL(0, "e", "edit_file", "{\\\"path\\\":\\\"parked.c\\\","
-                                     "\\\"old_str\\\":\\\"one\\\",\\\"new_str\\\":\\\"two\\\"}"));
-    ask(ed, "go");
-    CHECK(spin(ed) && ed->ai->hunks == 1);
-    command(ed, "ai apply");
-    answer(3, RUN_CMD("cat parked.c"));
-    answer(4, DELTA("ok"));
-    ask(ed, "run");
-    CHECK(spin(ed) && has(body(4), "Not included: unsaved parked.c]\\n[exit 0]\\none"));
-    command(ed, "wa");
-    answer(5, RUN_CMD("cat parked.c"));
-    answer(6, DELTA("ok"));
-    ask(ed, "run");
-    CHECK(spin(ed) && has(body(6), "\"content\":\"[exit 0]\\ntwo"));
+    CHECK(spin(ed) && has(body(4), "[exit 0 · ") && !has(body(4), "without the unsaved"));
+    CHECK_STR(read_file(tmp_path("made.c")), "old\n");    /* :ai! clear took it back */
+    unlink(tmp_path("made.c"));
     finish(ed);
 }
 
@@ -190,7 +169,7 @@ static void test_ai_run_refresh(void)
     SoapEditor *ed = run_editor("allow = ./gen\n", RUN_CMD("./gen"));
     ed->refresh.due = 0;
     ask(ed, "go");
-    CHECK(spin(ed) && ed->refresh.due != 0 && has(body(2), "[exit 0]\\n[no output]"));
+    CHECK(spin(ed) && ed->refresh.due != 0 && has(body(2), "[exit 0 · ") && has(body(2), "s]\\n[no output]"));
     finish(ed);
 }
 
@@ -213,7 +192,7 @@ static void test_ai_approve(void)
     CHECK(ed->mode == MODE_AI_APPROVE && ed->ai->state == AI_APPROVE && !exists("marked"));
     type(ed, "y");
     CHECK(ed->mode == MODE_NORMAL && ed->ai->state == AI_RUNNING);
-    CHECK(spin(ed) && has(body(2), "[exit 0]\\nran"));
+    CHECK(spin(ed) && has(body(2), "[exit 0 · ") && has(body(2), "s]\\nran"));
     CHECK_STR(read_file(tmp_path("marked")), "x\n");
 
     answer(3, RUN_CMD("./mark 'a b'"));                   /* y was for once */
@@ -284,7 +263,7 @@ static void test_ai_approve_stray_keys(void)
     CHECK(ed->mode == MODE_AI_APPROVE && !exists("marked"));
     keymap_handle(ed, CTRL_KEY('c'));                     /* works at once */
     CHECK(ed->ai->state == AI_IDLE && ed->mode == MODE_NORMAL && editor_buf(ed) == ed->ai->prompt);
-    CHECK(has(transcript(ed), "(not run)\n\n> [Interrupted by user]"));
+    CHECK(has(transcript(ed), "(not run)\n\n> There is no git") && has(transcript(ed), "\n\n> [Interrupted by user]"));
     CHECK_STR(text_of(ed->ai->prompt), "yay");
     send_prompt(ed);                                      /* and go on */
     CHECK(spin(ed) && has(body(2), "\"content\":\"[Interrupted by user]\"") && !exists("marked"));
@@ -396,14 +375,14 @@ static void test_ai_run_interrupt(void)
     type(ed, "2d");                                       /* half a command does not matter */
     keymap_handle(ed, CTRL_KEY('c'));
     CHECK(ed->ai->state == AI_STOPPING && editor_buf(ed) == ed->ai->prompt);
-    CHECK(has(ed->msg, "Interrupted") && has(transcript(ed), "./loop (stopped)"));
+    CHECK(has(ed->msg, "Interrupted") && has(transcript(ed), "./loop (stopped · "));
     CHECK(has(transcript(ed), "code.c\"}") || has(transcript(ed), "read_file (not run)"));
     CHECK(has(transcript(ed), "> [Interrupted by user]"));
     CHECK(ai_send(ed) < 0 && has(ed->msg, "Still stopping"));
     CHECK(spin(ed) && !alive("pid1") && !alive("pid2"));
     ask(ed, "use make instead");                          /* steering: it knows all of it */
     CHECK(spin(ed) && !ed->ai->failed);
-    CHECK(has(body(2), "[stopped]\\nstarted\\n\\n[Interrupted by user]"));
+    CHECK(has(body(2), "[stopped · ") && has(body(2), "s]\\nstarted\\n\\n[Interrupted by user]"));
     CHECK(has(body(2), "\"tool_call_id\":\"z\",\"content\":\"[Interrupted by user]\""));
     CHECK(has(body(2), "[Interrupted by user]\\n\\nuse make instead") && has(body(2), "\"go\""));
     check_in_step(ed);
@@ -440,7 +419,7 @@ static void test_ai_run_background(void)
     script("bg", "(trap '' TERM; while :; do sleep 0.05; done) &\necho $! > pid2; echo hello");
     SoapEditor *ed = run_editor("allow = ./bg\n", RUN_CMD("./bg"));
     ask(ed, "go");
-    CHECK(spin(ed) && has(body(2), "[exit 0]\\nhello") && !alive("pid2"));
+    CHECK(spin(ed) && has(body(2), "[exit 0 · ") && has(body(2), "s]\\nhello") && !alive("pid2"));
     finish(ed);
 }
 
@@ -452,7 +431,7 @@ static void test_ai_run_deadline(void)
     while (!ed->ai->run.out.len)
         spin_once(ed);
     ed->ai->run.deadline = now_ms();
-    CHECK(spin(ed) && has(body(2), "[stopped after 10 minutes]\\nstarted") && !alive("pid2"));
+    CHECK(spin(ed) && has(body(2), "[stopped after 10 minutes · ") && has(body(2), "s]\\nstarted") && !alive("pid2"));
     finish(ed);
 }
 
@@ -467,7 +446,7 @@ static void test_ai_run_plan(void)
     ed = run_editor("allow = cat\nplan = cat\n", RUN_CMD("cat code.c"));
     ed->ai->mode = AI_PLAN;
     ask(ed, "go");
-    CHECK(spin(ed) && has(body(1), "\"name\":\"run_cmd\"") && has(body(2), "[exit 0]\\nint a;"));
+    CHECK(spin(ed) && has(body(1), "\"name\":\"run_cmd\"") && has(body(2), "[exit 0 · ") && has(body(2), "s]\\nint a;"));
     finish(ed);
 }
 
@@ -477,7 +456,6 @@ void run_ai_run_tests(void)
     RUN(test_ai_run_env);
     RUN(test_ai_run_output);
     RUN(test_ai_run_unseen);
-    RUN(test_ai_run_unseen_parked);
     RUN(test_ai_run_refresh);
     RUN(test_ai_approve);
     RUN(test_ai_approve_session);

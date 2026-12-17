@@ -98,19 +98,37 @@ static int sub_inspect(SoapEditor *ed)
     return rc;
 }
 
+static int sub_drop(SoapEditor *ed) { return ai_drop(ed, 0); }
+static int sub_drop_now(SoapEditor *ed) { return ai_drop(ed, 1); }
+static int sub_cleanup(SoapEditor *ed) { return ai_cleanup(ed, 0); }
+static int sub_cleanup_all(SoapEditor *ed) { return ai_cleanup(ed, 1); }
+
+/* :ai! clear — forget the edits too. */
+static int sub_clear_all(SoapEditor *ed)
+{
+    if (ed->ai->state == AI_IDLE && ed->ai->changes.n && ai_drop(ed, 1) < 0)
+        return -1;
+    return ai_clear(ed);
+}
+
 static const struct {
     const char *name;
     int (*fn)(SoapEditor *ed);
+    int (*bang)(SoapEditor *ed); /* with a !; NULL = the same */
 } subs[] = {
-    { "send",    ai_send },
-    { "inspect", sub_inspect },
-    { "clear",   ai_clear },
-    { "plan",    ai_show_plan },
-    { "context", ai_toggle_drawer },
-    { "log",     ai_show_log },
-    { "stage",   ai_show_stage },
-    { "diff",    ai_review_show },
-    { "apply",   ai_review_apply },
+    { "send",    ai_send,          NULL },
+    { "inspect", sub_inspect,      NULL },
+    { "clear",   ai_clear,         sub_clear_all },
+    { "plan",    ai_show_plan,     NULL },
+    { "context", ai_toggle_drawer, NULL },
+    { "log",     ai_show_log,      NULL },
+    { "stage",   ai_show_stage,    NULL },
+    { "diff",    ai_review_show,   NULL },
+    { "land",    ai_land,          NULL },
+    { "apply",   ai_land,          NULL }, /* its old name */
+    { "drop",    sub_drop,         sub_drop_now },
+    { "resume",  ai_resume,        NULL },
+    { "cleanup", sub_cleanup,      sub_cleanup_all },
 };
 #define NSUBS (sizeof subs / sizeof subs[0])
 
@@ -126,15 +144,13 @@ int cmd_ai(SoapEditor *ed, const CmdArgs *a)
     for (size_t i = 0; i < NSUBS; i++) {
         if (strlen(subs[i].name) != n || strncmp(subs[i].name, a->args, n) != 0)
             continue;
-        if (ed->ai && a->bang && subs[i].fn == ai_clear && ed->ai->state == AI_IDLE)
-            ai_review_discard(ed);
         if (ed->ai)
-            return subs[i].fn(ed);
+            return (a->bang && subs[i].bang ? subs[i].bang : subs[i].fn)(ed);
         editor_error(ed, ":ai opens AI mode; then :ai %s", subs[i].name);
         return -1;
     }
-    editor_error(ed, "Unknown :ai %.*s  ·  try send, plan, stage, diff, apply, context, log, "
-                     "inspect, clear", (int)n, a->args);
+    editor_error(ed, "Unknown :ai %.*s  ·  try send, plan, stage, diff, land, drop, resume, "
+                     "cleanup, context, log, inspect, clear", (int)n, a->args);
     return -1;
 }
 
@@ -144,6 +160,22 @@ void act_ai_send(SoapEditor *ed)
 {
     if (ai_ui_on_screen(ed))
         ai_send(ed);
+    else
+        editor_msg(ed, ":ai opens AI mode");
+}
+
+void act_ai_land(SoapEditor *ed)
+{
+    if (ed->ai)
+        ai_land(ed);
+    else
+        editor_msg(ed, ":ai opens AI mode");
+}
+
+void act_ai_drop(SoapEditor *ed)
+{
+    if (ed->ai)
+        ai_drop(ed, 0);
     else
         editor_msg(ed, ":ai opens AI mode");
 }

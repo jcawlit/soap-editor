@@ -13,10 +13,11 @@
  * through APPROVE (the user is asked), and back (ai_run.h). curl never runs
  * at the same time, so both use the same places in poll().
  *
- * In PLAN mode the AI only reads. In STAGE mode it can also propose edits:
- * they wait in the overlay (ai_overlay.h) until the user accepts them in the
- * review (ai_review.c). No tool changes a file or a Buffer; a
- * command can, so ai.conf says which may run.
+ * In PLAN mode the AI only reads. In STAGE mode it can also edit files and
+ * run commands, in a git worktree of its own (ai_worktree.h): the user's files
+ * change when the user accepts an edit (ai_review.c) or lands them all
+ * (ai_work.c). Without git it works on the files themselves, and the edits can
+ * be taken back. ai.conf says which commands may run.
  */
 #ifndef SOAP_AI_H
 #define SOAP_AI_H
@@ -49,15 +50,22 @@ typedef struct AiSession {
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with the messages; the drawer lists them */
     unsigned long long plan_sent; /* a hash of the Plan the model has; 0 = none */
-    AiOverlay overlay;   /* edits that wait for review */
+    AiWorktree work;     /* where the AI edits; AI_WT_NONE until it does */
+    AiChanges changes;   /* what it changed there, when the diff was last drawn */
     size_t hunks;        /* how many places that are, as the diff shows them */
+    int review_due;      /* they have changed since */
+    unsigned long long drawn; /* a hash of the diff's text */
+    AiStrBuf work_note;  /* for the model's next result: what is not in its copy */
+    AiStrBuf work_told;  /* the same for the user, when there is a place */
+    long long drop_until; /* ms: until then another :ai drop does it */
+    size_t saved;        /* worktrees that earlier sessions left here */
     int staged;          /* there are new ones in this turn */
     Buffer *transcript, *prompt; /* one ref each: they outlive their windows */
     Buffer *payload;     /* :ai inspect */
     Buffer *log;         /* every tool call with all of its output */
     Buffer *plan;        /* the last answer; the user may edit it */
     Buffer *drawer;      /* the pins */
-    Buffer *diff;        /* the overlay as a diff */
+    Buffer *diff;        /* the changes as a diff */
     Buffer *command;     /* one that is too long for the approval bar */
     Buffer *under;       /* what the drawer's window showed before, or NULL */
     unsigned long plan_edits; /* plan->edits when the model's text went in */
@@ -102,13 +110,24 @@ void ai_allowed_secrets(SoapEditor *ed, const AiStrBuf *paths);
 void ai_tell_secrets(SoapEditor *ed);
 
 /* ---- ai_review.c: the diff window, and what the user decides in it ---- */
-void ai_review_refresh(SoapEditor *ed); /* the overlay has changed */
-void ai_review_edited(SoapEditor *ed);  /* ...by a tool */
-void ai_review_discard(SoapEditor *ed); /* drop all edits */
+void ai_review_refresh(SoapEditor *ed); /* look what the AI changed, and draw it */
+void ai_review_edited(SoapEditor *ed);  /* a tool or a command did: look again soon... */
+void ai_review_flush(SoapEditor *ed);   /* ...now, if so */
 int ai_review_show(SoapEditor *ed);     /* :ai diff; 0, or -1 + message */
-int ai_review_apply(SoapEditor *ed);    /* :ai apply */
 /* The usual action of a key was meant for the diff: 1 if it did something else. */
 int ai_review_action(SoapEditor *ed, void (*fn)(SoapEditor *ed));
+
+/* ---- ai_work.c: where the AI works ---- */
+int ai_work_begin(SoapEditor *ed, AiStrBuf *why); /* a tool needs it; 0, or -1 + why */
+void ai_work_tell(SoapEditor *ed);      /* tell the user that it was opened */
+void ai_work_renew(SoapEditor *ed);     /* a new message: without edits, start afresh then */
+void ai_work_end(SoapEditor *ed);       /* soap closes: a worktree with edits stays on disk */
+int ai_work_unsaved(SoapEditor *ed, const char *path); /* has the user's file? 1 + message */
+int ai_land(SoapEditor *ed);            /* :ai land; 0, or -1 + message */
+int ai_drop(SoapEditor *ed, int force); /* :ai drop, which asks first */
+void ai_work_find_saved(SoapEditor *ed); /* counts them in ai->saved */
+int ai_resume(SoapEditor *ed);          /* :ai resume */
+int ai_cleanup(SoapEditor *ed, int force); /* :ai cleanup */
 
 /* ---- ai_mention.c: open files and pins ---- */
 AiToolEnv ai_tool_env(SoapEditor *ed);

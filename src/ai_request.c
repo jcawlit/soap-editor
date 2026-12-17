@@ -24,13 +24,14 @@ static const char system_plan[] = ROLE
     "where the user can edit it. ";
 
 static const char system_stage[] = ROLE
-    "You are in STAGE mode: your tools read the user's project, and edit_file proposes "
-    "changes. An edit is staged: the user reviews it piece by piece and accepts or rejects "
-    "it. Until then no file changes, though read_file shows you the file with your edits. "
-    "Look things up instead of guessing. When the user wants something changed, read the "
-    "file first, then make small edits and nothing that was not asked for. Once you are "
-    "done, say in a few lines what you changed and why; do not repeat the code. The user "
-    "can edit or reject in between, so read a file again before you go on with it. ";
+    "You are in STAGE mode: you read and change the user's project with your tools. You work "
+    "in a copy of it, a git worktree, where your edits take effect at once; the user then "
+    "reviews them piece by piece and accepts or rejects them into the real files. (Without git "
+    "there is no copy: your edits change the user's files, who can take them back.) Look things "
+    "up instead of guessing. When the user wants something changed, read the file first, then "
+    "make small edits and nothing that was not asked for. Once you are done, say in a few lines "
+    "what you changed and why; do not repeat the code. The user can accept, reject or edit in "
+    "between, so read a file again before you go on with it. ";
 
 void ai_chat_system(const AiExtras *x, AiStrBuf *out)
 {
@@ -43,10 +44,8 @@ void ai_chat_system(const AiExtras *x, AiStrBuf *out)
         ai_strbuf_printf(out,
             "run_cmd runs one program in the project's folder, without a shell. It can run "
             "commands that start with: %s. Some ask the user first; if the user says no, do "
-            "not try it another way. A command works on the files on disk: it does not see "
-            "staged or unsaved edits, and the first line of its result then names them. The "
-            "user has to accept and save your edits before a command can check them: never "
-            "say that something works because of a result without them. ", x->commands);
+            "not try it another way. A command sees your edits, so check them with it, and never "
+            "say that something works when you have not seen it work. ", x->commands);
     else
         ai_strbuf_puts(out, "You cannot run commands, so do not say that something compiles or "
                             "passes its tests. ");

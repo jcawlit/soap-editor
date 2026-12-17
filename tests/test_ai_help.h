@@ -34,6 +34,13 @@ void answer(int n, const char *sse);
 const char *body(int n);                            /* what request n sent */
 SoapEditor *agent_editor(void);                     /* as ai_editor(), for these */
 void ask(SoapEditor *ed, const char *text);         /* write it in the Prompt and send it */
+
+/* A git repository of one commit: code.c (TEN lines), other.c, sub/in.c. */
+#define TEN "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n"
+#define IN_REPO(name) tmp_path("repo/" name)
+void make_repo(void);                               /* a fresh one, in tmp_path("repo") */
+SoapEditor *repo_editor(const char *script);        /* as ai_editor(), on its code.c */
+const char *git_says(const char *dir, const char *a, const char *b, const char *c); /* NULL = no more */
 int has(const char *s, const char *want);
 size_t count_of(const char *s, const char *what);
 

@@ -51,9 +51,7 @@ int ai_read_lines(const AiToolEnv *env, AiFs *fs, const char *path, long from, l
         ai_strbuf_printf(&r->text, "[%s has %ld lines: nothing at line %ld]", p.rel, total, from);
         ai_strbuf_printf(&r->brief, "%ld lines in all", total);
     } else if (rc == 0) {
-        int staged = env->overlay && ai_overlay_find(env->overlay, p.rel);
-        ai_strbuf_printf(&r->text, "[%s:%ld-%ld of %ld%s]\n", p.rel, from, last, total,
-                         staged ? ", with your edits that the user has not accepted yet" : "");
+        ai_strbuf_printf(&r->text, "[%s:%ld-%ld of %ld]\n", p.rel, from, last, total);
         ai_strbuf_add(&r->text, ai_strbuf_str(&lines), lines.len);
         ai_strbuf_printf(&r->title, ":%ld-%ld", from, last);
         ai_strbuf_printf(&r->brief, "%ld line%s", last - from + 1, last == from ? "" : "s");

@@ -105,7 +105,7 @@ int cmd_create(SoapEditor *ed, const CmdArgs *a)
     return 0;
 }
 
-/* After a rename, open windows and parked buffers follow the file (or every file in a folder). */
+/* After a rename, open windows follow the file (or every file in a folder). */
 static void rename_buffers(SoapEditor *ed, const char *from, const char *to)
 {
     size_t flen = strlen(from);
@@ -197,9 +197,7 @@ int cmd_delete(SoapEditor *ed, const CmdArgs *a)
     char *full = layout_normalize_path(path); /* owned here */
     Buffer *open_buf = full ? layout_find_buffer(&ed->layout, full) : NULL;
     free(full);
-    const char *kept = !open_buf ? "" : layout_is_parked(&ed->layout, open_buf)
-                           ? "  ·  accepted edits are kept: :wa writes it again, :e then :q! drops them"
-                           : "  ·  still open: :q! closes it";
+    const char *kept = open_buf ? "  ·  still open: :q! closes it" : "";
     if (open_buf)
         open_buf->dirty = open_buf->disk_warned = 1; /* :w would bring it back */
     refresh_tree(ed, NULL);

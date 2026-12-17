@@ -1,4 +1,4 @@
-/* ai_fs.c — reading files inside the project, and nothing else. See ai_fs.h. */
+/* ai_fs.c — finding and reading files inside the project. See ai_fs.h. */
 #define _XOPEN_SOURCE 700 /* realpath() is an XSI part of POSIX.1-2008 */
 
 #include "ai_fs.h"
@@ -53,20 +53,25 @@ int ai_fs_read_at(int dir, const char *name, AiStrBuf *out)
     return fd < 0 ? -1 : slurp(fd, AI_FS_FILE_MAX, out, &why);
 }
 
-int ai_fs_read(const AiPath *p, AiStrBuf *out, AiStrBuf *why)
+/* A folder may have become a link since it was checked: ask the kernel what
+ * was really opened. */
+int ai_fs_opened(int fd, const char *full)
 {
     char link[64], now[AI_PATH_MAX];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, now, sizeof now);
+    return n >= 0 && (size_t)n == strlen(full) && memcmp(now, full, (size_t)n) == 0;
+}
+
+int ai_fs_read(const AiPath *p, AiStrBuf *out, AiStrBuf *why)
+{
     const char *bad;
     int fd = open(p->full, OPEN_FILE);
     if (fd < 0) {
         ai_strbuf_printf(why, "cannot open it: %s", strerror(errno));
         return -1;
     }
-    /* A folder may have become a link since it was checked: ask the kernel
-     * what was really opened. */
-    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-    ssize_t n = readlink(link, now, sizeof now);
-    if (n < 0 || (size_t)n != strlen(p->full) || memcmp(now, p->full, (size_t)n) != 0) {
+    if (!ai_fs_opened(fd, p->full)) {
         close(fd);
         ai_strbuf_puts(why, "it was moved while it was opened");
         return -1;
@@ -101,9 +106,26 @@ static int load_one(AiIgnore *ig, int dir, const char *base, const char *name, A
 
 int ai_fs_load_dir(AiFs *fs, int dir, const char *base, AiStrBuf *why)
 {
-    if (load_one(&fs->rules.git, dir, base, ".gitignore", why) < 0)
-        return -1;
-    return load_one(&fs->rules.ai, dir, base, ".aiignore", why);
+    int own = -1; /* the same folder in the user's tree; closed below */
+    if (fs->rules_top) {
+        char path[2 * AI_PATH_MAX];
+        int n = snprintf(path, sizeof path, "%s/%s", fs->rules_top, base);
+        path[n > 1 && (size_t)n < sizeof path ? n - 1 : 0] = '\0'; /* not "src/": it follows a link */
+        own = open(path, AI_OPEN_DIR);
+        if (own < 0 && (errno == ENOENT || errno == ENOTDIR))
+            return 0; /* a folder the AI has made */
+        if (own < 0) {
+            ai_strbuf_printf(why, "blocked: cannot use %s (%s)", path, strerror(errno));
+            return -1;
+        }
+        dir = own;
+    }
+    int rc = load_one(&fs->rules.git, dir, base, ".gitignore", why);
+    if (rc == 0)
+        rc = load_one(&fs->rules.ai, dir, base, ".aiignore", why);
+    if (own >= 0)
+        close(own);
+    return rc;
 }
 
 /* Those of every folder on the way to full[0..len): full[0..from) and below
@@ -151,13 +173,20 @@ static char *find_top(const char *root)
 
 int ai_fs_init(AiFs *fs, const char *root, AiStrBuf *why)
 {
+    return ai_fs_init_copy(fs, root, NULL, why);
+}
+
+int ai_fs_init_copy(AiFs *fs, const char *root, const char *rules, AiStrBuf *why)
+{
     *fs = (AiFs){ .root = strcmp(root, "/") == 0 ? "" : root }; /* "" + "/etc" */
     AiStrBuf prefix = { 0 }; /* fs->prefix takes it */
     fs->top = strlen(root) < AI_PATH_MAX ? find_top(fs->root) : NULL;
     if (fs->top && strlen(fs->root) > strlen(fs->top))
         ai_strbuf_printf(&prefix, "%s/", fs->root + strlen(fs->top) + 1);
     fs->prefix = prefix.s ? prefix.s : strdup("");
-    if (ai_rules_init(&fs->rules) < 0 || !fs->top || !fs->prefix || prefix.oom) {
+    if (rules) /* root is top/prefix, so rules is rules_top/prefix */
+        fs->rules_top = strndup(rules, strlen(rules) - (prefix.len ? prefix.len : 0));
+    if ((rules && !fs->rules_top) || ai_rules_init(&fs->rules) < 0 || !fs->top || !fs->prefix || prefix.oom) {
         ai_strbuf_puts(why, "out of memory");
         return -1;
     }
@@ -174,6 +203,7 @@ void ai_fs_free(AiFs *fs)
 {
     free(fs->top);
     free(fs->prefix);
+    free(fs->rules_top);
     ai_rules_free(&fs->rules);
     ai_strbuf_free(&fs->secrets);
     *fs = (AiFs){ 0 };

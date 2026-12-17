@@ -6,6 +6,14 @@
 
 #include "linediff.h"
 
+int ai_text_whole(AiStrBuf *text)
+{
+    int missing = text->len && text->s[text->len - 1] != '\n';
+    if (missing)
+        ai_strbuf_add(text, "\n", 1);
+    return missing;
+}
+
 /* ---- finding hunks -------------------------------------------------------------------- */
 
 static void push(AiHunks *hs, AiHunk h)
@@ -107,6 +115,22 @@ void ai_diff_apply(const AiStrBuf *from, const AiStrBuf *to, const AiHunk *h, si
     }
     const char *rest = ai_text_lines(from, row, 0, &len);
     ai_strbuf_add(out, rest, (size_t)(ai_strbuf_str(from) + from->len - rest));
+}
+
+void ai_diff_apply_one(const AiStrBuf *from, const AiStrBuf *to, AiHunk h, AiStrBuf *out)
+{
+    AiStrBuf a = { 0 }, b = { 0 }; /* both freed below */
+    ai_strbuf_add(&a, ai_strbuf_str(from), from->len);
+    ai_strbuf_add(&b, ai_strbuf_str(to), to->len);
+    ai_text_whole(&a);
+    ai_text_whole(&b);
+    ai_diff_apply(&a, &b, &h, 1, out);
+    const AiStrBuf *end = h.old_at + h.old_n >= count_lines(&a) ? to : from;
+    if (out->len && end->len && end->s[end->len - 1] != '\n')
+        out->s[--out->len] = '\0';
+    out->oom |= a.oom || b.oom;
+    ai_strbuf_free(&a);
+    ai_strbuf_free(&b);
 }
 
 AiHunk ai_hunk_reversed(AiHunk h) { return (AiHunk){ h.new_at, h.new_n, h.old_at, h.old_n }; }
@@ -226,6 +250,12 @@ int ai_diff_next(AiDiffReader *r, AiDiffPart *p)
             break;
         } else if (len > 4 && memcmp(s, "--- ", 4) == 0) {
             r->path = NULL;
+        } else if (len && s[0] == '\\') {
+            if (r->at < r->len && r->s[r->at] == '@')
+                continue; /* it is about the hunk that follows */
+            *p = (AiDiffPart){ .path = r->path, .path_len = r->path_len, .row = r->row - 1,
+                               .rows = 1, .body = s, .note = 1 };
+            return r->path ? 1 : -1;
         } else if (len) {
             return -1;
         }
@@ -260,9 +290,10 @@ int ai_diff_at(const char *s, size_t len, size_t row, AiDiffPart *p)
     return 0;
 }
 
-size_t ai_diff_old_line(const AiDiffPart *p, size_t row)
+/* `other`: the sign of lines that this text does not have. */
+static size_t line_of(const AiDiffPart *p, size_t row, size_t line, char other)
 {
-    size_t line = p->h.old_at, i = 0;
+    size_t i = 0;
     if (row <= p->row) { /* its header: the first change */
         while (i < p->body_len && p->body[i] == ' ') {
             const char *nl = memchr(p->body + i, '\n', p->body_len - i);
@@ -273,8 +304,46 @@ size_t ai_diff_old_line(const AiDiffPart *p, size_t row)
     }
     for (size_t k = p->row + 1; k < row && i < p->body_len; k++) {
         const char *nl = memchr(p->body + i, '\n', p->body_len - i);
-        line += p->body[i] != '+';
+        line += p->body[i] != other;
         i = nl ? (size_t)(nl - p->body) + 1 : p->body_len;
     }
     return line;
+}
+
+size_t ai_diff_old_line(const AiDiffPart *p, size_t row) { return line_of(p, row, p->h.old_at, '+'); }
+size_t ai_diff_new_line(const AiDiffPart *p, size_t row) { return line_of(p, row, p->h.new_at, '-'); }
+
+int ai_diff_numbered(const AiStrBuf *from, const AiStrBuf *to, AiStrBuf *out)
+{
+    AiStrBuf old = { 0 }, fresh = { 0 }, text = { 0 }; /* all freed below */
+    AiHunks hs = { 0 }; /* freed below */
+    ai_strbuf_add(&old, ai_strbuf_str(from), from->len);
+    ai_strbuf_add(&fresh, ai_strbuf_str(to), to->len);
+    ai_text_whole(&old);
+    ai_text_whole(&fresh);
+    int rc = old.oom || fresh.oom ? -1 : ai_diff_hunks(&old, &fresh, &hs);
+    if (rc == 0)
+        ai_diff_text("x", 0, &old, &fresh, &hs, &text);
+    AiDiffReader r = { .s = ai_strbuf_str(&text), .len = text.len };
+    for (AiDiffPart p; rc == 0 && ai_diff_next(&r, &p) == 1;) {
+        size_t a = p.h.old_at, b = p.h.new_at; /* rows, from 0 */
+        ai_strbuf_printf(out, "@@ -%zu,%zu +%zu,%zu @@\n", a + (p.h.old_n > 0), p.h.old_n,
+                         b + (p.h.new_n > 0), p.h.new_n);
+        for (size_t i = 0; i < p.body_len;) {
+            const char *s = p.body + i, *nl = memchr(s, '\n', p.body_len - i);
+            size_t n = nl ? (size_t)(nl - s) : p.body_len - i;
+            ai_strbuf_printf(out, "%c%4zu | ", s[0], s[0] == '-' ? a + 1 : b + 1);
+            ai_strbuf_add(out, s + 1, n - 1);
+            ai_strbuf_puts(out, "\n");
+            a += s[0] != '+';
+            b += s[0] != '-';
+            i += n + 1;
+        }
+    }
+    rc = rc < 0 || text.oom || out->oom ? -1 : 0;
+    ai_hunks_free(&hs);
+    ai_strbuf_free(&old);
+    ai_strbuf_free(&fresh);
+    ai_strbuf_free(&text);
+    return rc;
 }

@@ -12,7 +12,6 @@
 
 typedef struct {
     const AiToolEnv *env;
-    AiFs *fs;
     const char *glob;
     AiMatch *match;      /* NULL = list_files */
     int context, files_only;
@@ -102,7 +101,7 @@ static AiWalk grep_file(void *ctx, const char *rel, int dir, const char *name)
     AiStrBuf full = { 0 }, text = { 0 }; /* both freed below */
     size_t before = s->hits;
     ai_strbuf_printf(&full, "%s/%s", strcmp(s->env->root, "/") == 0 ? "" : s->env->root, rel);
-    if ((!full.oom && ai_tool_memory(s->env, rel, full.s, &text)) ||
+    if ((!full.oom && ai_tool_memory(s->env, full.s, &text)) ||
         ai_fs_read_at(dir, name, &text) == 0)
         grep_text(s, rel, &text);
     ai_strbuf_free(&full);
@@ -161,35 +160,16 @@ static AiWalk list_file(void *ctx, const char *rel, int dir, const char *name)
 
 /* ---- both ----------------------------------------------------------------------------------- */
 
-/* Files that only the overlay has: a walk over the disk does not meet them. */
-static void staged_files(Search *s)
-{
-    const AiOverlay *o = s->env->overlay;
-    for (size_t i = 0; o && i < o->n && !s->full; i++) {
-        const AiStaged *f = &o->files[i];
-        AiStrBuf why = { 0 }; /* freed below */
-        AiPath p;
-        if (f->is_new && ai_fs_find(s->fs, f->path, &p, &why) == 0 && !p.exists) {
-            if (!s->match)
-                list_file(s, f->path, -1, NULL);
-            else if (ai_glob_path(s->glob, f->path))
-                grep_text(s, f->path, &f->staged);
-        }
-        ai_strbuf_free(&why);
-    }
-}
-
 int ai_search_grep(const AiToolEnv *env, AiFs *fs, const AiGrep *g, AiToolResult *r,
                    AiStrBuf *why)
 {
     AiMatch m; /* freed below */
-    Search s = { .env = env, .fs = fs, .glob = g->glob, .match = &m, .context = g->context,
+    Search s = { .env = env, .glob = g->glob, .match = &m, .context = g->context,
                  .files_only = g->files_only, .out = &r->text };
     int rc = ai_match_init(&m, g->pattern, g->regex, g->fold, why);
     if (rc == 0) {
         int early = ai_fs_walk(fs, grep_file, &s);
-        staged_files(&s);
-        early |= s.full;
+            early |= s.full;
         ai_strbuf_printf(&r->text, "[%zu match%s in %zu file%s%s]", s.hits,
                          s.hits == 1 ? "" : "es", s.files, s.files == 1 ? "" : "s",
                          early ? "; stopped early: use a narrower pattern or glob, or files_only"
@@ -204,9 +184,8 @@ int ai_search_grep(const AiToolEnv *env, AiFs *fs, const AiGrep *g, AiToolResult
 void ai_search_files(const AiToolEnv *env, AiFs *fs, const char *glob, long max_depth,
                      AiToolResult *r)
 {
-    Search s = { .env = env, .fs = fs, .glob = glob, .max_depth = max_depth, .out = &r->text };
+    Search s = { .env = env, .glob = glob, .max_depth = max_depth, .out = &r->text };
     int early = ai_fs_walk(fs, list_file, &s);
-    staged_files(&s);
     size_t listed = s.files;
     put_folder(&s);
     early |= s.full;

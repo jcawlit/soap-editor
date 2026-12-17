@@ -120,14 +120,20 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_proc.c         a child with three pipes, its own group
     ai_tools.c        the table of tools; ai_read.c has read_file and
                       file_outline, ai_search.c search_grep and
-                      list_files, ai_edit.c edit_file, ai_exec.c checks
-                      a command for run_cmd
+                      list_files, ai_edit.c edit_file, write_file and
+                      delete_file, ai_exec.c checks a command for
+                      run_cmd; ai_write.c writes
     ai_outline.c      what a source file defines (pure)
     ai_match.c        search_grep's patterns (pure)
-    ai_overlay.c      edits that wait for review (pure)
     ai_diff.c         hunks, the diff's text, reading it back (pure)
     ai_review.c       the diff window and its keys
-    ai_accept.c       a hunk goes into the live file, or is refused
+    ai_review_text.c  all changes as a diff (pure)
+    ai_work.c         where the AI works: :ai land drop resume cleanup
+    ai_worktree.c     its git worktree; ai_manifest.c finds old ones,
+                      ai_changes.c compares, ai_land.c brings edits into
+                      your files, ai_snapshot.c is for no git
+    ai_git.c          one git command (no shell, no hooks)
+    ai_replace.c      exact, unique replacement (pure)
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
     ai_policy.c ai_ignore.c   which files are hidden, which commands may
                       run; .gitignore syntax (pure)
@@ -157,8 +163,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     editor_files.c    where files and tools open, save, :q, :qa
     editor_term.c     where terminals open, TERM mode on focus
     editor_term_copy.c  NORMAL on a terminal (its text as a buffer)
-    layout.c          workspaces -> windows -> one View each; parked
-                      files, which are edited but in no window
+    layout.c          workspaces -> windows -> one View each
     layout_tile.c     columns, sizes, moves, rectangles (pure)
     buffer.c buffer_cursor.c undo.c   text, cursor, undo (pure)
     motion.c          moves on a Buffer, incl. e % f t (pure)
@@ -185,8 +190,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_ai_tools.c  what the AI may read, tools, pins
     tests/test_ai_ui.c  AI mode in the editor, with a fake curl
     tests/test_ai_agent.c  turns with tools, za, Plan, drawer
-    tests/test_ai_diff.c   the overlay, edit_file, hunks, the diff
-    tests/test_ai_review.c  accept, reject, conflicts, parked files
+    tests/test_ai_diff.c   replacing, the editing tools, hunks
+    tests/test_ai_review.c  accept, reject, conflicts, no git
+    tests/test_ai_worktree.c  the AI's copy: make, land, drop, resume
     tests/test_ai_exec.c   which commands may run: injection, fuzzing
     tests/test_ai_run.c    commands that run, the question, stopping
     tests/test_ai_help.c   what the AI tests share

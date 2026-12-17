@@ -8,25 +8,13 @@
 
 #include "actions.h"
 #include "ai.h"
-#include "ai_accept.h"
-#include "ai_diff.h"
+#include "ai_review_text.h"
 #include "ai_ui.h"
 #include "editor.h"
 #include "editor_changes.h"
+#include "editor_refresh.h"
 
 /* ---- the window's text --------------------------------------------------------------------- */
-
-/* As ai_strbuf_add_clean(), but a \r can be seen: it can be all that changes. */
-static void add_shown(AiStrBuf *out, const char *s, size_t len)
-{
-    for (size_t i = 0; i < len;) {
-        const char *cr = memchr(s + i, '\r', len - i);
-        size_t n = cr ? (size_t)(cr - s) - i : len - i;
-        ai_strbuf_add_clean(out, s + i, n);
-        ai_strbuf_puts(out, cr ? "␍" : "");
-        i += n + (cr != NULL);
-    }
-}
 
 /* Put the cursor of every window on the diff, and of one opened later, there. */
 static void set_cursor(SoapEditor *ed, Pos to)
@@ -43,43 +31,34 @@ static void set_cursor(SoapEditor *ed, Pos to)
 void ai_review_refresh(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
-    AiStrBuf text = { 0 }, shown = { 0 }; /* both freed below */
-    ai->hunks = 0;
-    for (size_t i = 0; i < ai->overlay.n; i++) {
-        const AiStaged *s = &ai->overlay.files[i];
-        AiHunks hs;
-        if (ai_diff_hunks(&s->base, &s->staged, &hs) < 0) {
-            text.oom = 1;
-            break;
-        }
-        ai_diff_text(s->path, s->is_new, &s->base, &s->staged, &hs, &text);
-        ai->hunks += hs.n;
-        ai_hunks_free(&hs);
-    }
-    if (!ai->overlay.n)
-        ai_strbuf_puts(&text, "No edits are waiting for your review.");
-    else if (text.len)
-        text.len--; /* a Buffer has no \n after its last line */
-    add_shown(&shown, ai_strbuf_str(&text), text.len);
+    AiStrBuf shown = { 0 }, why = { 0 }; /* both freed below */
+    ai->review_due = 0;
+    ai_changes_free(&ai->changes);
+    int rc = ai_changes_read(&ai->work, &ai->changes, &why);
+    ai->hunks = ai_changes_text(&ai->changes, &shown);
+    ai->drawn = ai_hash(AI_HASH_START, ai_strbuf_str(&shown), shown.len);
     Pos cur = ai->diff->cur;
     ai_ui_set_text(ed, ai->diff, ai_strbuf_str(&shown), shown.len);
     set_cursor(ed, ai->hunks ? cur : (Pos){ 0, 0 }); /* it does not follow the end */
-    if (text.oom || shown.oom)
+    if (rc < 0)
+        editor_error(ed, "Cannot see what the AI changed: %s", ai_strbuf_str(&why));
+    else if (shown.oom)
         editor_error(ed, "Out of memory: %s is incomplete", ai->diff->path);
-    ai_strbuf_free(&text);
     ai_strbuf_free(&shown);
+    ai_strbuf_free(&why);
 }
 
-void ai_review_edited(SoapEditor *ed)
-{
-    ed->ai->staged = 1;
-    ai_review_refresh(ed);
-}
+void ai_review_edited(SoapEditor *ed) { ed->ai->review_due = 1; }
 
-void ai_review_discard(SoapEditor *ed)
+void ai_review_flush(SoapEditor *ed)
 {
-    ai_overlay_free(&ed->ai->overlay);
+    unsigned long long before = ed->ai->drawn;
+    if (!ed->ai->review_due)
+        return;
     ai_review_refresh(ed);
+    ed->ai->staged |= ed->ai->drawn != before;
+    if (ed->ai->work.kind == AI_WT_SNAPSHOT)
+        editor_refresh_soon(ed); /* these are the user's files */
 }
 
 /* The window's text: malloc'd, or NULL + message. */
@@ -134,29 +113,29 @@ static void prev_hunk(SoapEditor *ed) { move(ed, -1); }
 /* ---- the hunk under the cursor ------------------------------------------------------------------ */
 
 typedef struct {
-    AiStaged *file;
-    AiHunks all;   /* of the file; free it */
+    AiChange *file;
+    AiHunks all;   /* of the file; free it. None: only the file as a whole */
     size_t i;      /* which of them */
     size_t before; /* hunks in the files above */
-    size_t line;   /* in the live file, from 0 */
+    size_t old_line, new_line; /* from 0 */
 } Target;
 
 /* 1, or 0 + message. */
 static int find_target(SoapEditor *ed, Target *t)
 {
     size_t len, row = ed->ai->diff->cur.row;
-    char *s = shown_text(ed, &len), *path = NULL; /* both freed below */
+    char *s = shown_text(ed, &len); /* freed below */
+    AiStrBuf base = { 0 }, now = { 0 }; /* both freed below */
     AiDiffPart p, q;
     *t = (Target){ 0 };
-    int found = s && ai_diff_at(s, len, row, &p);
-    if (found && (path = strndup(p.path, p.path_len)) != NULL)
-        t->file = ai_overlay_find(&ed->ai->overlay, path);
-    if (t->file && ai_diff_hunks(&t->file->base, &t->file->staged, &t->all) == 0) {
-        while (t->i < t->all.n && memcmp(&t->all.h[t->i], &p.h, sizeof p.h) != 0)
-            t->i++;
-        t->line = ai_diff_old_line(&p, row);
-    }
-    if (found && t->i < t->all.n) {
+    int found = s && ai_diff_at(s, len, row, &p) && (t->file = ai_changes_at(&ed->ai->changes, &p)) != NULL &&
+                ai_change_hunks(t->file, &base, &now, &t->all) == 0;
+    while (found && t->i < t->all.n && memcmp(&t->all.h[t->i], &p.h, sizeof p.h) != 0)
+        t->i++;
+    found = found && (p.note ? !t->all.n : t->i < t->all.n);
+    if (found) {
+        t->old_line = p.note ? 0 : ai_diff_old_line(&p, row);
+        t->new_line = p.note ? 0 : ai_diff_new_line(&p, row);
         AiDiffReader r = { .s = s, .len = len };
         while (ai_diff_next(&r, &q) == 1 && q.row < p.row)
             t->before++;
@@ -164,65 +143,86 @@ static int find_target(SoapEditor *ed, Target *t)
     } else if (s) {
         editor_msg(ed, "There is no edit on this line");
     }
-    found = found && t->i < t->all.n;
     free(s);
-    free(path);
+    ai_strbuf_free(&base);
+    ai_strbuf_free(&now);
     if (!found)
         ai_hunks_free(&t->all);
     return found;
 }
 
-/* The overlay has changed: draw it, and go to what is now in hunk i's place. */
-static void settle(SoapEditor *ed, AiStaged *s, size_t i)
+/* A command may be changing the same files right now. 1 + message. */
+static int is_running(SoapEditor *ed)
 {
-    if (ai_overlay_settled(s))
-        ai_overlay_drop(&ed->ai->overlay, s);
-    ai_review_refresh(ed);
-    go_to_hunk(ed, i);
+    if (ed->ai->state != AI_RUNNING && ed->ai->state != AI_STOPPING)
+        return 0;
+    editor_error(ed, "A command is running (Ctrl+c stops it)");
+    return 1;
 }
 
 static void accept(SoapEditor *ed, int whole_file)
 {
     Target t;
-    AiStrBuf why = { 0 }; /* freed below */
-    if (!find_target(ed, &t))
+    AiSession *ai = ed->ai;
+    AiStrBuf text = { 0 }, names = { 0 }, why = { 0 }; /* all freed below */
+    if (is_running(ed) || !find_target(ed, &t))
         return;
-    size_t n = whole_file ? t.all.n : 1, first = whole_file ? 0 : t.i;
-    int rc = ai_accept(ed, t.file, t.all.h + first, n, &why);
-    if (rc < 0) {
-        editor_error(ed, "%s: %s  ·  nothing changed; x rejects the edit", t.file->path,
-                     ai_strbuf_str(&why));
-    } else {
-        char what[SOAP_MSG_MAX];
-        snprintf(what, sizeof what, "%.200s", t.file->path);
-        settle(ed, t.file, t.before + first);
-        editor_msg(ed, rc ? "Accepted into %s (not open)  ·  :e shows it, :wa saves it"
-                          : "Accepted into %s  ·  u there undoes it, :w saves it", what);
-    }
+    int git = ai->work.kind == AI_WT_GIT, part = !whole_file && t.all.n > 1;
+    size_t to = t.before + (whole_file ? 0 : t.i);
+    char what[SOAP_MSG_MAX];
+    snprintf(what, sizeof what, "%.200s", t.file->path);
+    if (part)
+        ai_diff_apply_one(&t.file->base, &t.file->now, t.all.h[t.i], &text);
     ai_hunks_free(&t.all);
+    if (git && ai_work_unsaved(ed, t.file->path)) {
+        ai_strbuf_free(&text);
+        return;
+    }
+    int rc = -1;
+    if (text.oom)
+        ai_strbuf_puts(&why, "out of memory");
+    else
+        rc = ai_land_file(&ai->work, t.file, part ? &text : NULL, &names, &why);
+    if (git)
+        editor_refresh_soon(ed);
+    ai_review_refresh(ed); /* (t.file is gone) */
+    go_to_hunk(ed, to);
+    if (rc < 0)
+        editor_error(ed, "%s: %s  ·  nothing changed", what, ai_strbuf_str(&why));
+    else if (rc && names.len)
+        editor_error(ed, "Conflict: resolve <<<<<<< in %s, then x removes the edit here", names.s);
+    else if (rc)
+        editor_error(ed, "Accepted into %s, but it is still shown: %s", what, ai_strbuf_str(&why));
+    else
+        editor_msg(ed, git ? "Accepted into %s, on disk" : "Accepted in %s", what);
+    ai_strbuf_free(&text);
+    ai_strbuf_free(&names);
     ai_strbuf_free(&why);
 }
 
 static void accept_hunk(SoapEditor *ed) { accept(ed, 0); }
 static void accept_file(SoapEditor *ed) { accept(ed, 1); }
 
-/* Take the hunk out of what is staged. 0, or -1 + message. */
+/* Undo the hunk where the AI works. 0, or -1 + message. */
 static int reject(SoapEditor *ed, const Target *t)
 {
-    AiStaged *s = t->file;
-    AiStrBuf staged = { 0 }; /* s takes it; freed here if not */
-    AiHunk back = ai_hunk_reversed(t->all.h[t->i]);
-    ai_diff_apply(&s->staged, &s->base, &back, 1, &staged);
-    ai_text_normalize(&staged);
-    if (staged.oom) {
-        ai_strbuf_free(&staged);
-        editor_error(ed, "Out of memory");
+    AiSession *ai = ed->ai;
+    AiStrBuf text = { 0 }, why = { 0 }; /* both freed below */
+    int direct = ai->work.kind == AI_WT_SNAPSHOT, part = t->all.n > 1;
+    if (is_running(ed) || (direct && ai_work_unsaved(ed, t->file->path)))
         return -1;
-    }
-    ai_strbuf_free(&s->staged);
-    s->staged = staged;
-    settle(ed, s, t->before + t->i);
-    return 0;
+    if (part)
+        ai_diff_apply_one(&t->file->now, &t->file->base, ai_hunk_reversed(t->all.h[t->i]), &text);
+    int rc = text.oom ? -1 : ai_unchange(&ai->work, t->file, part ? &text : NULL, &why);
+    if (direct)
+        editor_refresh_soon(ed);
+    ai_review_refresh(ed); /* (t->file is gone) */
+    go_to_hunk(ed, t->before + t->i);
+    if (rc < 0)
+        editor_error(ed, "Not rejected: %s", why.len ? why.s : "out of memory");
+    ai_strbuf_free(&text);
+    ai_strbuf_free(&why);
+    return rc;
 }
 
 static void reject_hunk(SoapEditor *ed)
@@ -242,7 +242,7 @@ static void reject_note(SoapEditor *ed)
         return;
     const Buffer *b = ed->ai->prompt;
     ai_strbuf_puts(&note, b->lines[b->nlines - 1].len ? "\n" : "");
-    ai_strbuf_printf(&note, "%s:%zu rejected: ", t.file->path, t.line + 1);
+    ai_strbuf_printf(&note, "%s:%zu rejected: ", t.file->path, t.old_line + 1);
     if (reject(ed, &t) == 0) {
         if (note.oom || ai_ui_add_to_prompt(ed, note.s, note.len) < 0)
             editor_error(ed, "Out of memory");
@@ -253,21 +253,24 @@ static void reject_note(SoapEditor *ed)
     ai_hunks_free(&t.all);
 }
 
-/* gf, Enter: the live file takes the diff's place. Its lines are the old side
- * of the diff, however many hunks above are still waiting. */
+/* gf, Enter: the user's own file takes the diff's place. With a worktree its
+ * lines are the old side of the diff; without, it has the edits already. */
 static void go_to_file(SoapEditor *ed)
 {
     Target t;
     AiStrBuf full = { 0 }; /* freed below */
     if (!find_target(ed, &t))
         return;
-    const char *root = ed->ai->root;
-    ai_strbuf_printf(&full, "%s/%s", strcmp(root, "/") == 0 ? "" : root, t.file->path);
-    if (t.file->is_new) {
+    const AiWorktree *w = &ed->ai->work;
+    int direct = w->kind == AI_WT_SNAPSHOT;
+    ai_strbuf_printf(&full, "%s/%s", strcmp(w->top, "/") == 0 ? "" : w->top, t.file->path);
+    if (!direct && t.file->is_new) {
         editor_msg(ed, "%s is new: it is there once you accept it (a)", t.file->path);
+    } else if (direct && t.file->gone) {
+        editor_msg(ed, "%s is deleted: x brings it back", t.file->path);
     } else if (!full.oom && editor_open(ed, full.s, 0) == 0) {
         Buffer *b = editor_buf(ed);
-        b->cur = (Pos){ t.line, 0 };
+        b->cur = (Pos){ direct ? t.new_line : t.old_line, 0 };
         buffer_clamp(b, 0);
         editor_msg(ed, "Line %zu  ·  :ai diff goes back to the review", b->cur.row + 1);
     }
@@ -303,6 +306,8 @@ int ai_review_action(SoapEditor *ed, void (*fn)(SoapEditor *))
 int ai_review_show(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
+    if (ai->state != AI_RUNNING)
+        ai_review_refresh(ed); /* the user may have been in the files, too */
     if (ai_ui_show(ed, ai->diff) < 0)
         return -1;
     editor_set_mode(ed, MODE_NORMAL);
@@ -312,42 +317,4 @@ int ai_review_show(SoapEditor *ed)
     else
         editor_msg(ed, "No edits are waiting for your review  ·  q closes");
     return 0;
-}
-
-/* Every file whose live text is still what the AI read. */
-int ai_review_apply(SoapEditor *ed)
-{
-    AiSession *ai = ed->ai;
-    AiStrBuf why = { 0 }, first = { 0 }; /* both freed below */
-    size_t done = 0, files = 0, left = 0;
-    if (!ai->overlay.n) {
-        editor_error(ed, "No edits are waiting for your review");
-        return -1;
-    }
-    for (size_t i = 0; i < ai->overlay.n;) {
-        AiStaged *s = &ai->overlay.files[i];
-        AiHunks hs;
-        ai_strbuf_clear(&why);
-        if (ai_diff_hunks(&s->base, &s->staged, &hs) < 0)
-            ai_strbuf_puts(&why, "out of memory");
-        else if (ai_accept(ed, s, hs.h, hs.n, &why) >= 0)
-            done += hs.n, files++;
-        if (why.len && !left++)
-            ai_strbuf_printf(&first, "%s: %s", s->path, why.s);
-        ai_hunks_free(&hs);
-        if (!why.len && ai_overlay_settled(s))
-            ai_overlay_drop(&ai->overlay, s);
-        else
-            i++;
-    }
-    ai_review_refresh(ed);
-    if (left)
-        editor_error(ed, "Accepted %zu hunk%s; %zu file%s left out  ·  %s", done,
-                     done == 1 ? "" : "s", left, left == 1 ? "" : "s", ai_strbuf_str(&first));
-    else
-        editor_msg(ed, "Accepted %zu hunk%s in %zu file%s  ·  :wa saves them, u undoes them",
-                   done, done == 1 ? "" : "s", files, files == 1 ? "" : "s");
-    ai_strbuf_free(&why);
-    ai_strbuf_free(&first);
-    return left ? -1 : 0;
 }

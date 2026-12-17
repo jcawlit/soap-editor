@@ -739,7 +739,7 @@ static void test_ai_keys(void)
     keymap_handle(ed, KEY_TAB);
     CHECK_STR(ed->prompt, "ai apply");
     keymap_handle(ed, KEY_TAB);
-    CHECK_STR(ed->prompt, "ai clear");
+    CHECK_STR(ed->prompt, "ai cleanup");
     keymap_handle(ed, KEY_ESC);
     finish(ed);
 }

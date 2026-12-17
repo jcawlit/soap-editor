@@ -1,10 +1,14 @@
-/* ai_edit.c — edit_file: an edit goes into the overlay, where it waits for the
- * user's review. See ai_tools.h and ai_overlay.h. */
+/* ai_edit.c — edit_file, write_file and delete_file: changes where the AI
+ * works. See ai_tools.h and ai_worktree.h. */
 #include <string.h>
 
+#include "ai_diff.h"
+#include "ai_replace.h"
 #include "ai_tools.h"
 
-/* Files that decide what the AI may do: it must not stage edits to them. */
+#define DIFF_MAX (6u << 10) /* bytes of the diff in a result */
+
+/* Files that decide what the AI may do: it must not edit them. */
 static int is_protected(const char *rel)
 {
     static const char *const names[] = { ".aiignore", ".gitignore", ".soap-ai.conf" };
@@ -25,78 +29,149 @@ static int shown_as_is(const char *rel)
     return same;
 }
 
-/* An empty old_str. Never over something that is there. */
-static int new_file(const AiToolEnv *env, const AiPath *p, const AiStrBuf *fresh,
-                    AiToolResult *r, AiStrBuf *why)
+/* May the AI change this file now? */
+static int may_change(const AiToolEnv *env, const AiPath *p, AiStrBuf *why)
 {
-    AiStrBuf text = { 0 }, empty = { 0 }; /* text: freed below */
-    if (p->exists || ai_tool_memory(env, p->rel, p->full, &text)) {
-        ai_strbuf_puts(why, "the file exists already: old_str must be the text to replace");
-    } else if (fresh->len > AI_STAGED_BYTES) {
-        ai_strbuf_puts(why, "the file would become too large");
-    } else {
-        ai_strbuf_add(&text, ai_strbuf_str(fresh), fresh->len);
-        ai_text_normalize(&text);
-        if (!text.len)
-            ai_strbuf_puts(why, "new_str is empty: a new file needs some text");
-    }
-    AiStaged *s = why->len || text.oom ? NULL : ai_overlay_add(env->overlay, p->rel, &empty, 1, why);
-    if (!s) {
-        ai_strbuf_free(&text);
-        ai_strbuf_puts(why, why->len ? "" : "out of memory");
-        return -1;
-    }
-    ai_strbuf_free(&s->staged);
-    s->staged = text;
-    ai_strbuf_printf(&r->text, "Staged the new file %s: it waits for the user's review.", p->rel);
-    ai_strbuf_puts(&r->brief, "new file, staged");
-    return 0;
+    AiStrBuf live = { 0 }; /* freed below */
+    if (!env->work || env->work->kind == AI_WT_NONE)
+        ai_strbuf_puts(why, "there is no place to work in");
+    else if (is_protected(p->rel))
+        ai_strbuf_puts(why, "only the user can edit this file");
+    else if (!shown_as_is(p->rel))
+        ai_strbuf_puts(why, "this file's name has characters that cannot be shown");
+    else if (p->is_dir)
+        ai_strbuf_puts(why, "it is a folder");
+    else if (ai_tool_memory(env, p->full, &live)) /* only without a worktree */
+        ai_strbuf_puts(why, "the user has unsaved edits in this file: ask them to save it (:w)");
+    ai_strbuf_free(&live);
+    return why->len ? -1 : 0;
 }
 
-int ai_edit_file(const AiToolEnv *env, const AiPath *p, const AiStrBuf *old,
-                 const AiStrBuf *fresh, AiToolResult *r, AiStrBuf *why)
+/* Write the file where the AI works; before[0] is its text until now, if any. */
+static int put(const AiToolEnv *env, const AiFs *fs, const AiPath *p, const AiStrBuf *before,
+               const AiStrBuf *text, AiStrBuf *why)
 {
-    if (is_protected(p->rel) || !shown_as_is(p->rel)) {
-        ai_strbuf_puts(why, is_protected(p->rel) ? "only the user can edit this file"
-                                                 : "this file's name has characters that cannot "
-                                                   "be shown");
+    int snapshot = env->work->kind == AI_WT_SNAPSHOT;
+    if (text && text->len > AI_FS_FILE_MAX) {
+        ai_strbuf_puts(why, "the file would become too large");
         return -1;
     }
-    if (!old->len && !p->is_dir) {
-        r->edited = new_file(env, p, fresh, r, why) == 0;
-        return r->edited ? 0 : -1;
-    }
-    AiStaged *s = ai_overlay_find(env->overlay, p->rel);
-    AiStrBuf base = { 0 }, text = { 0 }; /* both freed below */
-    size_t line = 0;
-    if (ai_tool_file(env, p, &text, why) == 0) {
-        ai_text_normalize(&text);
-        ai_strbuf_add(&base, ai_strbuf_str(&text), text.len);
-        if (!text.oom && !base.oom)
-            line = ai_overlay_replace(&text, old, fresh, why);
-    }
-    if (line && !s)
-        s = ai_overlay_add(env->overlay, p->rel, &base, 0, why);
-    if (line && s) {
-        ai_strbuf_free(&s->staged);
-        s->staged = text;
-        text = (AiStrBuf){ 0 };
-        r->edited = 1;
-        if (ai_overlay_settled(s)) {
-            ai_overlay_drop(env->overlay, s);
-            ai_strbuf_printf(&r->text, "%s is as it was before your edits: nothing is left to "
-                                       "review.", p->rel);
-            ai_strbuf_puts(&r->brief, "back as it was");
-        } else {
-            ai_strbuf_printf(&r->text, "Staged in %s, line %zu: it waits for the user's review.",
-                             p->rel, line);
-            ai_strbuf_printf(&r->title, ":%zu", line);
-            ai_strbuf_puts(&r->brief, "staged");
-        }
-    } else if (!why->len) {
+    if (snapshot && ai_snapshot_before(env->work, p->rel, before) < 0) {
         ai_strbuf_puts(why, "out of memory");
+        return -1;
     }
-    ai_strbuf_free(&base);
+    int rc = text ? ai_fs_write(fs, p, ai_strbuf_str(text), text->len, why)
+                  : ai_fs_remove(p, why);
+    if (rc == 0 && snapshot)
+        ai_snapshot_after(env->work, p->rel, text);
+    return rc;
+}
+
+/* "Edited src/a.c (+2 -1)" and a diff; "+2 -1" for the Transcript. */
+static void report(const char *did, const AiPath *p, const AiStrBuf *from, const AiStrBuf *to,
+                   AiToolResult *r)
+{
+    AiStrBuf diff = { 0 }; /* freed below */
+    size_t added = 0, gone = 0;
+    if (ai_diff_numbered(from, to, &diff) < 0) /* it is done all the same */
+        ai_strbuf_clear(&diff);
+    for (size_t i = 0; i < diff.len;) {
+        const char *nl = memchr(diff.s + i, '\n', diff.len - i);
+        added += diff.s[i] == '+';
+        gone += diff.s[i] == '-';
+        i = nl ? (size_t)(nl - diff.s) + 1 : diff.len;
+    }
+    ai_strbuf_printf(&r->text, "%s %s (+%zu -%zu)\n", did, p->rel, added, gone);
+    ai_truncate(ai_strbuf_str(&diff), diff.len, DIFF_MAX, &r->text);
+    ai_strbuf_printf(&r->brief, "+%zu -%zu", added, gone);
+    ai_strbuf_free(&diff);
+    r->edited = 1;
+}
+
+/* All edits on `text`, or why one does not fit. */
+static int edit_all(AiEditFn next, void *ctx, AiStrBuf *text, AiStrBuf *why)
+{
+    int more = 1;
+    for (size_t i = 0; more == 1; i++) {
+        AiStrBuf old = { 0 }, fresh = { 0 }, bad = { 0 }; /* all freed below */
+        more = next(ctx, i, &old, &fresh, &bad);
+        if (more == 1 && (old.oom || fresh.oom || !ai_replace(text, &old, &fresh, &bad)))
+            more = -1;
+        if (more < 0 && i)
+            ai_strbuf_printf(why, "edit %zu: ", i + 1);
+        if (more < 0)
+            ai_strbuf_printf(why, "%s%s", bad.len ? bad.s : "out of memory",
+                             i ? ". No edit was made" : "");
+        ai_strbuf_free(&old);
+        ai_strbuf_free(&fresh);
+        ai_strbuf_free(&bad);
+    }
+    return more;
+}
+
+int ai_edit_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, AiEditFn next, void *ctx,
+                 AiToolResult *r, AiStrBuf *why)
+{
+    AiStrBuf before = { 0 }, text = { 0 }; /* both freed below */
+    int rc = may_change(env, p, why);
+    if (rc == 0 && !p->exists) {
+        ai_strbuf_puts(why, "there is no such file (write_file makes a new one)");
+        rc = -1;
+    }
+    if (rc == 0)
+        rc = ai_fs_read(p, &before, why);
+    ai_strbuf_add(&text, ai_strbuf_str(&before), before.len);
+    if (rc == 0)
+        rc = text.oom ? -1 : edit_all(next, ctx, &text, why);
+    if (rc == 0)
+        rc = put(env, fs, p, &before, &text, why);
+    if (rc == 0)
+        report("Edited", p, &before, &text, r);
+    ai_strbuf_free(&before);
     ai_strbuf_free(&text);
-    return r->edited ? 0 : -1;
+    return rc;
+}
+
+int ai_write_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, const AiStrBuf *text,
+                  AiToolResult *r, AiStrBuf *why)
+{
+    AiStrBuf before = { 0 }; /* freed below */
+    int rc = may_change(env, p, why);
+    if (rc == 0 && p->exists) /* what is no text cannot be shown in the review */
+        rc = ai_fs_read(p, &before, why);
+    if (rc == 0)
+        rc = put(env, fs, p, p->exists ? &before : NULL, text, why);
+    if (rc == 0 && p->exists) {
+        report("Wrote", p, &before, text, r);
+    } else if (rc == 0) {
+        size_t lines = 0;
+        for (size_t i = 0; i < text->len; i++)
+            lines += text->s[i] == '\n' || i + 1 == text->len;
+        ai_strbuf_printf(&r->text, "Wrote the new file %s (%zu lines)", p->rel, lines);
+        ai_strbuf_printf(&r->brief, "new, +%zu", lines);
+        r->edited = 1;
+    }
+    ai_strbuf_free(&before);
+    return rc;
+}
+
+int ai_delete_file(const AiToolEnv *env, const AiPath *p, AiToolResult *r, AiStrBuf *why)
+{
+    AiStrBuf before = { 0 }; /* freed below */
+    int rc = may_change(env, p, why);
+    if (rc == 0 && !p->exists) {
+        ai_strbuf_puts(why, "there is no such file");
+        rc = -1;
+    }
+    if (rc == 0 && env->work->kind == AI_WT_SNAPSHOT)
+        rc = ai_fs_read(p, &before, why); /* or it could not be brought back */
+    if (rc == 0)
+        rc = put(env, NULL, p, &before, NULL, why);
+    if (rc == 0) {
+        ai_strbuf_printf(&r->text, "Deleted %s", p->rel);
+        ai_strbuf_puts(&r->brief, "deleted");
+        r->edited = 1;
+    }
+    ai_strbuf_free(&before);
+    return rc;
 }

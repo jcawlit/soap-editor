@@ -11,6 +11,7 @@
 
 #include "actions.h"
 #include "ai.h"
+#include "ai_git.h"
 #include "ai_ui.h"
 #include "commands.h"
 #include "editor.h"
@@ -56,6 +57,48 @@ SoapEditor *ai_editor(const char *script)
     conf("");
     write_file(tmp_path("code.c"), "int a;\nint b;\nint c;\n");
     SoapEditor *ed = editor_in(tmp_path("code.c"));
+    ed->screen_cols = 140;
+    command(ed, "ai");
+    CHECK(ed->ai != NULL && !ed->msg_error);
+    if (ed->ai)
+        ed->ai->curl = fake_curl(script);
+    return ed;
+}
+
+const char *git_says(const char *dir, const char *a, const char *b, const char *c)
+{
+    static char said[4000];
+    AiGit g = { .cwd = dir };
+    AiStrBuf out = { 0 };
+    int rc = ai_git_line(&g, &out, &out, a, b, c, NULL);
+    snprintf(said, sizeof said, "%s%s", rc ? "FAILED: " : "", ai_strbuf_str(&out));
+    ai_strbuf_free(&out);
+    return said;
+}
+
+void make_repo(void)
+{
+    char dir[1024], cache[1024];
+    snprintf(dir, sizeof dir, "%s", tmp_path("repo"));
+    rm_rf(dir);
+    snprintf(cache, sizeof cache, "%s/.cache/soap", getenv("HOME")); /* the last one's worktrees */
+    rm_rf(cache);
+    mkdir(dir, 0700);
+    mkdir(IN_REPO("sub"), 0700);
+    write_file(IN_REPO("code.c"), TEN);
+    write_file(IN_REPO("other.c"), "x\ny\n");
+    write_file(IN_REPO("sub/in.c"), "in\n");
+    write_file(IN_REPO(".gitignore"), "node_modules/\n");
+    CHECK(!has(git_says(dir, "init", "-q", NULL), "FAILED"));
+    CHECK(!has(git_says(dir, "add", "-A", NULL), "FAILED"));
+    CHECK(!has(git_says(dir, "commit", "-q", "-mone"), "FAILED"));
+}
+
+SoapEditor *repo_editor(const char *script)
+{
+    conf("");
+    make_repo();
+    SoapEditor *ed = editor_in(IN_REPO("code.c"));
     ed->screen_cols = 140;
     command(ed, "ai");
     CHECK(ed->ai != NULL && !ed->msg_error);

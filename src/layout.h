@@ -10,8 +10,7 @@
  * weights (layout_tile.c turns them into screen rectangles).
  *
  * A View points at a reference-counted Buffer, so the same file shown in
- * two panes is one Buffer. A "parked" Buffer is loaded and perhaps edited, but
- * in no pane: AI edits accepted into a file that is not open. The *live* cursor is the Buffer's; each view
+ * two panes is one Buffer. The *live* cursor is the Buffer's; each view
  * keeps its own copy, saved on layout_sync() and restored when focused.
  * No drawing happens here, and no policy: editor.c decides what may be
  * replaced or closed.
@@ -62,8 +61,6 @@ typedef enum { SPLIT_AUTO, SPLIT_RIGHT, SPLIT_BELOW } SplitDir;
 typedef struct {
     Workspace ws[LAYOUT_MAX_WORKSPACES];
     size_t nws, active;
-    Buffer **parked;  /* one ref each; owned. A buffer is here only while no pane has it */
-    size_t nparked, parked_cap;
 } Layout;
 
 typedef enum { CLOSE_OK, CLOSE_DIRTY, CLOSE_QUIT } CloseResult;
@@ -82,12 +79,10 @@ static inline int view_empty(const View *v) { return !v->buf && !v->term; }
 
 void layout_sync(Layout *L);                    /* save live cursor into the view */
 char *layout_normalize_path(const char *path);  /* malloc'd absolute path */
-Buffer *layout_find_buffer(const Layout *L, const char *path); /* any pane, or parked */
-/* Every buffer: the panes' in order, then the parked ones. Start with *it = 0;
- * NULL at the end. One that is in two panes comes twice. */
+Buffer *layout_find_buffer(const Layout *L, const char *path); /* any pane */
+/* Every buffer, in the order of the panes. Start with *it = 0; NULL at the end.
+ * One that is in two panes comes twice. */
 Buffer *layout_next_buffer(const Layout *L, size_t *it);
-int layout_park(Layout *L, Buffer *b);          /* keep a file no pane shows; 0 or -1 */
-int layout_is_parked(const Layout *L, const Buffer *b);
 /* Show b (or the file at path) in the active pane, replacing whatever it
  * showed. The caller checks first that nothing unsaved is lost. */
 int layout_show_buffer(Layout *L, Buffer *b);

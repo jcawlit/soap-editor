@@ -21,7 +21,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_event.c ─► ai_json.c
    │     ├─► ai_poll.c (pipes, ticks);  ai_run.c, ai_approve.c (commands) ─► ai_proc.c
    │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c, runner.c (splitting)
-   │     └─► ai_review.c ─► ai_accept.c ─► layout.c;  ai_overlay.c, ai_diff.c ─► linediff.c
+   │     └─► ai_review.c, ai_work.c ─► ai_review_text.c ─► ai_diff.c ─► linediff.c
+   │           └─► ai_worktree.c, ai_changes.c, ai_land.c, ai_snapshot.c, ai_manifest.c ─► ai_git.c ─► ai_proc.c;  ai_fs.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -42,7 +43,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_git.c` | Runs git: `git status` as a background job, stage / unstage, diffs, the sidebar's list of changes (`ed->git`) and its keys `c s v` | Parsing, drawing |
 | `editor_refresh.c` | When to look at the disk again (`ed->refresh`): reloads clean buffers that changed, warns about dirty ones, rescans the tree, starts `git status` | Key decoding, drawing |
 | `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list, rescanning (keeping open folders open) and revealing a path | Editing, terminal |
-| `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns; and parked Buffers (below). `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
+| `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns. `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
 | `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
 | `editor.c` | Editor lifecycle, messages, geometry, scrolling | Key decoding |
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
@@ -78,12 +79,15 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_approve.c` | `MODE_AI_APPROVE`: when the question may appear, its fixed keys, the view of a long command | Processes |
 | `ai_agent.c` | What comes back: text and tool calls; runs one call per loop of `main.c`, sends the results, until an answer has none | Files, windows |
 | `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each message and adds what the model does not have yet | Policy |
-| `ai_review.c` | The diff window: draws the overlay, finds the hunk under the cursor by reading the diff's own text, the keys `a A x r gf ]c`, `:ai diff`, `:ai apply` | Changing a file's Buffer |
-| `ai_accept.c` | Hunks → the live Buffer, as one undo step; refuses if its text is not exactly what the AI read; parks a file that is not open | Windows, drawing |
+| `ai_review.c` | The diff window: draws what the AI changed, finds the hunk under the cursor by reading the diff's own text, the keys `a A x r gf ]c`, `:ai diff` | Writing files itself |
+| `ai_review_text.c` | All changes as one diff, and back from a place in it to the change. Pure | Files, editor state |
+| `ai_work.c` | Where the AI works, for the editor: opens it before the first edit or command, tells what is not in it, `:ai land drop resume cleanup` | git |
 | `ai_outline.c`, `ai_match.c` | What a source file defines, guessed line by line from a table of languages; literal and regular patterns, refusing those that could take very long. Pure | Files, editor state |
-| `ai_overlay.c`, `ai_diff.c` | Staged files as two texts, `base` and `staged`; exact, unique replacement; hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
+| `ai_replace.c`, `ai_diff.c` | Exact, unique replacement; two texts as hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
 | `ai_views.c` | The Plan, the context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
-| `ai_tools.c`, `ai_read.c`, `ai_search.c`, `ai_edit.c`, `ai_exec.c` | The model's tools: a table with their arguments and modes; `read_file` and `file_outline`; `search_grep` and `list_files`; `edit_file`, which only changes the overlay; `run_cmd`'s check. A file is read from the overlay, else an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers, running anything |
+| `ai_tools.c`, `ai_read.c`, `ai_search.c`, `ai_edit.c`, `ai_exec.c` | The model's tools: a table with their arguments and modes; `read_file` and `file_outline`; `search_grep` and `list_files`; `edit_file`, `write_file` and `delete_file`, below `AiToolEnv.root`; `run_cmd`'s check. Before there is a worktree a file is read from an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers, running anything |
+| `ai_worktree.c`, `ai_manifest.c`, `ai_changes.c`, `ai_land.c`, `ai_snapshot.c` | The AI's git worktree: making and removing it; the `.ini` beside it, its lock, what was left; the difference to its base; bringing that into the user's tree or undoing it; the same without git | Editor state |
+| `ai_git.c` | One git command, waited for: no shell, hooks or prompts; stdin, and another index file | What it is for |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
@@ -230,17 +234,6 @@ milliseconds: until output pauses, until the program shows its cursor again,
 or until it ends its own `?2026` update, each with a limit. Output from a
 terminal that is not on screen never causes a frame, unless its title or its
 alert mark changed.
-
-## Parked buffers
-
-Normally a `Buffer` lives as long as a window shows it. Edits accepted from the AI can
-be in a file that no window shows, so `Layout` can also own a Buffer by itself:
-`layout_park()`. A Buffer is parked only while it is in no window:
-`layout_show_buffer()` gives it to the window and drops the parked reference, so the
-checks for unsaved edits (`refs == 1`) keep working. Code that must see every file
-(`:wa`, `:qa`, `:rename`, checking the disk) loops with `layout_next_buffer()`, not over
-panes. `editor_close_view()` does not close the last window while a parked file is
-unsaved, not even with `!`.
 
 ## Read-only tool windows
 
@@ -400,6 +393,32 @@ run_cmd ─► ai_exec_check(): ai_policy_split() ─► ai_policy_exec() ─►
   program that leaves the group with `setsid()` is not followed.
 - **The question** takes all keys in `keymap_handle()`, before counts, `.` and the
   keymap. It appears only in the AI workspace, in NORMAL, with nothing half typed.
+
+## Where the AI works
+
+`AiSession.work` (`ai_worktree.h`) is opened by `have_place()` in `ai_agent.c` right before
+the first call of a tool that changes something. From then on `ai_tool_env()` points all
+tools to the worktree, also in PLAN mode; pins are still read from the user's files.
+
+- **Base.** `HEAD`, or the commit of `git stash create` if tracked files have changes.
+  Nothing is remembered about single edits: `ai_changes_read()` compares the worktree with
+  the base, so what a command wrote is an edit like the others.
+- **Landing.** `git diff base | git apply --3way` in the user's tree. `--3way` works on
+  the index and wants it to match the files (git 2.25 even without `--index`), so it
+  gets `GIT_INDEX_FILE`: a copy of the index after `git add -u`. The user's own is never
+  written, and what lands is not staged. Unmerged entries in the copy are the conflicts.
+- **A part of it.** `ai_land_file()` makes a commit like the base plus this hunk
+  (`read-tree`, `update-index`, `commit-tree`), lands the difference between the two, and
+  then moves the base there. If it does not apply, the base stays where it was.
+- **Crashes.** The manifest is written before the worktree is made, and locked with
+  `fcntl()` while its soap runs. A process loses such a lock when it closes the file
+  anywhere, so `ai_saved_find()` skips its own.
+- **Nothing is lost quietly.** `ai_work_end()` asks git again before it removes a worktree:
+  a command may have written since the last diff, and git itself may fail.
+- **Line ends.** The last `\n` cannot be shown in a hunk: it goes with the hunk that has the
+  last line (`ai_diff_apply_one()`).
+
+git runs while the editor waits. In a big repository `worktree add` can be felt.
 
 ## How a request to a model is built
 

@@ -45,22 +45,19 @@ static int arg(Call *c, const char *key, int optional, AiStrBuf *out)
     return 0;
 }
 
-int ai_tool_memory(const AiToolEnv *env, const char *rel, const char *full, AiStrBuf *out)
+int ai_tool_memory(const AiToolEnv *env, const char *full, AiStrBuf *out)
 {
-    const AiStaged *s = env->overlay ? ai_overlay_find(env->overlay, rel) : NULL;
     size_t len = 0;
-    char *live = !s && env->live ? env->live(env->ctx, full, &len) : NULL; /* freed below */
-    if (s)
-        ai_strbuf_add(out, ai_strbuf_str(&s->staged), s->staged.len);
-    else if (live)
+    char *live = env->live ? env->live(env->ctx, full, &len) : NULL; /* freed below */
+    if (live)
         ai_strbuf_add(out, live, len);
     free(live);
-    return s || live;
+    return live != NULL;
 }
 
 int ai_tool_file(const AiToolEnv *env, const AiPath *p, AiStrBuf *out, AiStrBuf *why)
 {
-    if (!p->is_dir && ai_tool_memory(env, p->rel, p->full, out))
+    if (!p->is_dir && ai_tool_memory(env, p->full, out))
         return 0;
     if (!p->exists || p->is_dir) {
         ai_strbuf_puts(why, p->is_dir ? "it is a folder (list_files shows what is in it)"
@@ -133,22 +130,55 @@ static void list_files(Call *c)
     ai_strbuf_free(&glob);
 }
 
-static void edit_file(Call *c)
+/* One edit, from {"old_str": ..., "new_str": ...}. */
+static int edit_args(Call *c, long obj, AiStrBuf *old, AiStrBuf *fresh, AiStrBuf *why)
 {
-    AiStrBuf path = { 0 }, old = { 0 }, fresh = { 0 }, why = { 0 }; /* all freed below */
+    const AiJson *j = &c->args;
+    if (ai_json_string(j, ai_json_get(j, obj, "old_str"), old) == 0 &&
+        ai_json_string(j, ai_json_get(j, obj, "new_str"), fresh) == 0)
+        return 1;
+    ai_strbuf_puts(why, "each edit needs old_str and new_str, both strings");
+    return -1;
+}
+
+/* AiEditFn: edits[i], or without edits the two arguments themselves. */
+static int next_edit(void *ctx, size_t i, AiStrBuf *old, AiStrBuf *fresh, AiStrBuf *why)
+{
+    Call *c = ctx;
+    long list = ai_json_get(&c->args, 0, "edits"), one = ai_json_at(&c->args, list, i);
+    if (list < 0)
+        return i ? 0 : edit_args(c, 0, old, fresh, why);
+    if (one >= 0)
+        return edit_args(c, one, old, fresh, why);
+    if (i == 0)
+        ai_strbuf_puts(why, "edits must be an array of {old_str, new_str}");
+    return i ? 0 : -1;
+}
+
+typedef enum { EDIT, WRITE, DELETE } Change;
+
+static void change_file(Call *c, Change how)
+{
+    AiStrBuf path = { 0 }, text = { 0 }, why = { 0 }; /* all freed below */
     AiPath p;
     int rc = arg(c, "path", 0, &path);
     ai_strbuf_add(&c->r->title, ai_strbuf_str(&path), path.len);
-    if (rc == 0 && arg(c, "old_str", 0, &old) == 0 && arg(c, "new_str", 0, &fresh) == 0 &&
-        (path.oom || old.oom || fresh.oom ||
-         ai_fs_find(&c->fs, ai_strbuf_str(&path), &p, &why) < 0 ||
-         ai_edit_file(c->env, &p, &old, &fresh, c->r, &why) < 0))
+    if (rc == 0 && how == WRITE)
+        rc = arg(c, "content", 0, &text);
+    if (rc == 0 && (rc = path.oom || text.oom ? -1 : ai_fs_find(&c->fs, path.s, &p, &why)) == 0)
+        rc = how == EDIT    ? ai_edit_file(c->env, &c->fs, &p, next_edit, c, c->r, &why)
+             : how == WRITE ? ai_write_file(c->env, &c->fs, &p, &text, c->r, &why)
+                            : ai_delete_file(c->env, &p, c->r, &why);
+    if (rc < 0 && !c->r->failed)
         fail(c->r, why.len ? why.s : "out of memory");
     ai_strbuf_free(&path);
-    ai_strbuf_free(&old);
-    ai_strbuf_free(&fresh);
+    ai_strbuf_free(&text);
     ai_strbuf_free(&why);
 }
+
+static void edit_file(Call *c) { change_file(c, EDIT); }
+static void write_file(Call *c) { change_file(c, WRITE); }
+static void delete_file(Call *c) { change_file(c, DELETE); }
 
 static void run_cmd(Call *c)
 {
@@ -210,17 +240,24 @@ static const struct {
       OBJECT(GLOB WHOLE("max_depth", "Folders below this are only counted; default 4, "
                                      "no limit with a glob")) "}" },
     { "edit_file", IN_STAGE, edit_file,
-      "Replace old_str with new_str in a text file of the project. old_str must be in the file "
-      "exactly once, blanks included: copy it from read_file without the line numbers, with "
-      "enough lines around it. An empty old_str makes a new file. The edit waits for the user's "
-      "review: files on disk do not change, but read_file shows it.",
-      OBJECT(PATH STRING("old_str", "The text to replace")
-             STRING("new_str", "What comes in its place"))
-      NEEDS("\"path\",\"old_str\",\"new_str\"") },
+      "Edit a text file of the project: replace each old_str with its new_str, in order. Each "
+      "old_str must be in the file exactly once, blanks included: copy it from read_file without "
+      "the line numbers, with enough lines around it. If one does not fit, nothing is changed. "
+      "The result is a diff with line numbers.",
+      OBJECT(PATH "\"edits\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{"
+             "\"old_str\":{\"type\":\"string\",\"description\":\"The text to replace\"},"
+             "\"new_str\":{\"type\":\"string\",\"description\":\"What comes in its place\"}},"
+             "\"required\":[\"old_str\",\"new_str\"]}},")
+      NEEDS("\"path\",\"edits\"") },
+    { "write_file", IN_STAGE, write_file,
+      "Make a new file, or replace all of one. To change a part of a file use edit_file.",
+      OBJECT(PATH STRING("content", "The whole file")) NEEDS("\"path\",\"content\"") },
+    { "delete_file", IN_STAGE, delete_file, "Delete a file of the project.",
+      OBJECT(PATH) NEEDS("\"path\"") },
     { "run_cmd", IF_EXEC, run_cmd,
       "Run one program in the project's folder and get its output (stdout and stderr) and exit "
       "status. There is no shell: no pipes, redirections, ; or &&, and * and $NAME stay as "
-      "they are. Quotes group words. It has no input and 10 minutes.",
+      "they are. Quotes group words. It has no input and 10 minutes. It sees your edits.",
       OBJECT(STRING("cmd", "For example: git log --oneline -5")) NEEDS("\"cmd\"") },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
@@ -228,6 +265,14 @@ static const struct {
 static int available(size_t i, int stage, int exec)
 {
     return tools[i].when == ALWAYS || (tools[i].when == IN_STAGE ? stage : exec);
+}
+
+int ai_tool_works(const char *name, int stage, int exec)
+{
+    for (size_t i = 0; stage && i < NTOOLS; i++)
+        if (strcmp(tools[i].name, name) == 0)
+            return tools[i].when != ALWAYS && available(i, stage, exec);
+    return 0;
 }
 
 int ai_tools_exec(const AiConfig *conf, int stage)
@@ -289,7 +334,7 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
     else if (ai_json_parse(&c.args, len ? args : "{}", len ? len : 2) < 0 ||
              !ai_json_is(&c.args, 0, AI_JSON_OBJECT))
         fail(r, "the arguments are not a complete JSON object");
-    else if (ai_fs_init(&c.fs, env->root, &why) < 0)
+    else if (ai_fs_init_copy(&c.fs, env->root, env->rules, &why) < 0)
         fail(r, ai_strbuf_str(&why));
     else
         tools[i].run(&c);

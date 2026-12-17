@@ -106,6 +106,8 @@ static const KeyActionDef actions[] = {
     { "quit_hint",      act_quit_hint,          N | T, "C-c",      "Stop the AI and its command, or :grep; else: how to quit" },
     { "ai_send",        act_ai_send,            N | LATER, "gas",  "AI: send the Prompt (Enter in it does too)" },
     { "ai_mode",        act_ai_mode,            N | LATER, "gam",  "AI: switch between STAGE (edits you review) and PLAN" },
+    { "ai_land",        act_ai_land,            N | LATER, "gal",  "AI: land all its edits in your files" },
+    { "ai_drop",        act_ai_drop,            N | LATER, "gax",  "AI: drop all its edits (asks first)" },
     { "ai_context",     act_ai_context,         N | LATER, "gac",  "AI: what is pinned: dd drops one, q closes" },
     { "ai_fold",        act_ai_fold,            N | LATER, "za",   "AI Transcript: open / close a tool call" },
     { "yank",           act_visual_yank,        V,     "y",        "Yank selection" },

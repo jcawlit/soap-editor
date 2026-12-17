@@ -43,11 +43,24 @@ static char *live_text(void *ctx, const char *full, size_t *len)
     return text.s;
 }
 
+/* The user's own files, for what the user pins. */
+static AiToolEnv user_env(SoapEditor *ed)
+{
+    return (AiToolEnv){ .root = ed->ai->root, .live = live_text, .ctx = ed, .conf = &ed->ai->conf };
+}
+
 AiToolEnv ai_tool_env(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
-    return (AiToolEnv){ .root = ai->root, .live = live_text, .ctx = ed, .overlay = &ai->overlay,
-                        .stage = ai->mode == AI_STAGE, .conf = &ai->conf };
+    AiToolEnv env = user_env(ed);
+    env.work = &ai->work;
+    env.stage = ai->mode == AI_STAGE;
+    if (ai->work.kind == AI_WT_GIT) { /* its own files: none of them is open here */
+        env.root = ai->work.root;
+        env.rules = ai->root;
+        env.live = NULL;
+    }
+    return env;
 }
 
 /* ---- pinning ---------------------------------------------------------------------------------- */
@@ -245,7 +258,7 @@ static void put_pin(AiPin *p, const char *title, const AiStrBuf *text, AiStrBuf 
  * the model is told so instead. 1 = blocked, though it was sent before. */
 static int put_file(SoapEditor *ed, AiFs *fs, AiPin *p, AiStrBuf *out)
 {
-    AiToolEnv env = ai_tool_env(ed);
+    AiToolEnv env = user_env(ed);
     AiStrBuf why = { 0 }, text = { 0 }, cut = { 0 }; /* all freed below */
     AiPath at;
     const char *path = ai_strbuf_str(&p->where);

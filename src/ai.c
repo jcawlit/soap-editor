@@ -37,6 +37,7 @@ int ai_session_start(SoapEditor *ed)
     ai->mode = AI_STAGE;
     if (ai_ui_make_buffers(ai) == 0) {
         ai_review_refresh(ed);
+        ai_work_find_saved(ed);
         ai->plan_edits = ai->plan->edits;
         return 0;
     }
@@ -54,7 +55,7 @@ void ai_free(SoapEditor *ed)
     ai_run_free(&ai->run);
     ai_chat_free(&ai->chat);
     ai_context_free(&ai->pins);
-    ai_overlay_free(&ai->overlay);
+    ai_work_end(ed);
     ai_strbuf_free(&ai->error);
     ai_strbuf_free(&ai->plan_due);
     ai_strbuf_free(&ai->allowed);
@@ -275,6 +276,7 @@ int ai_send(SoapEditor *ed)
     if (ai_config_load(ed, ai->root, &conf) < 0)
         return -1;
     ai->conf = conf;
+    ai_work_renew(ed); /* the user may have changed files meanwhile */
     size_t len;
     char *text = draft(ed, &len); /* owned here */
     if (!text)
@@ -312,7 +314,10 @@ int ai_interrupt(SoapEditor *ed)
             ai_run_interrupt(ed);
         ai_chat_settle(&ai->chat, AI_INTERRUPTED_TEXT);
         ai_ui_rebuild(ed);
+        ai_work_tell(ed);
         ai_add_note(ed, AI_INTERRUPTED, "");
+        if (ai->state == AI_IDLE)
+            ai_review_flush(ed);
     }
     if (ai_ui_on_screen(ed)) {
         ai_ui_focus_prompt(ed);
@@ -329,10 +334,11 @@ int ai_clear(SoapEditor *ed)
     if (busy(ed))
         return -1;
     if (ai->hunks) {
-        editor_error(ed, "%zu edit%s still to review (:ai diff, :ai apply), or :ai! clear to "
+        editor_error(ed, "%zu edit%s still to review (:ai diff, :ai land), or :ai! clear to "
                          "drop them too", ai->hunks, ai->hunks == 1 ? " is" : "s are");
         return -1;
     }
+    ai_work_end(ed); /* (there are no edits) */
     ai_chat_free(&ai->chat);
     ai_context_forget(&ai->pins);
     ai->plan_sent = 0;

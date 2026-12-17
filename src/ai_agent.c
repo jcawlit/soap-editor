@@ -183,10 +183,11 @@ static void tell_staged(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     AiStrBuf note = { 0 }; /* freed below */
+    ai_review_flush(ed);
     if (ai->staged && ai->hunks) {
         ai_strbuf_printf(&note, "%zu edit%s to review in %zu file%s: :ai diff shows them",
-                         ai->hunks, ai->hunks == 1 ? "" : "s", ai->overlay.n,
-                         ai->overlay.n == 1 ? "" : "s");
+                         ai->hunks, ai->hunks == 1 ? "" : "s", ai->changes.n,
+                         ai->changes.n == 1 ? "" : "s");
         ai_add_note(ed, AI_NOTE, ai_strbuf_str(&note));
     }
     ai->staged = 0;
@@ -237,21 +238,45 @@ void ai_agent_step_done(SoapEditor *ed)
 
 void ai_agent_result(SoapEditor *ed, AiBlock *b, const AiToolResult *r)
 {
-    ai_truncate(ai_strbuf_str(&r->text), r->text.len, AI_RESULT_MAX, &b->text);
+    AiStrBuf *note = &ed->ai->work_note;
+    ai_strbuf_add(&b->text, ai_strbuf_str(note), note->len);
+    ai_truncate(ai_strbuf_str(&r->text), r->text.len, r->most ? r->most : AI_RESULT_MAX, &b->text);
     ai_strbuf_add(&b->brief, ai_strbuf_str(&r->brief), r->brief.len);
-    if (b->text.len < r->text.len)
+    if (b->text.len < note->len + r->text.len)
         ai_strbuf_puts(&b->brief, ", cut: see :ai log");
     if (b->text.oom) { /* a call must have some result */
         ai_strbuf_free(&b->text);
         ai_strbuf_puts(&b->text, "Error: out of memory");
     }
+    ai_strbuf_clear(note);
     b->done = 1;
     ai_ui_log(ed, b, &r->text);
     ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
 }
 
+/* A tool that changes something needs a place for it. 0, or -1: it cannot run. */
+static int have_place(SoapEditor *ed, AiBlock *b)
+{
+    AiSession *ai = ed->ai;
+    int stage = ai->mode == AI_STAGE;
+    AiToolResult r = { .failed = 1 }; /* both freed below */
+    AiStrBuf why = { 0 };
+    if (!ai_tool_works(ai_strbuf_str(&b->name), stage, ai_tools_exec(&ai->conf, stage)) ||
+        ai_work_begin(ed, &why) == 0)
+        return 0;
+    ai_strbuf_printf(&r.text, "Error: the copy of the project to work in cannot be made: %s",
+                     ai_strbuf_str(&why));
+    ai_strbuf_add(&r.brief, ai_strbuf_str(&why), why.len);
+    ai_agent_result(ed, b, &r);
+    ai_tool_result_free(&r);
+    ai_strbuf_free(&why);
+    return -1;
+}
+
 static void run_call(SoapEditor *ed, AiBlock *b)
 {
+    if (have_place(ed, b) < 0)
+        return;
     AiToolEnv env = ai_tool_env(ed);
     AiToolResult r; /* freed below */
     ai_tool_run(&env, ai_strbuf_str(&b->name), ai_strbuf_str(&b->args), b->args.len, &r);
@@ -278,6 +303,8 @@ void ai_agent_tool(SoapEditor *ed)
         return;
     }
     ai->chat.step++; /* all have their results */
+    ai_review_flush(ed);
+    ai_work_tell(ed);
     ai_tell_secrets(ed);
     if (ai->steps >= AI_STEPS_MAX) {
         ai->state = AI_IDLE;

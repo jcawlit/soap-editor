@@ -80,6 +80,11 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
     char hunks[32] = "";
     if (ai->hunks)
         snprintf(hunks, sizeof hunks, " · %zuhunk%s", ai->hunks, ai->hunks == 1 ? "" : "s");
-    snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s%s] ", ai->mode == AI_PLAN ? "PLAN" : "STAGE",
-             doing, doing[0] ? " " : "", ai_config_model_name(&ai->conf), pins, count, kept, hunks);
+    const char *direct = ai->work.kind == AI_WT_SNAPSHOT ? " · no-git: snapshot" : "";
+    int n = snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s%s%s] ",
+                     ai->mode == AI_PLAN ? "PLAN" : "STAGE", doing, doing[0] ? " " : "",
+                     ai_config_model_name(&ai->conf), pins, count, kept, hunks, direct);
+    if (ai->saved && !ai->chat.n && n > 0 && (size_t)n < cap)
+        snprintf(out + n, cap - (size_t)n, "[%zu saved worktree%s · :ai resume / :ai cleanup] ",
+                 ai->saved, ai->saved == 1 ? "" : "s");
 }

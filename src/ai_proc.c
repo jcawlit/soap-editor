@@ -1,4 +1,6 @@
 /* ai_proc.c — child processes for AI mode. See ai_proc.h. */
+#define _XOPEN_SOURCE 700 /* putenv() is an XSI part of POSIX.1-2008 */
+
 #include "ai_proc.h"
 
 #include <errno.h>
@@ -76,6 +78,12 @@ static void child(const AiSpawn *s, int fds[NPIPES][2], pid_t parent)
         fcntl(SECRET_FD, F_SETFD, 0);
     if (s->drop_env)
         unsetenv(s->drop_env);
+    for (size_t i = 0; s->env && s->env[i]; i++) {
+        if (strchr(s->env[i], '='))
+            putenv(s->env[i]);
+        else
+            unsetenv(s->env[i]);
+    }
     if (s->cwd && chdir(s->cwd) < 0) {
         dprintf(STDERR_FILENO, "soap: cannot go to %s: %s\n", s->cwd, strerror(errno));
         _exit(127);

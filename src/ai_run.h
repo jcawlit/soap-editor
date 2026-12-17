@@ -26,11 +26,12 @@ typedef struct {
     char **argv;        /* waits or runs; owned, NULL = none */
     AiStrBuf shown;     /* the same as text */
     const char *asks;   /* why the user is asked */
-    AiStrBuf unseen;    /* "staged src/a.c; unsaved src/b.c", or "" */
+    AiStrBuf unseen;    /* files with unsaved edits: "src/a.c; src/b.c" */
     size_t nunseen;
     AiProc proc;
     AiStrBuf out;
     size_t dropped;     /* bytes of output that are gone */
+    long long started;    /* ms */
     long long deadline; /* ms */
     int late;           /* it was stopped at the deadline */
     AiStrBuf granted;   /* what the user allowed for the session: a line each */

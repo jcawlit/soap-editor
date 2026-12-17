@@ -34,6 +34,8 @@ typedef struct {
     const AiStrBuf *secret; /* the child can read it at AI_PROC_SECRET_PATH; may be NULL */
     const char *drop_env; /* a variable the child does not get; may be NULL */
     const char *cwd;      /* NULL = ours */
+    char *const *env;     /* besides ours "NAME=value", or "NAME": without it. Up to a
+                          * NULL; may be NULL */
     int merge;            /* stderr goes into stdout's pipe, in the order written */
 } AiSpawn;
 

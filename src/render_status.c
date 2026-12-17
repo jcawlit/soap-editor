@@ -162,7 +162,7 @@ void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
     ab_puts(ab, color);
     int used = ab_put_clipped(ab, label, cols);
     int rw = (int)strlen(right), aw;
-    char ai[200]; /* AI mode's part goes first when there is no room for all */
+    char ai[320]; /* AI mode's part goes first when there is no room for all */
     ai_ui_status(ed, ai, sizeof ai);
     aw = utf8_columns(ai);
     if (used + utf8_columns(left) + 1 + aw + rw > cols)

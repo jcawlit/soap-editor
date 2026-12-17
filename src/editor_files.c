@@ -188,24 +188,8 @@ int editor_save(SoapEditor *ed, int force)
     return 0;
 }
 
-/* The first parked file with unsaved edits, or NULL. */
-static const Buffer *parked_unsaved(const Layout *L)
-{
-    for (size_t i = 0; i < L->nparked; i++)
-        if (L->parked[i]->dirty)
-            return L->parked[i];
-    return NULL;
-}
-
 int editor_close_view(SoapEditor *ed, int force)
 {
-    const Layout *L = &ed->layout;
-    const Buffer *parked = L->nws == 1 && L->ws[0].npanes == 1 ? parked_unsaved(L) : NULL;
-    if (parked) { /* this would quit: ! is about the window you see, not about that file */
-        editor_error(ed, "Unsaved AI edits in %s, which is not open (:wa saves, :qa! discards)",
-                     editor_display_path(ed, parked->path));
-        return -1;
-    }
     ed->term_copy_of = NULL; /* a closed terminal's address may be reused */
     switch (layout_close_view(&ed->layout, force)) {
     case CLOSE_DIRTY:
@@ -234,9 +218,8 @@ int editor_quit_all(SoapEditor *ed, int force)
             unsaved++;
         }
     if (unsaved && !force) {
-        editor_error(ed, "Unsaved changes in %s%s (%s, or :qa! to discard)",
-                     editor_display_path(ed, first->path), unsaved > 1 ? " and others" : "",
-                     layout_is_parked(L, first) ? ":wa saves it" : ":w them");
+        editor_error(ed, "Unsaved changes in %s%s (:w them, or :qa! to discard)",
+                     editor_display_path(ed, first->path), unsaved > 1 ? " and others" : "");
         return -1;
     }
     ed->quit = 1;
