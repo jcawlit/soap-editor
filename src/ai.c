@@ -63,6 +63,7 @@ void ai_free(SoapEditor *ed)
     ai_strbuf_free(&ai->steer);
     ai_strbuf_free(&ai->spot_path);
     ai_strbuf_free(&ai->spot_intent);
+    ai_strbuf_free(&ai->trail);
     ai_strbuf_free(&ai->allowed_due);
     ai_ui_drop_buffers(ai);
     free(ai->root);
@@ -376,6 +377,7 @@ int ai_clear(SoapEditor *ed)
     ai->failed = 0;
     ai->launched = 0;
     ai_strbuf_free(&ai->steer);
+    ai_strbuf_free(&ai->trail);
     ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;
     ai_ui_rebuild(ed);

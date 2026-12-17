@@ -46,8 +46,9 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
             key_hint(ed, "ai_send", "send", first, sizeof first);
         key_hint(ed, "quit_hint", "stop", more, sizeof more);
     } else if (ai && b && b == ai->spot && ai->spot_path.len) {
-        snprintf(first, sizeof first, "Follow: %s", ai_spot_paused(ed) ? "PAUSED" : "ON");
-        int n = ai->spot_intent.len > 60 ? 60 : (int)ai->spot_intent.len;
+        int paused = ai_spot_paused(ed); /* then the reason may not be for what it shows */
+        snprintf(first, sizeof first, "Follow: %s", paused ? "PAUSED" : "ON");
+        int n = paused ? 0 : ai->spot_intent.len > 60 ? 60 : (int)ai->spot_intent.len;
         while (n > 0 && (size_t)n < ai->spot_intent.len && utf8_cont(ai->spot_intent.s[n]))
             n--; /* whole characters */
         snprintf(more, sizeof more, "%.*s", n, ai_strbuf_str(&ai->spot_intent));

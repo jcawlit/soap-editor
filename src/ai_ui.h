@@ -52,6 +52,15 @@ int ai_spot_show(SoapEditor *ed, const char *path, size_t len, size_t line); /* 
 int ai_spot_follow(SoapEditor *ed);          /* f, :ai follow: on, or off again */
 int ai_spot_paused(const SoapEditor *ed);    /* off, or the user has moved in it */
 /* A key in the Spotlight's window: f is ai_spot_follow(). 1 if it was. */
+
+/* ai_roster.c: Mission & Map, *ai:mission*: the Brief at a glance, the
+ * tokens, and the files and commands the AI has been at. Enter on a file
+ * shows it in the Spotlight, e edits the Brief, f is ai_spot_follow(). */
+/* The AI has been at a file ('R' read, 'M' changed; line 0 = none) or
+ * ran a command ('T'). */
+void ai_mission_trail(SoapEditor *ed, char kind, const char *text, size_t len, size_t line);
+int ai_ui_mission(SoapEditor *ed);           /* its text, if it changed: then 1 */
+int ai_mission_key(SoapEditor *ed, void (*fn)(SoapEditor *)); /* 1 if the key was used */
 int ai_spot_key(SoapEditor *ed, void (*fn)(SoapEditor *));
 int ai_ui_on_screen(const SoapEditor *ed);   /* is it the active workspace? */
 int ai_ui_busy(const SoapEditor *ed);        /* is a turn going on? */

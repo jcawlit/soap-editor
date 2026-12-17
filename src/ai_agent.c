@@ -293,6 +293,7 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     ai_strbuf_add(&b->intent, ai_strbuf_str(&r.intent), r.intent.len);
     ai_allowed_secrets(ed, &r.secrets);
     if (r.cmd) { /* the result comes later */
+        ai_mission_trail(ed, 'T', r.cmd, strlen(r.cmd), 0);
         ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
         ai_run_call(ed, &r);
     } else {

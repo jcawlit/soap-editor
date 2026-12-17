@@ -181,6 +181,7 @@ int ai_ui_open(SoapEditor *ed)
         layout_cycle_ws(&ed->layout, 1);
     if (restore(ed) < 0)
         return -1;
+    ai_ui_mission(ed);
     if (away && ed->ai->spot_path.len && !ai_spot_paused(ed))
         ai_ui_place(ed, ed->ai->spot); /* what it did meanwhile */
     layout_focus_pane(&ed->layout, ai_ui_pane_of(layout_ws(&ed->layout), ed->ai->prompt));

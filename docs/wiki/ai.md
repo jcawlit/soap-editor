@@ -91,6 +91,19 @@ Below 120 columns the sidebar and Mission & Map are hidden: the viewer
 and the conversation have the whole width, and gm brings the Mission
 back.
 
+## Mission & Map
+
+The left side shows the Brief at a glance: the mode (with the requests
+the launched mission has used, [RUN 4/25]), the title, where the model may
+write and what it may run, the tokens, the steps and the map. Below it,
+Explored / Touched: the files the model read (R) or changed (M) and the
+commands it ran (T), the newest first.
+
+    Enter          on a file there or in the map: show it in the
+                   Spotlight; it stops following until f
+    e              edit the Brief
+    f              follow the AI again in the Spotlight, or stop
+
 ## The Spotlight
 
 When the model reads, outlines, edits or writes a file, the Spotlight

@@ -59,6 +59,8 @@ typedef struct AiSession {
     size_t spot_line;    /* ...where, from 1 */
     int spot_paused;     /* ...it does not follow the AI: the user looks around */
     Pos spot_at;         /* ...where it put the cursor: elsewhere, the user moved */
+    AiStrBuf trail;      /* Explored / Touched: "R path:line", "M path", "T cmd", newest first */
+    unsigned long long mission_hash; /* of the Mission's text as shown */
     int launched;        /* the Brief was launched: its budget counts */
     char model_pick[AI_NAME_MAX]; /* /model NAME: this one in every mode; "" = as configured */
     long mission_steps;  /* requests since the launch */

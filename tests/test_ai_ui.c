@@ -11,6 +11,7 @@
 
 #include "actions.h"
 #include "ai.h"
+#include "ai_brief.h"
 #include "ai_ui.h"
 #include "commands.h"
 #include "editor.h"
@@ -585,6 +586,70 @@ static void test_ai_spotlight(void)
     rm_rf(tmp_path("repo"));                            /* the tests after count the files */
 }
 
+/* The row of the Mission that starts with this, or the last. */
+static size_t mission_row(const Buffer *m, const char *start)
+{
+    for (size_t i = 0; i < m->nlines; i++)
+        if (!strncmp(m->lines[i].s, start, strlen(start)))
+            return i;
+    CHECK(!"no such row");
+    return m->nlines - 1;
+}
+
+/* Mission & Map: the Brief at a glance and where the AI has been; Enter
+ * shows a file in the Spotlight, e the Brief, f follows again. */
+static void test_ai_mission(void)
+{
+    SoapEditor *ed = repo_agent_editor();
+    conf("[exec]\nallow = printf\n");
+    Buffer *m = ed->ai->mission;
+    spin_once(ed);                                      /* (the helper went to RUN after :ai) */
+    CHECK(has(text_of(m), "MISSION & MAP   [RUN]\nNo Brief yet"));
+    static const char brief[] = "# Mission: Fix b\nwrite  = code.c\nrun    = printf\n\n## Steps\n"
+                                "[x] 1. Change b\n[ ] 2. Test\n\n## Codebase Map\n"
+                                "- other.c:2  y lives here\n";
+    AiBriefError err;
+    CHECK(ai_brief_parse(&ed->ai->brief, brief, sizeof brief - 1, &err) == 0);
+    ai_brief_changed(ed, 0);
+    spin_once(ed);
+    CHECK(has(text_of(m), "[RUN]\nFix b\n\nWrite: code.c\nRun:   printf\n\nSteps:\n [x] 1. Change b\n"
+                          " [ ] 2. Test\n\nMap:\n - other.c:2  y lives here\n"));
+
+    answer(1, CALL(0, "r1", "read_file", "{\\\"path\\\":\\\"sub/in.c\\\"}")
+              CALL(1, "c1", "run_cmd", "{\\\"cmd\\\":\\\"printf hi\\\"}")
+              CALL(2, "e1", "edit_file", "{\\\"path\\\":\\\"code.c\\\",\\\"old_str\\\":\\\"9\\\\n\\\","
+                                         "\\\"new_str\\\":\\\"nine\\\\n\\\"}"));
+    answer(2, CALL(0, "r2", "read_file", "{\\\"path\\\":\\\"sub/in.c\\\",\\\"start_line\\\":1}"));
+    answer(3, DELTA("done"));
+    ask(ed, "go");
+    CHECK(spin(ed) && !ed->ai->failed);
+    spin_once(ed);
+    CHECK(has(text_of(m), "Explored / Touched:\n R sub/in.c:1\n M code.c\n T printf hi\n"));
+    CHECK(count_of(text_of(m), "sub/in.c") == 1);       /* once, the newest first */
+    ed->ai->launched = 1;
+    ed->ai->mission_steps = 3;
+    spin_once(ed);
+    CHECK(has(text_of(m), "MISSION & MAP   [RUN 3/25]"));
+
+    focus(ed, m);
+    m->cur = (Pos){ mission_row(m, " - other.c"), 0 };  /* the Map */
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(has(ed->ai->spot->path, "other.c") && ed->ai->spot->cur.row == 1 && editor_buf(ed) == m);
+    CHECK(ai_spot_paused(ed) && drawn(ed, "Follow: PAUSED") && has(ed->msg, "In the Spotlight"));
+    m->cur = (Pos){ mission_row(m, " M code.c"), 0 };   /* where it has been */
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(has(ed->ai->spot->path, "code.c") && ed->ai->spot->cur.row == 0);
+    m->cur = (Pos){ 0, 0 };
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(has(ed->msg, "Enter on a file"));
+    type(ed, "f");                                      /* back to the AI's place */
+    CHECK(!ai_spot_paused(ed) && has(ed->ai->spot->path, "sub/in.c"));
+    type(ed, "e");
+    CHECK(editor_buf(ed) == ed->ai->brief_buf);
+    finish(ed);
+    rm_rf(tmp_path("repo"));
+}
+
 static void test_ai_look(void)
 {
     SoapEditor *ed = ai_editor(TAKE_BODY "cat \"$d/sse\"\nsleep 60");
@@ -916,6 +981,7 @@ void run_ai_ui_tests(void)
     RUN(test_ai_lazy_column);
     RUN(test_ai_deck);
     RUN(test_ai_spotlight);
+    RUN(test_ai_mission);
     RUN(test_ai_look);
     RUN(test_ai_alert);
     RUN(test_ai_follow);

@@ -62,14 +62,14 @@ static size_t line_of(const char *text, size_t len, const AiStrBuf *fresh)
 /* ---- showing it -------------------------------------------------------------------------------- */
 
 /* The user's file, for the marks: only beside a worktree. */
-static void set_base(SoapEditor *ed, Buffer *b)
+static void set_base(SoapEditor *ed, Buffer *b, const AiStrBuf *path)
 {
     AiSession *ai = ed->ai;
     AiStrBuf mine = { 0 }; /* freed below */
     size_t len = 0;
     char *base = NULL;
     if (ai->work.kind == AI_WT_GIT) {
-        full_path(ai->root, &ai->spot_path, &mine);
+        full_path(ai->root, path, &mine);
         base = mine.oom ? NULL : slurp(mine.s, &len);
     }
     ai_strbuf_free(&mine);
@@ -94,26 +94,27 @@ static void center(SoapEditor *ed, const Buffer *b, size_t row)
         }
 }
 
-/* The file from ai->spot_path into the Spotlight, at spot_line. */
-static void load(SoapEditor *ed)
+/* The file at path (below the project) into the Spotlight, at that line. */
+static void load(SoapEditor *ed, const AiStrBuf *path, size_t line)
 {
     AiSession *ai = ed->ai;
     Buffer *b = ai->spot;
     AiStrBuf full = { 0 }, name = { 0 }; /* freed below */
     size_t len = 0;
-    full_path(work_root(ai), &ai->spot_path, &full);
+    full_path(work_root(ai), path, &full);
     char *text = full.oom ? NULL : slurp(full.s, &len); /* owned here */
     static const char none[] = "(not there now, too large, or not text)";
     ai_ui_set_text(ed, b, text ? text : none, text ? len : sizeof none - 1);
     free(text);
     b->dirty = 0;
-    b->syntax = syntax_for_path(ai_strbuf_str(&ai->spot_path));
+    b->syntax = syntax_for_path(ai_strbuf_str(path));
     b->hl_valid = 0;
-    ai_strbuf_printf(&name, "*ai:spotlight* %s", ai_strbuf_str(&ai->spot_path));
+    ai_strbuf_printf(&name, "*ai:spotlight* %s", ai_strbuf_str(path));
     if (!name.oom)
         buffer_set_path(b, name.s);
-    set_base(ed, b);
-    size_t row = ai->spot_line > b->nlines ? b->nlines - 1 : ai->spot_line - 1;
+    set_base(ed, b, path);
+    line = line ? line : 1;
+    size_t row = line > b->nlines ? b->nlines - 1 : line - 1;
     ai_ui_move_to(ed, b, (Pos){ row, 0 });
     ai->spot_at = (Pos){ row, 0 };
     center(ed, b, row);
@@ -134,12 +135,16 @@ static int record(AiSession *ai, const char *path, size_t len, size_t line, cons
 
 int ai_spot_show(SoapEditor *ed, const char *path, size_t len, size_t line)
 {
-    if (record(ed->ai, path, len, line, NULL) < 0) {
+    AiStrBuf rel = { 0 }; /* freed below; the AI's own place stays for f */
+    ai_strbuf_add(&rel, path, len);
+    if (rel.oom) {
         editor_error(ed, "Out of memory");
         return -1;
     }
-    load(ed);
+    ed->ai->spot_paused = 1; /* the user chose it: the AI does not take it away */
+    load(ed, &rel, line);
     ai_ui_place(ed, ed->ai->spot);
+    ai_strbuf_free(&rel);
     return 0;
 }
 
@@ -213,9 +218,14 @@ void ai_spot_tool(SoapEditor *ed, const AiBlock *call, int failed)
     AiStrBuf path = { 0 }; /* freed below */
     size_t line = 1;
     int stay = paused(ed); /* before the new place is known */
-    if (!failed && where(ai, call, &path, &line) == 0 &&
+    if (!failed && where(ai, call, &path, &line) == 0) {
+        int read = !strcmp(ai_strbuf_str(&call->name), "read_file") ||
+                   !strcmp(ai_strbuf_str(&call->name), "file_outline");
+        ai_mission_trail(ed, read ? 'R' : 'M', path.s, path.len, read ? line : 0);
+    }
+    if (!failed && path.len &&
         record(ai, path.s, path.len, line, &call->intent) == 0 && !stay) {
-        load(ed);
+        load(ed, &ai->spot_path, ai->spot_line);
         ai_ui_place(ed, ai->spot);
     }
     ai_strbuf_free(&path);
@@ -230,7 +240,7 @@ int ai_spot_follow(SoapEditor *ed)
         return 0;
     }
     if (ai->spot_path.len) {
-        load(ed);
+        load(ed, &ai->spot_path, ai->spot_line);
         ai_ui_place(ed, ai->spot);
     }
     editor_msg(ed, "Follow: ON  ·  the Spotlight shows what the AI works on");
