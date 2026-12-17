@@ -55,6 +55,7 @@ AiToolEnv ai_tool_env(SoapEditor *ed)
     AiToolEnv env = user_env(ed);
     env.work = &ai->work;
     env.stage = ai->mode == AI_STAGE;
+    env.brief = env.stage ? &ai->brief : NULL;
     if (ai->work.kind == AI_WT_GIT) { /* its own files: none of them is open here */
         env.root = ai->work.root;
         env.rules = ai->root;

@@ -7,15 +7,15 @@
  * what .gitignore ignores, and what .aiignore lists, where !pattern allows
  * any of them again. ai_fs.c asks with the real path, after links.
  *
- * A command is a list of words for execvp(). There is no shell, and anything
- * that would mean something to one is refused. ai.conf decides about the rest;
- * what it does not list is refused. Pure.
+ * A command is a line for /bin/sh, read by ai_shell.h. ai.conf and the
+ * Mission Brief say which programs run without asking. Pure.
  */
 #ifndef SOAP_AI_POLICY_H
 #define SOAP_AI_POLICY_H
 
 #include "ai_config.h"
 #include "ai_ignore.h"
+#include "ai_shell.h"
 #include "ai_strbuf.h"
 
 #define AI_PATH_MAX 4096
@@ -47,23 +47,35 @@ AiVerdict ai_policy_entry(const AiRules *r, const char *path, size_t len, int is
 AiVerdict ai_policy_path(const AiRules *r, const char *path, size_t from, int is_dir);
 void ai_policy_why(const AiVerdict *v, AiStrBuf *out); /* "blocked by *.pem (built in)" */
 
-/* ---- commands ---- */
+/* ---- ai_policy_exec.c: commands ---- */
 
 #define AI_CMD_MAX 4096 /* bytes of a command */
 
-/* A command line into words ('..', ".." and \ as usual, nothing else). 0, with
- * *argv for runner_free_args(), or -1 and what is wrong with it. */
-int ai_policy_split(const char *cmd, size_t len, char ***argv, const char **why);
+struct AiBrief;
 
 typedef struct {
     AiTier tier;
     const char *why; /* for DENY and ASK */
+    int scopable;    /* ASK only because a command is not in the mission's run scope */
 } AiExec;
 
-/* May it run? In PLAN mode only if [exec] plan lists it too. An allowed one
- * still asks if an argument points outside or names an output file. That is
- * a speed bump, not a sandbox. */
-AiExec ai_policy_exec(const AiConfig *c, const char *const *argv, int plan);
+/* May the line run? In SCOPE mode (`plan`) it runs in the user's own files:
+ * each program must be allowed and listed under [exec] plan, a downstream
+ * filter of a pipe must only read, and nothing may be written. Else, in the
+ * AI's copy, each program must be allowed by ai.conf or start like one of
+ * the Brief's run entries (`brief` may be NULL); a pipe's downstream filters
+ * that only read need neither. Whatever the lists say, the network, more
+ * privileges, paths outside the project, files that may hold secrets and
+ * what sh would expand ask first. That is a speed bump, not a sandbox. */
+AiExec ai_policy_exec(const AiConfig *c, const struct AiBrief *brief, const AiShell *sh,
+                      int plan);
+/* The run entries that would let it run without asking: "make check\n". */
+void ai_policy_scope(const AiConfig *c, const struct AiBrief *brief, const AiShell *sh,
+                     AiStrBuf *out);
+/* Does a word or a redirection's file look like a secret's name (.env, a.pem)? */
+int ai_policy_secret_name(const char *word);
+/* "/etc", "~/x", "a/../../x", and the same after = : or , as in --file=/etc/x */
+int ai_policy_outside(const char *word);
 /* The words with quotes where they need some: no two commands look the same. */
 void ai_policy_show(const char *const *argv, AiStrBuf *out);
 /* "git status, make" — what can run in this mode; nothing if nothing can. */

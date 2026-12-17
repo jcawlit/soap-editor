@@ -270,21 +270,26 @@ static int matches(const AiRule *r, const char *const *argv)
     return 1;
 }
 
-AiTier ai_config_tier(const AiConfig *c, const char *const *argv)
+AiTier ai_config_listed(const AiConfig *c, const char *const *argv, int *listed)
 {
     AiTier global = AI_TIER_ALLOW, project = AI_TIER_ALLOW; /* the strictest match */
-    int listed = 0;
+    *listed = 0;
     for (size_t i = 0; i < c->nrules; i++) {
         const AiRule *r = &c->rules[i];
         AiTier *t = r->project ? &project : &global;
         if (r->plan || !matches(r, argv))
             continue;
-        listed |= !r->project;
+        *listed |= !r->project;
         *t = r->tier < *t ? r->tier : *t;
     }
-    if (!listed)
-        return AI_TIER_DENY;
     return project < global ? project : global;
+}
+
+AiTier ai_config_tier(const AiConfig *c, const char *const *argv)
+{
+    int listed;
+    AiTier t = ai_config_listed(c, argv, &listed);
+    return listed ? t : AI_TIER_DENY;
 }
 
 int ai_config_in_plan(const AiConfig *c, const char *const *argv)

@@ -261,7 +261,7 @@ static int have_place(SoapEditor *ed, AiBlock *b)
     int stage = ai->mode == AI_STAGE;
     AiToolResult r = { .failed = 1 }; /* both freed below */
     AiStrBuf why = { 0 };
-    if (!ai_tool_works(ai_strbuf_str(&b->name), stage, ai_tools_exec(&ai->conf, stage)) ||
+    if (!ai_tool_works(ai_strbuf_str(&b->name), stage, ai_tools_exec(&ai->conf, &ai->brief, stage)) ||
         ai_work_begin(ed, &why) == 0)
         return 0;
     ai_strbuf_printf(&r.text, "Error: the copy of the project to work in cannot be made: %s",
@@ -283,7 +283,7 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     ai_strbuf_add(&b->title, ai_strbuf_str(&r.title), r.title.len);
     ai_strbuf_add(&b->intent, ai_strbuf_str(&r.intent), r.intent.len);
     ai_allowed_secrets(ed, &r.secrets);
-    if (r.argv) { /* the result comes later */
+    if (r.cmd) { /* the result comes later */
         ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
         ai_run_call(ed, &r);
     } else {

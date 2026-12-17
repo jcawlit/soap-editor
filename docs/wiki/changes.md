@@ -3,6 +3,17 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-17 — AI mode: missions and a scoped shell
+
+- run_cmd runs a line with /bin/sh in the model's copy: pipes, && and ;
+  work. Read-only filters after a | (head, grep, wc, sed -n ...) need no
+  listing. See :wiki ai
+- The network, sudo, paths outside the project, secrets and $VAR or $( )
+  always ask first, whatever ai.conf allows. See :wiki ai
+- The question has `s`: add the program to the mission's run scope, so
+  that it does not ask again. It replaces `a` (allow session). See
+  :wiki ai
+
 ## 2026-12-16 — AI mode: several models and servers
 
 - ai.conf can name several servers and models: [provider.NAME],

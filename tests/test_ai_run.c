@@ -19,7 +19,7 @@
 #include "test_ai_help.h"
 
 #define RUN_CMD(cmd) CALL(0, "r", "run_cmd", "{\\\"cmd\\\":\\\"" cmd "\\\"}")
-#define ASKS "[y] run once  [a] allow session  [n] deny"
+#define ASKS "[y] run once  [n] deny"
 
 /* ./name in the project: a program of our own. */
 static void script(const char *name, const char *text)
@@ -70,25 +70,27 @@ static int exists(const char *name) { return access(tmp_path(name), F_OK) == 0; 
 static void test_ai_run_result(void)
 {
     script("show", "echo out; echo err >&2; printf '%s|' \"$@\"; echo; pwd; cat; exit 3");
-    SoapEditor *ed = run_editor("allow = ./show\n", RUN_CMD("./show 'a  b' * $HOME #q"));
+    SoapEditor *ed = run_editor("allow = ./show, echo\n",
+                                RUN_CMD("./show 'a  b' '*' '$HOME' && echo no || echo yes"));
     ask(ed, "go");
     CHECK(spin(ed) && !ed->ai->failed);
-    /* no shell, the project's folder, no input, stderr in its place */
+    /* sh, the project's folder, no input, stderr in its place */
     const char *got = body(2);
-    CHECK(has(got, "directly]\\n[exit 3 · ") && has(got, "s]\\nout\\nerr\\na  b|*|$HOME|#q|\\n/"));
-    CHECK(has(transcript(ed), "▸ run_cmd ./show 'a b' '*' '$HOME' '#q' (exit 3 · ") && has(transcript(ed), "s)\n\n> There is no git repository"));
+    CHECK(has(got, "directly]\\n[exit 0 · ") && has(got, "s]\\nout\\nerr\\na  b|*|$HOME|\\n/"));
+    CHECK(has(got, "\\nyes\\n") && !has(got, "\\nno\\n"));
+    CHECK(has(transcript(ed), "▸ run_cmd ./show 'a b' '*' '$HOME' && echo no || echo yes (exit 0 · ") && has(transcript(ed), "s)\n\n> There is no git repository"));
     CHECK(has(text_of(ed->ai->log), "s]\nout\nerr\n"));
-    CHECK(has(body(1), "\"name\":\"run_cmd\"") && has(body(1), "commands that start with: ./show."));
+    CHECK(has(body(1), "\"name\":\"run_cmd\"") && has(body(1), "start with: ./show, echo, and"));
     check_in_step(ed);
     finish(ed);
 
-    ed = run_editor("allow = ./show, ./no\n", RUN_CMD("./no") CALL(1, "s", "run_cmd",
+    ed = run_editor("allow = ./show, ./no\ndeny = rm\n", RUN_CMD("./no") CALL(1, "s", "run_cmd",
                     "{\\\"cmd\\\":\\\"rm code.c\\\"}") CALL(2, "t", "run_cmd",
                     "{\\\"cmd\\\":\\\"./show; rm code.c\\\"}"));
     ask(ed, "go");
-    CHECK(spin(ed) && has(body(2), "[exit 127 · ") && has(body(2), "s]\\nsoap: cannot run ./no: No such file"));
+    CHECK(spin(ed) && has(body(2), "[exit 127 · ") && has(body(2), "./no: not found"));
     CHECK(has(body(2), "do not allow this command. These can run: ./show, ./no"));
-    CHECK(has(body(2), "there is no shell") && exists("code.c"));
+    CHECK(count_of(body(2), "do not allow this command") == 2 && exists("code.c"));
     finish(ed);
 
     ed = run_editor("deny = make\n", DELTA("no tools")); /* nothing can run: no such tool */
@@ -212,29 +214,32 @@ static void test_ai_approve(void)
     finish(ed);
 }
 
-/* `a` is about exactly these words, until :ai clear. */
-static void test_ai_approve_session(void)
+/* `s` adds the program to the mission's run scope, until :ai clear. */
+static void test_ai_approve_scope(void)
 {
-    script("mark", "echo \"$#\" >> marked");
     unlink(tmp_path("marked"));
-    SoapEditor *ed = run_editor("ask = ./mark\n", RUN_CMD("./mark a b"));
-    answer(2, RUN_CMD("./mark  a  'b'"));                 /* the same words */
-    answer(3, RUN_CMD("./mark 'a b'"));                   /* not the same */
+    SoapEditor *ed = run_editor("allow = cat\nask = touch\n", RUN_CMD("printf x >> marked"));
+    answer(2, RUN_CMD("printf y >> marked && cat code.c | head -1")); /* in scope now */
+    answer(3, RUN_CMD("touch marked"));                   /* listed under ask: no s */
     answer(4, DELTA("ok"));
     ask(ed, "go");
-    CHECK(asked(ed));
-    type(ed, "a");
-    CHECK(asked(ed) && ed->ai->steps == 3);
-    CHECK_STR(read_file(tmp_path("marked")), "2\n2\n");
+    CHECK(asked(ed) && drawn(ed, "[y] run once  [s] add to mission scope  [n] deny"));
+    CHECK(drawn(ed, "it is not in the mission's run scope"));
+    type(ed, "s");
+    CHECK(asked(ed) && ed->ai->steps == 3 && !drawn(ed, "[s] add"));
+    CHECK_STR(read_file(tmp_path("marked")), "xy");
+    CHECK(has(body(3), "start with: cat, touch, printf, and"));
+    type(ed, "s");                                        /* not here */
+    CHECK(ed->mode == MODE_AI_APPROVE);
     type(ed, "n");
     CHECK(spin(ed));
     command(ed, "ai clear");
-    answer(5, RUN_CMD("./mark a b"));
+    answer(5, RUN_CMD("printf x >> marked"));
     answer(6, DELTA("ok"));
     ask(ed, "go");
     CHECK(asked(ed));
     type(ed, "n");
-    CHECK(spin(ed) && strcmp(read_file(tmp_path("marked")), "2\n2\n") == 0);
+    CHECK(spin(ed) && strcmp(read_file(tmp_path("marked")), "xy") == 0);
     finish(ed);
 }
 
@@ -302,7 +307,7 @@ static void test_ai_approve_elsewhere(void)
     spin_once(ed);
     ed->ai->run.since = 0;
     type(ed, "y");
-    CHECK(spin(ed) && has(body(2), "do not allow it in PLAN mode") && !exists("marked"));
+    CHECK(spin(ed) && has(body(2), "do not allow it in SCOPE mode") && !exists("marked"));
     finish(ed);
 }
 
@@ -458,7 +463,7 @@ void run_ai_run_tests(void)
     RUN(test_ai_run_unseen);
     RUN(test_ai_run_refresh);
     RUN(test_ai_approve);
-    RUN(test_ai_approve_session);
+    RUN(test_ai_approve_scope);
     RUN(test_ai_approve_stray_keys);
     RUN(test_ai_approve_elsewhere);
     RUN(test_ai_approve_long);

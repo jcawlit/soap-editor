@@ -64,7 +64,9 @@ void ai_approve_close(SoapEditor *ed)
 int ai_approve_fits(const SoapEditor *ed)
 {
     int label = (int)strlen(AI_APPROVE_LABEL);
-    return label + 1 + utf8_columns(ai_strbuf_str(&ed->ai->run.shown)) <= ed->screen_cols;
+    const AiRun *run = &ed->ai->run;
+    return !strpbrk(ai_strbuf_str(&run->shown), "\n\t") && /* the bar would join the lines */
+           label + 1 + utf8_columns(ai_strbuf_str(&run->shown)) <= ed->screen_cols;
 }
 
 void ai_approve_keys(const SoapEditor *ed, char *out, size_t cap)
@@ -76,7 +78,8 @@ void ai_approve_keys(const SoapEditor *ed, char *out, size_t cap)
                                      : "[v] see all of it first  [n] deny");
         return;
     }
-    int n = snprintf(out, cap, "[y] run once  [a] allow session  [n] deny");
+    int n = snprintf(out, cap, "[y] run once  %s[n] deny%s", run->scopable ? "[s] add to mission scope  " : "",
+                     ai_approve_fits(ed) ? "" : "  [v] view full");
     if (run->nunseen && n > 0 && (size_t)n < cap)
         snprintf(out + n, cap - (size_t)n, "  ·  not on disk: %s", ai_strbuf_str(&run->unseen));
     else if (run->asks && n > 0 && (size_t)n < cap)
@@ -85,24 +88,20 @@ void ai_approve_keys(const SoapEditor *ed, char *out, size_t cap)
 
 /* ---- a command that is too long for it ------------------------------------------------------- */
 
-/* One word, broken to fit into the window; what goes on is marked with "|". */
-static void put_word(AiStrBuf *out, size_t i, const char *word, size_t width)
+/* One line of the command, broken to fit into the window; what goes on is
+ * marked with "|". */
+static void put_line(AiStrBuf *out, size_t i, const char *s, size_t len, size_t width)
 {
-    const char *one[] = { word, NULL };
-    AiStrBuf s = { 0 }; /* freed below */
-    ai_policy_show(one, &s);
     ai_strbuf_printf(out, "\n%3zu  ", i);
     size_t n = 0;
-    for (size_t at = 0; at < s.len; n++) {
+    for (size_t at = 0; at < len; n++) {
         unsigned long cp;
-        size_t len = ai_utf8_decode(s.s + at, s.len - at, &cp);
+        size_t one = ai_utf8_decode(s + at, len - at, &cp);
         if (n && n % width == 0)
             ai_strbuf_puts(out, "\n  |  ");
-        ai_strbuf_add(out, s.s + at, len ? len : 1);
-        at += len ? len : 1;
+        ai_strbuf_add(out, s + at, one ? one : 1);
+        at += one ? one : 1;
     }
-    out->oom |= s.oom;
-    ai_strbuf_free(&s);
 }
 
 static int text_rows(const SoapEditor *ed)
@@ -134,9 +133,15 @@ static void show_all(SoapEditor *ed)
     editor_geometry(ed, &g);
     int room = g.pane_w[layout_ws(&ed->layout)->active] - 12; /* numbers, "  1  " */
     size_t width = room > 16 ? (size_t)room / 2 : 8; /* half: some characters are wide */
-    ai_strbuf_puts(&text, "The AI wants to run this program with these words:\n");
-    for (size_t i = 0; ai->run.argv[i]; i++)
-        put_word(&text, i, ai->run.argv[i], width);
+    ai_strbuf_printf(&text, "The AI wants /bin/sh to run this (%s):\n", ai->run.asks);
+    const char *s = ai->run.cmd;
+    for (size_t i = 1;; i++) {
+        size_t n = strcspn(s, "\n");
+        put_line(&text, i, s, n, width);
+        if (!s[n])
+            break;
+        s += n + 1;
+    }
     int ok = !text.oom;
     ai_ui_set_text(ed, ai->command, ai_strbuf_str(&text), text.len);
     ai_strbuf_free(&text);
@@ -151,12 +156,14 @@ static void show_all(SoapEditor *ed)
 static void answer(SoapEditor *ed, int key)
 {
     AiRun *run = &ed->ai->run;
-    int yes = key == 'y' || key == 'a';
+    int yes = key == 'y' || key == 's';
+    if (key == 's' && !run->scopable)
+        return;
     if (yes && !ai_approve_fits(ed) && !run->seen)
         return; /* nobody can agree to what they did not see */
     ai_approve_close(ed);
-    if (key == 'a')
-        ai_run_grant(ed);
+    if (key == 's' && ai_run_scope(ed) < 0)
+        editor_error(ed, "Could not add it to the run scope: it runs once");
     if (yes) {
         editor_msg(ed, "Running  ·  Ctrl+c stops it");
         ai_run_start(ed);
@@ -180,7 +187,7 @@ void ai_approve_key(SoapEditor *ed, int key)
         return;
     }
     switch (key) {
-    case 'y': case 'a': case 'n':
+    case 'y': case 's': case 'n':
         answer(ed, key);
         break;
     case KEY_ESC:

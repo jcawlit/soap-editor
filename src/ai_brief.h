@@ -47,7 +47,7 @@ typedef struct {
     AiStrBuf summary;
 } AiMapEntry;
 
-typedef struct {
+typedef struct AiBrief {
     AiStrBuf title;
     AiStrBuf model;     /* a [model.NAME] of ai.conf; "" = the builder's */
     AiStrBuf base;      /* "HEAD", or "" = with the user's uncommitted changes */

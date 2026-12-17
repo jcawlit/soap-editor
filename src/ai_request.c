@@ -40,11 +40,19 @@ void ai_chat_system(const AiExtras *x, AiStrBuf *out)
         return;
     }
     ai_strbuf_puts(out, x->stage ? system_stage : system_plan);
-    if (x->commands && x->commands[0])
+    if (x->commands && x->commands[0] && !x->stage)
         ai_strbuf_printf(out,
-            "run_cmd runs one program in the project's folder, without a shell. It can run "
-            "commands that start with: %s. Some ask the user first; if the user says no, do "
-            "not try it another way. A command sees your edits, so check them with it, and never "
+            "run_cmd runs read-only commands in the user's own files with /bin/sh. Each must "
+            "start with one of: %s; after a | also head, tail, grep, wc, sort, uniq, cut, sed -n "
+            "and awk can read its output. Nothing may write a file. If the user says no, do not "
+            "try it another way. ", x->commands);
+    else if (x->commands && x->commands[0])
+        ai_strbuf_printf(out,
+            "run_cmd runs a command line with /bin/sh in your copy: pipes, && and ; work. In "
+            "scope are commands that start with: %s, and after a | filters that only read (head, "
+            "tail, grep, wc, sort, uniq, cut, sed -n, awk). Some of those, anything else, the "
+            "network, paths outside the project, secrets and $VAR or $( ) ask the user first; if "
+            "the user says no, do not try it another way. A command sees your edits, so check them with it, and never "
             "say that something works when you have not seen it work. ", x->commands);
     else
         ai_strbuf_puts(out, "You cannot run commands, so do not say that something compiles or "

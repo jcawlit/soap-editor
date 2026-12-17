@@ -63,7 +63,7 @@ soap src/main.c # edit a file
 | `@file` in the Prompt, `gac`, `gam`, `za` | Pin files, list the pins, switch STAGE / PLAN mode, open a tool call |
 | `:ai diff`: `a` `x` `r` `A`, `]c` `[c`, `gf` | Review the model's edits: accept, reject, reject and say why, accept the file. It works in a git worktree of its own; what you accept is written to your files, not staged |
 | `gal`, `gax`; `:ai resume` | Accept all its edits, or drop them all; go on with those an earlier session left |
-| `RUN?` at the bottom: `y` `a` `n` | The model asks to run a command: once, for the session, no. Which commands may run, or ask, is in `~/.config/soap/ai.conf`; nothing else does, and never through a shell. `Ctrl+c` stops it |
+| `RUN?` at the bottom: `y` `s` `n` | The model asks to run a command line: once, add it to the mission's scope, no. It runs with /bin/sh in the model's copy; what may run without asking is in `~/.config/soap/ai.conf` and the Mission Brief, and the network, paths outside and secrets always ask. `Ctrl+c` stops it |
 | `:keys` | Edit keybindings (`~/.config/soap/keys.conf`, applied on `:w`) |
 
 To use `jj` as Escape, run `:keys`, find the `[insert]` section, set

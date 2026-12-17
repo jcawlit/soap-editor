@@ -20,7 +20,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
    ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_event.c ─► ai_json.c
    │     ├─► ai_poll.c (pipes, ticks);  ai_run.c, ai_approve.c (commands) ─► ai_proc.c
-   │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c, runner.c (splitting)
+   │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy*.c ─► ai_shell.c, ai_brief.c, ai_ignore.c
    │     └─► ai_review.c, ai_work.c ─► ai_review_text.c ─► ai_diff.c ─► linediff.c
    │           └─► ai_worktree.c, ai_changes.c, ai_land.c, ai_snapshot.c, ai_manifest.c ─► ai_git.c ─► ai_proc.c;  ai_fs.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
@@ -96,7 +96,9 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_cmd.c`, `ai_files.c` | `:ai` with its subcommands and keys; reading and creating `ai.conf` / `.soap-ai.conf` | The config format |
 | `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
 | `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
-| `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. Which commands run: splitting, refusing shell syntax, deny / ask / allow, what asks anyway. Pure | Files, processes |
+| `ai_shell.c` | A command line as sh reads it: segments, words, redirections; refuses hidden characters; marks what sh would expand. Pure | Whether it may run |
+| `ai_policy_exec.c` | Which command lines run, ask or are refused: network, privileges, paths, secrets, run scope, read-only pipe filters; what `[s]` adds to the scope. Pure | Files, processes |
+| `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. `[exec]`'s deny / ask / allow is in `ai_config.c`. Pure | Files, processes |
 | `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_request_claude.c`, `ai_age.c`, `ai_context.c`, `ai_config.c`, `ai_settings.c`, `ai_models.c`, `ai_sse.c`, `ai_event.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`: the file, what each setting accepts, which model on which server a role stands for; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
@@ -369,21 +371,34 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
 ## How the AI runs a command
 
 ```
-run_cmd ─► ai_exec_check(): ai_policy_split() ─► ai_policy_exec() ─► hidden files, links
+run_cmd ─► ai_exec_check(): ai_shell_parse() ─► ai_policy_exec() ─► hidden files, patterns
              │ refused: an error is the result
              ▼
-        ai_run_call() ─► AI_APPROVE ─ y, a ─► ai_run_start() ─► AI_RUNNING ─► deliver() ─► AI_TOOLS
+        ai_run_call() ─► AI_APPROVE ─ y, s ─► ai_run_start() ─► AI_RUNNING ─► deliver() ─► AI_TOOLS
 ```
 
-- **No shell, at any point.** `ai_policy_split()` looks at the raw bytes first and
-  refuses `;`, `|`, `&`, `<`, `>`, a backtick, `$(`, line breaks, control characters and
-  characters that cannot be seen, quoted or not. Then `runner_split_args()` makes the
-  `argv` for `execvp()`. `ai_policy_show()` turns it back into text so that two different
-  commands never look the same; the bar and "allow session" use that text.
+- **A scoped shell.** The line runs as `/bin/sh -c LINE` in the AI's worktree: the one
+  place where soap hands a string to a shell, so it is read first as sh would read it.
+  `ai_shell_parse()` refuses control characters (but tab and line break) and characters
+  that cannot be seen, quoted or not, then splits outside quotes at `;`, `&&`, `||`, `|`
+  and line breaks into segments of words and redirections. Whatever sh would expand or
+  treat specially (`$VAR`, `$(`, backquotes, `( )`, a lone `&`, here-documents, `#`)
+  sets `odd`: then the words cannot be trusted and the line asks. The test fuzzes it:
+  what is read, written out again with `ai_policy_show()`, reads the same.
+- **The policy** (`ai_policy_exec.c`, pure) looks at each segment: the network,
+  privileges and publishing (`hard()`, also behind `env`, `xargs`, `timeout`), words and
+  redirection files that lead outside or look like secrets, then whether the program is
+  in scope: `[exec]` allow, or a run entry of the Brief (`ai_brief_may_run()`). A
+  downstream filter of a pipe that only reads (`safe_filter()`) needs neither. The
+  strictest verdict wins; `scopable` marks an ASK whose only reason is the scope, which
+  `[s]` fixes with `ai_policy_scope()` → `ai_brief_add_run()`. `ai_exec.c` adds what
+  needs the disk: files hidden from the AI, links that lead out, and what a pattern
+  stands for (`glob()` in the AI's folder).
 - **Tiers.** `ai_config_tier()` takes the strictest match, and a project's
   `.soap-ai.conf` can only make it stricter. `ai_run_start()` asks the policy again,
   because the mode may have changed while the question was open.
-- **The process** is an `AiProc`: `fork()`, `setpgid(0, 0)`, `execvp()`, and one
+- **The process** is an `AiProc`: `fork()`, `setpgid(0, 0)`, `execvp("/bin/sh")`, no
+  API key in the environment, stdin closed, and one
   `O_NONBLOCK` pipe for stdout and stderr. It uses curl's slots in `main.c`'s `poll()`;
   the two never run together. While a command runs, `poll()` wakes every 100 ms to see
   whether it ended, since a child of it may hold the pipe open. The question itself

@@ -103,6 +103,9 @@ const char *ai_config_template(void); /* a commented ai.conf with the defaults *
 /* The tier of a command. Not listed means denied; the project's opinion only
  * counts where it is stricter. */
 AiTier ai_config_tier(const AiConfig *c, const char *const *argv);
+/* The same, but what the user's ai.conf does not list is ALLOW, unless the
+ * project's file says otherwise; *listed says whether it lists it. */
+AiTier ai_config_listed(const AiConfig *c, const char *const *argv, int *listed);
 /* Does [exec] plan list it? (Its tier must be ALLOW as well.) */
 int ai_config_in_plan(const AiConfig *c, const char *const *argv);
 /* Make the model with this role the one in use. */

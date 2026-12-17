@@ -66,7 +66,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
 - Check every malloc and system call. Comment who frees memory when it
   is not obvious ("owned here", "caller frees").
 - External programs: fork + execvp with an argument array (runner.c),
-  never a shell, never user text in a shell string.
+  never a shell, never user text in a shell string. The one exception is
+  the AI's run_cmd, a line for /bin/sh that ai_shell.c and
+  ai_policy_exec.c check first (docs/HACKING.md).
 - No hidden globals: state lives in SoapEditor (src/soap.h). (term.c's
   terminal state is the one exception.)
 - Pure logic (parsing, buffer edits, layout maths) stays apart from I/O
@@ -137,8 +139,10 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_brief.c        the Mission Brief: its text, its scope;
                       ai_brief_update.c is update_brief (pure)
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
-    ai_policy.c ai_ignore.c   which files are hidden, which commands may
-                      run; .gitignore syntax (pure)
+    ai_policy.c ai_ignore.c   which files are hidden; .gitignore
+                      syntax (pure)
+    ai_shell.c        run_cmd's line as sh reads it (pure)
+    ai_policy_exec.c  which lines run, ask or are refused (pure)
     ai_chat.c         the conversation; ai_chat_text.c shows it,
                       ai_request.c and ai_request_claude.c make the
                       JSON, ai_age.c leaves out old results,

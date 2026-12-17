@@ -35,6 +35,7 @@ int ai_session_start(SoapEditor *ed)
     ai->conf = conf;
     ai->curl = "curl";
     ai->mode = AI_STAGE;
+    ai_brief_init(&ai->brief);
     if (ai_ui_make_buffers(ai) == 0) {
         ai_review_refresh(ed);
         ai_work_find_saved(ed);
@@ -53,6 +54,7 @@ void ai_free(SoapEditor *ed)
         return;
     ai_transport_free(&ai->net);
     ai_run_free(&ai->run);
+    ai_brief_free(&ai->brief);
     ai_chat_free(&ai->chat);
     ai_context_free(&ai->pins);
     ai_work_end(ed);
@@ -86,8 +88,12 @@ static AiExtras extras(const AiSession *ai, AiStrBuf *tools, AiStrBuf *commands)
 {
     int stage = ai->mode == AI_STAGE;
     if (ai->conf.tools) {
-        ai_tools_json(tools, ai->conf.api, stage, ai_tools_exec(&ai->conf, stage));
+        ai_tools_json(tools, ai->conf.api, stage, ai_tools_exec(&ai->conf, &ai->brief, stage));
         ai_policy_commands(&ai->conf, !stage, commands);
+        if (stage && ai->brief.run.len) {
+            ai_strbuf_puts(commands, commands->len ? ", " : "");
+            ai_brief_list(&ai->brief.run, commands);
+        }
     }
     return (AiExtras){ .tools = tools->s, .stage = stage, .commands = commands->s };
 }
@@ -342,7 +348,7 @@ int ai_clear(SoapEditor *ed)
     ai_chat_free(&ai->chat);
     ai_context_forget(&ai->pins);
     ai->plan_sent = 0;
-    ai_strbuf_free(&ai->run.granted); /* a new session, as far as the user can tell */
+    ai_brief_free(&ai->brief); /* a new session, as far as the user can tell */
     ai->failed = 0;
     ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;

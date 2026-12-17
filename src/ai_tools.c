@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ai_brief.h"
 #include "ai_json.h"
 #include "ai_outline.h"
 #include "runner.h"
@@ -186,10 +187,7 @@ static void run_cmd(Call *c)
     AiToolResult *r = c->r;
     if (arg(c, "cmd", 0, &cmd) == 0 && ai_exec_check(c->env, &c->fs, &cmd, r, &why) < 0)
         fail(r, why.len ? why.s : "out of memory");
-    if (r->argv)
-        ai_policy_show((const char *const *)r->argv, &r->title);
-    else
-        ai_strbuf_add(&r->title, ai_strbuf_str(&cmd), cmd.len);
+    ai_strbuf_add_line(&r->title, ai_strbuf_str(&cmd), cmd.len, 200);
     ai_strbuf_free(&cmd);
     ai_strbuf_free(&why);
 }
@@ -255,10 +253,11 @@ static const struct {
     { "delete_file", IN_STAGE, delete_file, "Delete a file of the project.",
       OBJECT(PATH) NEEDS("\"path\"") },
     { "run_cmd", IF_EXEC, run_cmd,
-      "Run one program in the project's folder and get its output (stdout and stderr) and exit "
-      "status. There is no shell: no pipes, redirections, ; or &&, and * and $NAME stay as "
-      "they are. Quotes group words. It has no input and 10 minutes. It sees your edits.",
-      OBJECT(STRING("cmd", "For example: git log --oneline -5")) NEEDS("\"cmd\"") },
+      "Run a command line with /bin/sh in the project's folder and get its output (stdout and "
+      "stderr) and exit status. Pipes, &&, || and ; work; $VAR, $( ), backquotes and paths "
+      "outside the project ask the user first. It has no input and 10 minutes. It sees your "
+      "edits.",
+      OBJECT(STRING("cmd", "For example: make test 2>&1 | tail -20")) NEEDS("\"cmd\"") },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
 
@@ -275,12 +274,12 @@ int ai_tool_works(const char *name, int stage, int exec)
     return 0;
 }
 
-int ai_tools_exec(const AiConfig *conf, int stage)
+int ai_tools_exec(const AiConfig *conf, const AiBrief *brief, int stage)
 {
     AiStrBuf list = { 0 }; /* freed below */
     if (conf)
         ai_policy_commands(conf, !stage, &list);
-    int any = list.len > 0;
+    int any = list.len > 0 || (conf && stage && brief && brief->run.len);
     ai_strbuf_free(&list);
     return any;
 }
@@ -325,7 +324,7 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
     Call c = { .env = env, .r = r };
     AiStrBuf why = { 0 }; /* freed below */
     size_t i = 0;
-    int exec = ai_tools_exec(env->conf, env->stage);
+    int exec = ai_tools_exec(env->conf, env->brief, env->stage);
     *r = (AiToolResult){ 0 };
     while (i < NTOOLS && strcmp(tools[i].name, name) != 0)
         i++;
@@ -358,6 +357,6 @@ void ai_tool_result_free(AiToolResult *r)
     ai_strbuf_free(&r->brief);
     ai_strbuf_free(&r->secrets);
     ai_strbuf_free(&r->intent);
-    runner_free_args(r->argv);
-    r->argv = NULL;
+    free(r->cmd);
+    r->cmd = NULL;
 }

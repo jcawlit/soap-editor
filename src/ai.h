@@ -24,6 +24,7 @@
 
 #include <poll.h>
 
+#include "ai_brief.h"
 #include "ai_chat.h"
 #include "ai_context.h"
 #include "ai_run.h"
@@ -47,6 +48,7 @@ typedef struct AiSession {
     AiChat chat;         /* the truth; the Transcript shows it */
     AiTransport net;
     AiRun run;           /* the command for run_cmd */
+    AiBrief brief;       /* the Mission Brief: what runs without asking */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with the messages; the drawer lists them */
     unsigned long long plan_sent; /* a hash of the Plan the model has; 0 = none */

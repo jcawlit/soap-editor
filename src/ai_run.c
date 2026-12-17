@@ -9,7 +9,6 @@
 #include "ai_ui.h"
 #include "editor.h"
 #include "editor_refresh.h"
-#include "runner.h"
 
 #define PUMP_BYTES (64u << 10) /* read at once, so that keys get their turn */
 #define REST_BYTES (1u << 20)  /* read at most after the program has ended */
@@ -62,8 +61,8 @@ static void find_unseen(SoapEditor *ed)
 
 static void forget(AiRun *run)
 {
-    runner_free_args(run->argv);
-    run->argv = NULL;
+    free(run->cmd);
+    run->cmd = NULL;
     ai_strbuf_free(&run->shown);
     ai_strbuf_free(&run->unseen);
     ai_strbuf_free(&run->out);
@@ -76,7 +75,6 @@ void ai_run_free(AiRun *run)
 {
     ai_proc_kill(&run->proc);
     forget(run);
-    ai_strbuf_free(&run->granted);
 }
 
 static void put_output(const AiRun *run, AiStrBuf *out)
@@ -137,30 +135,44 @@ void ai_run_call(SoapEditor *ed, AiToolResult *r)
 {
     AiRun *run = &ed->ai->run;
     forget(run);
-    run->argv = r->argv;
-    r->argv = NULL;
+    run->cmd = r->cmd;
+    r->cmd = NULL;
     run->asks = r->asks;
-    ai_policy_show((const char *const *)run->argv, &run->shown);
+    run->scopable = r->scopable;
+    ai_strbuf_puts(&run->shown, run->cmd);
     find_unseen(ed);
     if (run->shown.oom || run->unseen.oom)
         fail_call(ed, "out of memory", "out of memory");
-    else if (!run->asks || ai_strbuf_has_line(&run->granted, run->shown.s, run->shown.len))
+    else if (!run->asks)
         ai_run_start(ed);
     else
         ed->ai->state = AI_APPROVE;
+}
+
+/* Still allowed? The mode may have changed while the question was open. */
+static const char *refused(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    AiShell sh; /* freed below */
+    const char *why;
+    if (ai_shell_parse(&sh, ai->run.cmd, strlen(ai->run.cmd), &why) < 0)
+        return why;
+    AiExec e = ai_policy_exec(&ai->conf, &ai->brief, &sh, ai->mode == AI_PLAN);
+    ai_shell_free(&sh);
+    return e.tier == AI_TIER_DENY ? e.why : NULL;
 }
 
 void ai_run_start(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     AiRun *run = &ai->run;
-    /* The mode may have changed while the question was open. */
-    AiExec e = ai_policy_exec(&ai->conf, (const char *const *)run->argv, ai->mode == AI_PLAN);
-    AiSpawn s = { .argv = run->argv, .cwd = ai_tool_env(ed).root, .merge = 1,
+    char *argv[] = { "/bin/sh", "-c", run->cmd, NULL };
+    AiSpawn s = { .argv = argv, .cwd = ai_tool_env(ed).root, .merge = 1,
                   .drop_env = ai->conf.api_key_env[0] ? ai->conf.api_key_env : NULL };
+    const char *why = refused(ed);
     find_unseen(ed);
-    if (e.tier == AI_TIER_DENY) {
-        fail_call(ed, e.why, "not allowed");
+    if (why) {
+        fail_call(ed, why, "not allowed");
         return;
     }
     if (ai_proc_start(&run->proc, &s) < 0) {
@@ -181,10 +193,28 @@ void ai_run_refuse(SoapEditor *ed)
                   "it, or ask what to do", "refused");
 }
 
-void ai_run_grant(SoapEditor *ed)
+int ai_run_scope(SoapEditor *ed)
 {
-    AiRun *run = &ed->ai->run;
-    ai_strbuf_printf(&run->granted, "%s\n", ai_strbuf_str(&run->shown));
+    AiSession *ai = ed->ai;
+    AiShell sh; /* freed below */
+    AiStrBuf add = { 0 }; /* freed below */
+    const char *why;
+    int rc = -1;
+    if (ai_shell_parse(&sh, ai->run.cmd, strlen(ai->run.cmd), &why) < 0)
+        return -1;
+    ai_policy_scope(&ai->conf, &ai->brief, &sh, &add);
+    ai_shell_free(&sh);
+    for (size_t i = 0; !add.oom && i < add.len; rc = 0) {
+        char *nl = memchr(add.s + i, '\n', add.len - i);
+        *nl = '\0';
+        if (ai_brief_add_run(&ai->brief, add.s + i) < 0) {
+            rc = -1;
+            break;
+        }
+        i = (size_t)(nl - add.s) + 1;
+    }
+    ai_strbuf_free(&add);
+    return rc;
 }
 
 /* ---- while it runs -------------------------------------------------------------------------------- */

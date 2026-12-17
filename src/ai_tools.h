@@ -24,6 +24,7 @@ typedef struct {
     AiWorktree *work;   /* where edits go; may be NULL without `stage` */
     int stage;          /* STAGE mode: edit_file and the like are there too */
     const AiConfig *conf; /* which commands may run; NULL = none */
+    const struct AiBrief *brief; /* RUN mode: its run entries run without asking; may be NULL */
 } AiToolEnv;
 
 typedef struct {
@@ -35,8 +36,9 @@ typedef struct {
     int failed;
     int edited;       /* a file has changed */
     size_t most;      /* bytes of `text` that are sent; 0 = AI_RESULT_MAX */
-    char **argv;      /* run_cmd: this is to be run, and `text` is empty; owned */
+    char *cmd;        /* run_cmd: this line is to be run by sh, and `text` is empty; owned */
     const char *asks; /* ...after asking the user; why */
+    int scopable;     /* ...only because it is not in the mission's run scope */
 } AiToolResult;
 
 /* Run a call. Always fills in a result; free it. */
@@ -45,7 +47,8 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
 void ai_tool_result_free(AiToolResult *r);
 /* The request's "tools": a JSON array. `exec`: some command may run. */
 void ai_tools_json(AiStrBuf *out, AiApi api, int stage, int exec);
-int ai_tools_exec(const AiConfig *conf, int stage); /* may any? */
+/* May any command run? In RUN mode (`stage`) the Brief's run entries count. */
+int ai_tools_exec(const AiConfig *conf, const struct AiBrief *brief, int stage);
 /* Does this tool need a place to work in (ai_worktree_open())? */
 int ai_tool_works(const char *name, int stage, int exec);
 
@@ -80,7 +83,7 @@ int ai_edit_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, AiEditFn
 int ai_write_file(const AiToolEnv *env, const AiFs *fs, const AiPath *p, const AiStrBuf *text,
                   AiToolResult *r, AiStrBuf *why);
 int ai_delete_file(const AiToolEnv *env, const AiPath *p, AiToolResult *r, AiStrBuf *why);
-/* Check a command: r->argv and r->asks. 0, or -1 + why. */
+/* Check a command line: r->cmd, r->asks, r->scopable. 0, or -1 + why. */
 int ai_exec_check(const AiToolEnv *env, AiFs *fs, const AiStrBuf *cmd, AiToolResult *r,
                   AiStrBuf *why);
 

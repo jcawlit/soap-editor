@@ -172,31 +172,61 @@ command changed or deleted in other files.
 
 ## Let it run commands
 
-The model has a tool run_cmd for the commands that `[exec]` in ai.conf
-lists. A command belongs to an entry if it starts with the same words:
+The model has a tool run_cmd. It writes a command line, and /bin/sh runs
+it in the model's copy of the project, so pipes, && and ; work:
+
+    make test 2>&1 | tail -20
+    make && ./soap --version
+
+Each program in the line must be in scope; what is not asks you first.
+In scope is what `[exec]` in ai.conf allows, and what starts like one of
+the `run` entries of the Mission Brief (`run = make, make test`). After a
+| filters that only read need neither: head, tail, grep, rg, wc, sort,
+uniq, cut, tr, cat, nl, tee, sed -n and awk (not with -i, -o, -f,
+system() and the like, which make them do more).
 
     [exec]
     allow = git status, git diff, git log    # run at once
-    ask   = make                             # you are asked each time
+    ask   = make install                     # you are asked each time
     deny  = git push                         # never
     plan  = git status                       # also in PLAN mode
 
-deny beats ask, ask beats allow, and what is not listed is refused. In
-PLAN mode only what is under both plan and allow can run; an empty plan
-means nothing. Without any entry the model has no such tool.
+An entry matches a command that starts with the same words. deny beats
+ask, ask beats allow. Without `[exec]` entries or Brief `run` entries
+the model has no such tool.
 
-When it asks, the two bottom rows show exactly what would run:
+Whatever ai.conf and the Brief say, a line asks you first if
 
-     RUN?  make test
-    [y] run once  [a] allow session  [n] deny
+- it reaches the network or another machine: curl, wget, ssh, scp, sftp,
+  rsync, nc, socat, ftp, telnet, gh, docker, podman, git push, git remote,
+  npm publish, cargo publish (also behind env, xargs, timeout ...)
+- it wants more privileges: sudo, su, doas
+- a word or a > < file points outside the project: /etc/x, ~/x, ../x,
+  or a link that leads out (> /dev/null is fine)
+- it names a file that may hold secrets (.env, *.pem, *.key, id_*,
+  .netrc), or one the model may not see; also through a pattern such as
+  *.log or .*
+- it uses what soap does not follow: $VAR, $( ), backquotes, ( ), a
+  lone &, here-documents, a # comment
+
+Characters that would make the line look like something else (control
+characters, right-to-left marks, zero-width spaces) are refused.
+
+When it asks, the two bottom rows show exactly what would run, and why:
+
+     RUN?  pytest -x tests/
+    [y] run once  [s] add to mission scope  [n] deny  ·  it is not in the mission's run scope
 
     y              run it this time
-    a              and do not ask again about exactly these words, until
-                   `:ai clear` or until soap closes
+    s              run it, and add the program to the Brief's run entries
+                   (pytest; cargo test for programs with subcommands), so
+                   that it does not ask again; only when that is the only
+                   reason it asks. :ai clear forgets it
     n, Esc         no; the model is told and goes on without it
     Ctrl+c         no, and stop the whole turn
-    v              if it is too long for the row: show all of it. j and k
-                   move; y and a work once you have seen the end
+    v              if it is too long for the row or has several lines:
+                   show all of it. j and k move; y and s work once you
+                   have seen the end
 
 These keys are fixed, and all others do nothing. The question comes only
 while the AI workspace is on the screen in NORMAL; until then the status
@@ -204,16 +234,9 @@ bar says "asks!" and the top bar marks the workspace: [2: ai !]. Keys
 pressed just as it appears do not count, so a y meant for something else
 is no answer.
 
-Quotes in the row show where a word begins and ends: 'a b' is one word.
-There is no shell. A command with ; | & < > ` or $( in it, or with a
-line break, is refused, even inside quotes, and * or $HOME stay as they
-are. To run something longer, put it into a script or the Makefile,
-read it, and allow that.
-
-An allowed command asks all the same if one of its words points outside
-the project (/etc/x, ~/x, ../x, or a link that leads out), names a file
-the model may not see (.env), or looks like an output file (-o x,
---output=x).
+In PLAN mode commands run in your own files:
+only what `[exec]` lists under both plan and allow, read-only filters
+after a |, nothing that writes a file and no shell syntax beyond quotes.
 
 A command runs in the model's copy of the project and sees its edits, so
 the model can build and test them before you look. What the command
@@ -232,7 +255,7 @@ you interrupted it, so just write what to do instead and send.
 
 This is a check, not a sandbox. A program you allow can do all that you
 can do, also outside the copy, and make or a test runs code the model may
-have written. Links
+have written. The API key is not in its environment. Links
 made by a command, options such as -I/usr, and what a script does inside
 are not looked at. `git -C . push` does not start with "git push": so
 allow few, exact commands (git status) rather than whole programs (git).
