@@ -175,6 +175,7 @@ static void fail_turn(SoapEditor *ed, const char *why)
     ai_add_note(ed, AI_NOTE, ai_strbuf_str(&note));
     editor_error(ed, "AI: %s  (send again with an empty Prompt)", ai_strbuf_str(&note) + 7);
     ai_strbuf_free(&note);
+    ai_steer_return(ed);
     ai_ui_notify(ed, 1);
 }
 
@@ -205,6 +206,17 @@ static void end_turn(SoapEditor *ed)
     else if (!answered)
         ai_add_note(ed, AI_NOTE, "The model answered with no text");
     tell_staged(ed);
+    if (ai->steer.len) { /* the user said more meanwhile: the next turn */
+        ai->chat.step++;
+        ai->steps = 0;
+        if (ai_agent_step(ed) == 0)
+            return;
+        char why[SOAP_MSG_MAX];
+        memcpy(why, ed->msg, sizeof why);
+        why[sizeof why - 1] = '\0';
+        fail_turn(ed, why);
+        return;
+    }
     ai_ui_notify(ed, 0);
 }
 

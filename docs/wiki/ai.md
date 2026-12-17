@@ -35,6 +35,10 @@ For a local server that needs no key:
     i              write in the Prompt (bottom left); Enter is a new line
     Esc, Enter     send it: in NORMAL, Enter in the Prompt sends
     Ctrl+c         stop the answer or the command; then say how to go on
+    send, while it works   steer it: what you send is queued, shown as
+                   "↳ queued steer: ...", and goes with its next request.
+                   If it finishes first, it answers that next; Ctrl+c
+                   puts the text back in the Prompt
     gas, :ai send  send it too, from any window of the AI workspace
     :ai inspect    show exactly what would be sent now, and its size
     :ai clear      forget the conversation (the Prompt and pins stay);

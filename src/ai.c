@@ -60,6 +60,7 @@ void ai_free(SoapEditor *ed)
     ai_work_end(ed);
     ai_strbuf_free(&ai->error);
     ai_strbuf_free(&ai->allowed);
+    ai_strbuf_free(&ai->steer);
     ai_strbuf_free(&ai->allowed_due);
     ai_ui_drop_buffers(ai);
     free(ai->root);
@@ -130,9 +131,7 @@ static int build(SoapEditor *ed, AiStrBuf *out)
     return rc;
 }
 
-/* Add the user's message, with what is pinned and news to the model. 0, or
- * -1 + message: then nothing was added. */
-static int add_message(SoapEditor *ed, const char *text, size_t len)
+int ai_add_message(SoapEditor *ed, const char *text, size_t len)
 {
     AiChat *c = &ed->ai->chat;
     if (ai_chat_add(c, AI_USER, text, len) < 0) {
@@ -179,7 +178,7 @@ int ai_next_request(SoapEditor *ed, AiStrBuf *out)
     int rc = -1;
     if (ai_config_load(ed, ai->root, &ai->conf) == 0 && (text = draft(ed, &len)) != NULL &&
         ai_pin_mentions(ed, text, len, &sent.pins) == 0) {
-        if (!len || add_message(ed, text, len) == 0)
+        if (!len || ai_add_message(ed, text, len) == 0)
             rc = build(ed, out);
         ai_chat_truncate(c, was.n); /* only to see what it would look like */
         c->aged = was.aged;
@@ -196,7 +195,7 @@ int ai_agent_step(SoapEditor *ed)
     AiSession *ai = ed->ai;
     AiStrBuf payload = { 0 }; /* the transport takes it; freed here if not */
     char err[200];
-    if (ai_budget_spent(ed))
+    if (ai_budget_spent(ed) || ai_steer_take(ed) < 0)
         return -1;
     int rc = build(ed, &payload);
     if (rc == 0 &&
@@ -238,7 +237,7 @@ static int send_text(SoapEditor *ed, const char *text, size_t len)
     Sent sent = { .brief = ai->brief_sent, .withdrawn = ai->withdrawn }; /* freed or put back here */
     if (ai_pin_mentions(ed, text, len, &sent.pins) < 0)
         return -1;
-    int added = add_message(ed, text, len) == 0, rc = -1;
+    int added = ai_add_message(ed, text, len) == 0, rc = -1;
     if (added) {
         ai->chat.step++;
         ai->steps = 0;
@@ -274,6 +273,16 @@ static int busy(SoapEditor *ed)
     return 1;
 }
 
+/* Sent while the AI works: it goes with the next request. */
+static int queue(SoapEditor *ed)
+{
+    size_t len;
+    char *text = draft(ed, &len); /* owned here */
+    int rc = !text ? -1 : len ? ai_steer_queue(ed, text, len) : (busy(ed), -1);
+    free(text);
+    return rc;
+}
+
 int ai_send(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
@@ -281,6 +290,8 @@ int ai_send(SoapEditor *ed)
         editor_error(ed, ":ai opens AI mode");
         return -1;
     }
+    if (ai_steer_busy(ai->state))
+        return queue(ed);
     if (busy(ed))
         return -1;
     AiConfig conf; /* read again, so that edits to ai.conf count at once */
@@ -323,6 +334,7 @@ int ai_interrupt(SoapEditor *ed)
         return 0;
     ai_approve_close(ed);
     ai_ui_mark(ed, ALERT_NONE); /* no question any more */
+    ai_steer_return(ed);
     if (ai->state != AI_STOPPING) {
         AiState was = ai->state;
         ai->state = was == AI_STREAMING || was == AI_RUNNING ? AI_STOPPING : AI_IDLE;
@@ -362,6 +374,7 @@ int ai_clear(SoapEditor *ed)
     ai->brief_sent = 0;
     ai->failed = 0;
     ai->launched = 0;
+    ai_strbuf_free(&ai->steer);
     ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;
     ai_ui_rebuild(ed);

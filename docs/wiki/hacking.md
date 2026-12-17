@@ -115,6 +115,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_mention.c      @file #selection @output @term, pinned text
     ai_mission.c      the Brief's window: read in, written back
     ai_launch.c       Go and /run: a clean slate, the budget
+    ai_steer.c        what you send while it works: queued for its next request
     ai_views.c        the drawer (gac), the log, za
     ai_ui.c           its windows and the workspace's mark
     ai_text.c         the text in its buffers, cursors that follow

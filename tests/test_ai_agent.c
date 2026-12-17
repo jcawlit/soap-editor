@@ -543,6 +543,43 @@ static void test_ai_mention_tools(void)
     finish(ed);
 }
 
+/* What the user sends while the AI works is queued, shown, and goes with
+ * the next request; if the turn ends first it starts the next; Ctrl+c gives
+ * it back. */
+static void test_ai_steer(void)
+{
+    SoapEditor *ed = agent_editor();
+    answer(1, CALL(0, "r1", "read_file", "{\\\"path\\\":\\\"code.c\\\"}"));
+    answer(2, DELTA("Read it, and c too."));
+    ask(ed, "read code.c");
+    CHECK(ed->ai->state == AI_STREAMING);
+    ask(ed, "also look at c");                             /* while it works */
+    CHECK(has(transcript(ed), "↳ queued steer: also look at c") && has(ed->msg, "Queued"));
+    CHECK_STR(text_of(ed->ai->prompt), "");
+    ask(ed, "and b");
+    CHECK(spin(ed) && !ed->ai->failed && !ed->ai->steer.len);
+    const char *b = body(2);
+    CHECK(has(b, "\"role\":\"tool\"") && has(b, "also look at c\\n\\nand b"));
+    CHECK(!has(body(1), "also look at c"));
+    CHECK(has(transcript(ed), "Read it, and c too."));
+
+    answer(3, DELTA("Done."));                             /* the turn ends first */
+    answer(4, DELTA("Sure, b."));
+    ask(ed, "one");
+    ask(ed, "two");
+    CHECK(spin(ed) && !ed->ai->failed);
+    CHECK(has(body(4), "two") && !has(body(3), "two") && has(transcript(ed), "Sure, b."));
+
+    answer(5, DELTA("slow"));                              /* Ctrl+c gives it back */
+    ask(ed, "three");
+    ask(ed, "four");
+    ai_interrupt(ed);
+    CHECK(spin(ed) && !ed->ai->steer.len);
+    CHECK_STR(text_of(ed->ai->prompt), "four");
+    CHECK(has(transcript(ed), "back in the Prompt"));
+    finish(ed);
+}
+
 void run_ai_agent_tests(void)
 {
     RUN(test_ai_agent_loop);
@@ -551,6 +588,7 @@ void run_ai_agent_tests(void)
     RUN(test_ai_agent_interrupt);
     RUN(test_ai_fold_keys);
     RUN(test_ai_brief_window);
+    RUN(test_ai_steer);
     RUN(test_ai_drawer);
     RUN(test_ai_mention_rules);
     RUN(test_ai_mention_tools);

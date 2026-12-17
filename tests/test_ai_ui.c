@@ -778,13 +778,16 @@ static void test_ai_enter(void)
     CHECK_STR(text_of(ed->ai->prompt), "");
     type(ed, "ilater");
     keymap_handle(ed, KEY_ESC);
-    keymap_handle(ed, KEY_ENTER);                       /* one at a time; the draft stays */
-    CHECK(ed->msg_error && strstr(ed->msg, "still answering"));
-    CHECK_STR(text_of(ed->ai->prompt), "later");
+    keymap_handle(ed, KEY_ENTER);                       /* queued for the next request */
+    CHECK(!ed->msg_error && strstr(ed->msg, "Queued"));
+    CHECK_STR(text_of(ed->ai->prompt), "");
     CHECK(spin(ed));
     CHECK(strstr(read_file(tmp_path("ai/body")), "one\\n\\ntwo") != NULL);
+    CHECK(strstr(read_file(tmp_path("ai/body")), "later") != NULL);
 
     ed->ai->curl = fake_curl("exit 3");
+    type(ed, "iagain");
+    keymap_handle(ed, KEY_ESC);
     keymap_handle(ed, KEY_ENTER);
     CHECK(spin(ed) && ed->ai->failed);
     ed->ai->curl = fake_curl(TAKE_BODY "cat \"$d/sse\"" OK_STATUS);

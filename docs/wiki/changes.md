@@ -25,6 +25,8 @@ you change something you can see or use (:wiki wiki shows how).
   TASK launches a task at once. See :wiki ai
 - The Brief's budget (steps and tokens) stops a mission that runs too
   long; its model line picks the model for RUN. See :wiki ai
+- Steer it while it works: a message sent meanwhile is queued, shown in
+  the Transcript, and goes with its next request. See :wiki ai
 
 ## 2026-12-16 — AI mode: several models and servers
 

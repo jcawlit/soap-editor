@@ -53,6 +53,7 @@ typedef struct AiSession {
     AiTransport net;
     AiRun run;           /* the command for run_cmd */
     AiBrief brief;       /* the Mission Brief: what runs without asking */
+    AiStrBuf steer;      /* what the user sent while the AI worked: the next request takes it */
     int launched;        /* the Brief was launched: its budget counts */
     long mission_steps;  /* requests since the launch */
     long mission_tokens; /* tokens since then that the server did not have yet */
@@ -102,6 +103,16 @@ int ai_send(SoapEditor *ed);           /* the Prompt; 0, or -1 + message */
 int ai_interrupt(SoapEditor *ed);      /* Ctrl+c: 1 if there was something to stop */
 int ai_clear(SoapEditor *ed);          /* forget the conversation */
 int ai_agent_step(SoapEditor *ed);     /* send the conversation as it is; 0, or -1 + message */
+/* Add the user's message, with what is pinned and news to the model. 0, or
+ * -1 + message: then nothing was added. */
+int ai_add_message(SoapEditor *ed, const char *text, size_t len);
+
+/* ---- ai_steer.c: what the user says while the AI works ---- */
+int ai_steer_busy(AiState s);          /* would a send now be queued? */
+/* Queue it, say so in the Transcript, empty the Prompt: 0, or -1 + message. */
+int ai_steer_queue(SoapEditor *ed, const char *text, size_t len);
+int ai_steer_take(SoapEditor *ed);     /* the queue becomes a message: 0, or -1 + message */
+void ai_steer_return(SoapEditor *ed);  /* the turn is over: the queue goes back to the Prompt */
 
 /* ---- ai_launch.c: from SCOPE to RUN ---- */
 int ai_go(SoapEditor *ed);             /* launch the Brief, anew; 0, or -1 + message */
