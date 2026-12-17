@@ -1,8 +1,9 @@
 # Git — branch, changed files, staging and diffs in the sidebar
 
-Open soap anywhere inside a git repository and the sidebar shows its
-state. Without git, or outside a repository, the sidebar is just the
-file tree.
+In short: inside a git repository the sidebar shows the branch and
+marks changed files (M modified, S staged, ? new, U conflict). In the
+sidebar, c lists only the changes, s stages or unstages, v shows the
+diff. Without git the sidebar is just the file tree.
 
 ## What the sidebar shows
 

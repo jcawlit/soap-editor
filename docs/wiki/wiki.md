@@ -23,9 +23,14 @@ Pages are the Markdown files in docs/wiki/; the file name is the page name.
 1. Create docs/wiki/NAME.md (lower-case letters, digits, - and _).
 2. First line: `# Title — one-line summary`. It is shown in the page list
    and searched.
-3. Write plain text; it is shown as is. Keep lines under ~78 columns.
+3. Then "In short:" and three to five lines: what it is and the one
+   thing to do. Someone should get the idea without reading further.
+4. Then sections of keys or commands, one line each. One page per
+   feature, ideally under ~120 lines: split a bigger one (ai, ai-brief,
+   ai-squad ...) and link the parts from the first.
+5. Write plain text; it is shown as is. Keep lines under ~78 columns.
    Mention other pages as `:wiki other-page` so Enter can open them.
-4. `make`. The page is in the binary and in `:wiki`.
+6. `make`. The page is in the binary and in `:wiki`.
 
 ## Log a change
 

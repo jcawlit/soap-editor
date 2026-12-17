@@ -1,5 +1,10 @@
 # Terminal — run code: Ctrl+t, :term, :run, :make
 
+In short: Ctrl+t opens your shell in a window. Ctrl+\ (or Ctrl+h/j/k/l)
+leaves it; then its output scrolls, searches (/) and yanks (y) like a
+file, and i types into it again. :run and :make show a command's output
+with Enter on errors.
+
 ## A shell inside soap
 
     Ctrl+t or :term   open your $SHELL in a new window, in the folder

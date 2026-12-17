@@ -10,7 +10,7 @@
 
 static const char template_text[] =
     "# soap AI mode (:ai). Save with :w; it is read again for every message.\n"
-    "# :wiki ai explains each setting, and how to name several servers and models.\n"
+    "# :wiki ai-setup explains each setting, and how to name several servers and models.\n"
     "\n"
     "[provider]\n"
     "base_url    = https://openrouter.ai/api/v1   # any OpenAI-compatible server\n"

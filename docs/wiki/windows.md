@@ -1,5 +1,10 @@
 # Windows — workspaces and windows: open, move, resize, close
 
+In short: the screen is a workspace (up to 9; Tab goes to the next)
+with up to 6 windows. :vs and :hs split, Ctrl+h/j/k/l moves between
+windows, :q closes one. Each workspace works in a folder: :cd DIR, or
+:cd in a terminal to take its folder.
+
 ## The pieces
 
     workspace   the whole screen; up to 9, listed in the top bar

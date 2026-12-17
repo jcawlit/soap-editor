@@ -12,6 +12,9 @@ you change something you can see or use (:wiki wiki shows how).
   Ctrl+f, :grep, git and new terminals follow it. See :wiki windows
 - soap started in a soap terminal opens with its sidebar hidden
   (Ctrl+b shows it). See :wiki terminal
+- The AI help is split into short pages: :wiki ai is the overview and
+  cheat sheet; ai-setup, ai-deck, ai-brief, ai-review, ai-run, ai-squad
+  and ai-hacking each explain one part. See :wiki ai
 
 ## 2026-12-17 — AI mode: the Flight Deck
 
@@ -19,28 +22,28 @@ you change something you can see or use (:wiki wiki shows how).
   Alt+Enter make a new line. /land, /drop, /compact, /model and /term
   join /go and /run. See :wiki ai
 - In the AI's diff, L lands all that is left and X drops it all (it
-  asks first). See :wiki ai
+  asks first). See :wiki ai-review
 - The AI workspace is a Flight Deck: Mission & Map on the left, a viewer
   over the Transcript and the Prompt on the right. Below 120 columns the
-  left side is hidden; gm shows or hides it. See :wiki ai
+  left side is hidden; gm shows or hides it. See :wiki ai-deck
 - The Spotlight shows the file the AI reads or edits, at that line, with
   its reason and what differs from your file; move in it to stop it
-  following, f to follow again. See :wiki ai
+  following, f to follow again. See :wiki ai-deck
 - The Mission Brief can split the work between agents in [agent.NAME]
   sections; Go refuses builders that would write the same files.
-  See :wiki ai
+  See :wiki ai-brief
 - Go starts the Brief's [agent.NAME] sections as agents; a reviewer with
   after = starts when its builders are done, with their diffs.
-  See :wiki ai
+  See :wiki ai-squad
 - Several agents can work at once: /spawn starts one on a goal, with its
   own conversation, worktree and commands; one that waits for an answer
-  does not stop the others. See :wiki ai
+  does not stop the others. See :wiki ai-squad
 - /land #N, /drop #N and /term #N act on one agent; /land all lands
   each agent's edits in turn and stops at the first conflict; @all NOTE
-  steers every agent at work. See :wiki ai
+  steers every agent at work. See :wiki ai-squad
 - With several agents the left side lists the Squad: what each does,
   its tokens, whether it waits or asks; 1-6 puts one in focus, with its
-  Transcript, Spotlight and diff. See :wiki ai
+  Transcript, Spotlight and diff. See :wiki ai-squad
 - Mission & Map shows the Brief at a glance and the files and commands
   the AI has been at; Enter shows one in the Spotlight, e edits the
   Brief. See :wiki ai
