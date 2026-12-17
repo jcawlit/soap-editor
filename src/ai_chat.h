@@ -40,6 +40,7 @@ typedef struct {
     long index;     /* the server's number for it, -1 = none */
     AiStrBuf id, name, args; /* args: raw JSON, joined from its pieces */
     AiStrBuf title, brief;   /* for the Transcript: "src/a.c:1-80", "80 lines" */
+    AiStrBuf intent;         /* and why, in the model's words; may be empty */
     int done;       /* it has its result */
     int folded;     /* the Transcript shows one line, not the result */
 } AiBlock;

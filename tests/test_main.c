@@ -122,7 +122,7 @@ Buffer *buf_from(const char *text)
 /* Whole buffer as one string, lines joined by '\n' (static storage). */
 const char *text_of(const Buffer *b)
 {
-    static char out[4096];
+    static char out[32768];
     size_t len;
     char *s = buffer_get_range(b, (Pos){ 0, 0 }, (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, &len);
     snprintf(out, sizeof out, "%s", s ? s : "");

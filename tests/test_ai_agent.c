@@ -33,16 +33,16 @@ static void test_ai_agent_loop(void)
     CHECK_STR(transcript(ed),
               YOU "plan\n\n" AI "Let me look.\n\n"
               "▸ read_file code.c:1-3 (3 lines)\n"
-              "▸ edit_file (there is no such tool in PLAN mode, only read_file, search_grep, list_files)\n"
+              "▸ edit_file (there is no such tool in PLAN mode, only read_file, file_outline, search_grep, list_files)\n"
               "▸ search_grep \"int b\" code.c (1 match)\n\n1. Change b.");
     check_in_step(ed);
     CHECK_STR(read_file(tmp_path("code.c")), "int a;\nint b;\nint c;\n");
     CHECK(has(body(1), "\"tools\":[{\"type\":\"function\"") && has(body(1), "PLAN mode"));
-    CHECK(has(body(2), "\"tool_call_id\":\"c1\",\"content\":\"[code.c, lines 1-3 of 3]\\nint a;"));
+    CHECK(has(body(2), "\"tool_call_id\":\"c1\",\"content\":\"[code.c:1-3 of 3]\\n   1 | int a;"));
     CHECK(has(body(2), "\"tool_call_id\":\"c2\",\"content\":\"Error: there is no such tool"));
     CHECK(has(body(3), "\"tool_call_id\":\"c3\",\"content\":\"code.c:2: int b;\\n[1 match"));
     CHECK_STR(text_of(ed->ai->plan), "1. Change b.");
-    CHECK(has(text_of(ed->ai->log), "── read_file {\"path\":\"code.c\"}\n[code.c, lines 1-3 of 3]\nint a;"));
+    CHECK(has(text_of(ed->ai->log), "── read_file {\"path\":\"code.c\"}\n[code.c:1-3 of 3]\n   1 | int a;"));
 
     command(ed, "ai log");
     CHECK(editor_buf(ed) == ed->ai->log && drawn(ed, "search_grep"));
@@ -65,25 +65,26 @@ static void test_ai_agent_results(void)
     ed->ai->mode = AI_PLAN;
     AiStrBuf big = { 0 };
     for (int i = 0; i < 400; i++)
-        ai_strbuf_printf(&big, "row %03d %060d\n", i, i);
+        ai_strbuf_printf(&big, "row %03d %0200d\n", i, i);
     write_file(tmp_path("big.txt"), ai_strbuf_str(&big));
     command(ed, "ws 1");
     type(ed, "ggx");
     command(ed, "ai");
-    answer(1, CALL(0, "a", "read_file", "{\\\"path\\\":\\\"code.c\\\"}")
-              CALL(1, "b", "read_file", "{\\\"path\\\":\\\"big.txt\\\"}"));
+    answer(1, CALL(0, "a", "read_file", "{\\\"path\\\":\\\"code.c\\\",\\\"intent\\\":\\\"find a\\\"}")
+              CALL(1, "b", "search_grep", "{\\\"pattern\\\":\\\"row\\\",\\\"glob\\\":\\\"*.txt\\\"}"));
     answer(2, DELTA("ok"));
     ask(ed, "q");
-    CHECK(spin(ed) && has(body(2), "\\nnt a;\\nint b;"));
+    CHECK(spin(ed) && has(body(2), "   1 | nt a;\\n   2 | int b;"));
     const AiBlock *b = &ed->ai->chat.blocks[2];
     CHECK(b->kind == AI_CALL && b->text.len < AI_RESULT_MAX + 64 && has(b->text.s, " bytes cut ...]"));
-    CHECK(has(transcript(ed), "big.txt:1-400 (400 lines, cut: see :ai log)"));
-    CHECK(!has(b->text.s, "row 200 ") && has(b->text.s, "row 399 ") && has(b->text.s, "row 000 "));
+    CHECK(has(transcript(ed), "search_grep \"row\" *.txt (150 matches, stopped early, cut: see :ai log)"));
+    CHECK(!has(b->text.s, "row 075 ") && has(b->text.s, "row 149 ") && has(b->text.s, "row 000 "));
+    CHECK(has(transcript(ed), "▸ read_file code.c:1-3 (3 lines) · find a\n"));
     const Buffer *log = ed->ai->log;
     size_t rows = 0;
     for (size_t i = 0; i < log->nlines; i++)
-        rows += strncmp(log->lines[i].s, "row ", 4) == 0;
-    CHECK(rows == 400);
+        rows += strncmp(log->lines[i].s, "big.txt:", 8) == 0;
+    CHECK(rows == 150);
     check_in_step(ed);
     ai_strbuf_free(&big);
     finish(ed);
@@ -192,7 +193,7 @@ static void test_ai_fold_keys(void)
     CHECK(has(ed->msg, "No tool call"));
     type(ed, "gg6jza");
     CHECK(strncmp(t->lines[6].s, "▾ read_file", strlen("▾ read_file")) == 0 && t->cur.row == 6);
-    CHECK_STR(t->lines[8].s, "    int a;");
+    CHECK_STR(t->lines[8].s, "       1 | int a;");
     CHECK(strncmp(t->lines[11].s, "▸ list_files", strlen("▸ list_files")) == 0);
     check_in_step(ed);
     type(ed, "5jza");                                   /* the second one, with the first open */

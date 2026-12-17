@@ -12,7 +12,7 @@
 static void free_block(AiBlock *b)
 {
     AiStrBuf *all[] = { &b->text, &b->model, &b->id, &b->name, &b->args, &b->title, &b->brief,
-                        &b->pinned, &b->sig };
+                        &b->pinned, &b->sig, &b->intent };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ai_strbuf_free(all[i]);
 }

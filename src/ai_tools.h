@@ -12,7 +12,7 @@
 #include "ai_fs.h"
 #include "ai_overlay.h"
 
-#define AI_RESULT_MAX (16u << 10) /* bytes of a result that are sent */
+#define AI_RESULT_MAX (25u << 10) /* bytes of a result that are sent: all read_file gives */
 
 typedef struct {
     const char *root; /* the project's real path */
@@ -30,6 +30,7 @@ typedef struct {
     AiStrBuf title;   /* what it was asked: "src/main.c:1-80" */
     AiStrBuf brief;   /* how it went: "80 lines", "blocked by .env*" */
     AiStrBuf secrets; /* as in AiFs */
+    AiStrBuf intent;  /* why, in the model's words; on one line, may be empty */
     int failed;
     int edited;       /* the overlay has changed */
     char **argv;      /* run_cmd: this is to be run, and `text` is empty; owned */
@@ -50,11 +51,24 @@ int ai_tool_file(const AiToolEnv *env, const AiPath *p, AiStrBuf *out, AiStrBuf 
 /* The first two of these. 1, or 0 = only the disk has it. */
 int ai_tool_memory(const AiToolEnv *env, const char *rel, const char *full, AiStrBuf *out);
 
-/* ---- ai_search.c, ai_edit.c, ai_exec.c: what the tools do; ai_tools.c reads their arguments ---- */
+/* ---- ai_read.c, ai_search.c, ai_edit.c, ai_exec.c: what the tools do; ai_tools.c reads
+ * their arguments. 0, or -1 + why ---- */
 
-void ai_search_grep(const AiToolEnv *env, AiFs *fs, const AiStrBuf *pat, const char *glob,
-                    AiToolResult *r);
-void ai_search_files(const AiToolEnv *env, AiFs *fs, const char *glob, AiToolResult *r);
+int ai_read_lines(const AiToolEnv *env, AiFs *fs, const char *path, long from, long to,
+                  AiToolResult *r, AiStrBuf *why);
+int ai_read_outline(const AiToolEnv *env, AiFs *fs, const char *path, AiToolResult *r,
+                    AiStrBuf *why);
+
+typedef struct {
+    const AiStrBuf *pattern;
+    const char *glob;
+    int regex, files_only, context;
+    int fold; /* 1, 0, or -1 = only if the pattern has no upper case letter */
+} AiGrep;
+int ai_search_grep(const AiToolEnv *env, AiFs *fs, const AiGrep *g, AiToolResult *r,
+                   AiStrBuf *why);
+void ai_search_files(const AiToolEnv *env, AiFs *fs, const char *glob, long max_depth,
+                     AiToolResult *r);
 /* Stage an edit, or with an empty `old` a new file. 0, or -1 + why. */
 int ai_edit_file(const AiToolEnv *env, const AiPath *p, const AiStrBuf *old,
                  const AiStrBuf *fresh, AiToolResult *r, AiStrBuf *why);

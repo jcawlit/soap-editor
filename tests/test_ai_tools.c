@@ -13,6 +13,7 @@
 #include "ai_json.h"
 #include "ai_sse.h"
 #include "ai_tools.h"
+#include "ai_outline.h"
 #include "test.h"
 
 static void make_dir(const char *rel) { mkdir(tmp_path(rel), 0700); }
@@ -347,17 +348,17 @@ static void test_ai_tools(void)
     snprintf(root, sizeof root, "%s", tmp_path("t"));
 
     CHECK_STR(run(root, "read_file", "{\"path\":\"a.txt\"}", &r),
-              "[a.txt, lines 1-3 of 3]\none\ntwo\nthree\n");
+              "[a.txt:1-3 of 3]\n   1 | one\n   2 | two\n   3 | three\n");
     CHECK_STR(str(&r.title), "a.txt:1-3");
     CHECK_STR(str(&r.brief), "3 lines");
     CHECK_STR(run(root, "read_file", "{\"path\":\"a.txt\",\"start_line\":2,\"end_line\":2}", &r),
-              "[a.txt, lines 2-2 of 3]\ntwo\n");
+              "[a.txt:2-2 of 3]\n   2 | two\n");
     CHECK_STR(run(root, "read_file", "{\"path\":\"a.txt\",\"start_line\":9}", &r),
               "[a.txt has 3 lines: nothing at line 9]");
     CHECK_STR(run(root, "read_file", "{\"path\":\"empty\"}", &r),
               "[empty has 0 lines: nothing at line 1]");
     const char *t = run(root, "read_file", "{\"path\":\"big\",\"end_line\":99999999999}", &r);
-    CHECK(strstr(t, "lines 1-400 of 1000]") && strstr(t, "line 400\n") && !strstr(t, "line 401"));
+    CHECK(strstr(t, "[big:1-300 of 1000]") && strstr(t, " 300 | line 300\n") && !strstr(t, "line 301"));
 
     static const struct { const char *name, *args, *why; } bad[] = {
         { "edit_file", "{\"path\":\"a.txt\"}", "no such tool in PLAN mode" },
@@ -369,6 +370,10 @@ static void test_ai_tools(void)
         { "read_file", "{\"path\":\"a.txt\\u0000/x\"}", "NUL" },
         { "search_grep", "{\"pattern\":\"\"}", "empty" },
         { "search_grep", "{\"pattern\":\"a\\nb\"}", "one line" },
+        { "search_grep", "{\"pattern\":\"a(b\",\"regex\":true}", "not a regular expression" },
+        { "search_grep", "{\"pattern\":\"(a)\\\\1\",\"regex\":true}", "back-references" },
+        { "search_grep", "{\"pattern\":\"((a{1,99}){99}){99}\",\"regex\":true}", "too large" },
+        { "file_outline", "{\"path\":\"a.txt\"}", "no outline for this kind of file" },
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK(strstr(run(root, bad[i].name, bad[i].args, &r), bad[i].why) != NULL);
@@ -381,12 +386,12 @@ static void test_ai_tools(void)
     CHECK_STR(str(&r.title), "\"t\" *.txt");
     CHECK(strstr(run(root, "search_grep", "{\"pattern\":\".*\"}", &r), "[0 matches")); /* literal */
     t = run(root, "search_grep", "{\"pattern\":\"line\"}", &r);
-    CHECK(strstr(t, "big:200: line 200\n[200 matches") && strstr(t, "stopped early"));
+    CHECK(strstr(t, "big:150: line 150\n[150 matches") && strstr(t, "stopped early"));
 
     AiToolEnv env = { .root = root, .live = edited, .ctx = "new text\n" }; /* unsaved edits */
     ai_tool_result_free(&r);
     ai_tool_run(&env, "read_file", "{\"path\":\"a.txt\"}", 16, &r);
-    CHECK_STR(str(&r.text), "[a.txt, lines 1-1 of 1]\nnew text\n");
+    CHECK_STR(str(&r.text), "[a.txt:1-1 of 1]\n   1 | new text\n");
     ai_tool_result_free(&r);
     ai_tool_run(&env, "search_grep", "{\"pattern\":\"text\"}", 18, &r);
     CHECK(strstr(str(&r.text), "a.txt:1: new text") != NULL);
@@ -397,12 +402,118 @@ static void test_ai_tools(void)
 
     AiJson j;
     ai_tools_json(&json, AI_API_OPENAI, 0, 0);
-    CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 2) >= 0);
-    CHECK(ai_json_at(&j, 0, 3) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
+    CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 3) >= 0);
+    CHECK(ai_json_at(&j, 0, 4) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
     ai_json_free(&j);
     ai_tool_result_free(&r);
     ai_strbuf_free(&big);
     ai_strbuf_free(&json);
+}
+
+static void test_ai_grep(void)
+{
+    char root[1100];
+    AiToolResult r = { 0 };
+    make_dir("g");
+    make_dir("g/src");
+    make_dir("g/src/a");
+    make_dir("g/src/a/b");
+    write_file(tmp_path("g/one.c"), "int Foo;\nint bar;\n\nfoo(1);\nx\ny\nz\nfoo[2] = a.b;\nend\n");
+    write_file(tmp_path("g/src/two.c"), "FOO\n");
+    write_file(tmp_path("g/src/a/b/deep.c"), "foo\n");
+    write_file(tmp_path("g/src/a/b/deep2.c"), "nothing");
+    snprintf(root, sizeof root, "%s", tmp_path("g"));
+#define GREP(args) run(root, "search_grep", "{\"pattern\":" args "}", &r)
+    CHECK_STR(GREP("\"foo\",\"glob\":\"one.c\""),          /* no upper case: both */
+              "one.c:1: int Foo;\none.c:4: foo(1);\none.c:8: foo[2] = a.b;\n[3 matches in 1 file]");
+    CHECK_STR(GREP("\"Foo\""), "one.c:1: int Foo;\n[1 match in 1 file]");
+    CHECK_STR(GREP("\"foo\",\"ignore_case\":false,\"files_only\":true"),
+              "one.c (2)\nsrc/a/b/deep.c (1)\n[3 matches in 2 files]");
+    CHECK_STR(GREP("\"^FOO$\",\"regex\":true,\"ignore_case\":true"),
+              "src/a/b/deep.c:1: foo\nsrc/two.c:1: FOO\n[2 matches in 2 files]");
+    CHECK_STR(str(&r.title), "/^FOO$/");
+    CHECK_STR(GREP("\"fo+[[(]|^$\",\"regex\":true"),         /* a line at a time */
+              "one.c:3: \none.c:4: foo(1);\none.c:8: foo[2] = a.b;\n[3 matches in 1 file]");
+    CHECK(strstr(GREP("\"\\\\Sar\",\"regex\":true,\"glob\":\"one.c\""), "one.c:2: int bar;\n[1 match"));
+    CHECK(strstr(GREP("\"[]x{9999}]\",\"regex\":true"), "one.c:5: x\n")); /* no repeat in a set */
+    CHECK_STR(GREP("\"foo\",\"ignore_case\":false,\"context\":1,\"glob\":\"one.c\""),
+              "one.c-3- \none.c:4: foo(1);\none.c-5- x\n"
+              "--\none.c-7- z\none.c:8: foo[2] = a.b;\none.c-9- end\n[2 matches in 1 file]");
+    CHECK_STR(GREP("\"int\",\"context\":99"),               /* each line once; at most 5 */
+              "one.c:1: int Foo;\none.c:2: int bar;\none.c-3- \none.c-4- foo(1);\none.c-5- x\n"
+              "one.c-6- y\none.c-7- z\n[2 matches in 1 file]");
+
+#define LIST(args) run(root, "list_files", args, &r)
+    CHECK_STR(LIST("{}"), "one.c\nsrc/a/b/deep.c\nsrc/a/b/deep2.c\nsrc/two.c\n[4 files]");
+    CHECK_STR(LIST("{\"max_depth\":2}"),
+              "one.c\nsrc/a/ (2 files below)\nsrc/two.c\n"
+              "[2 files; folders with \"below\": raise max_depth, or use a glob]");
+    CHECK(strstr(LIST("{\"max_depth\":1}"), "one.c\nsrc/ (3 files below)\n[1 file;") != NULL);
+    run(root, "read_file", "{\"path\":\"one.c\",\"intent\":\"see\\nwhat \\u001b[2J is there\"}", &r);
+    CHECK_STR(str(&r.intent), "see what \xEF\xBF\xBD[2J is there");
+    ai_tool_result_free(&r);
+}
+
+static const char *outline(const char *path, const char *text)
+{
+    static char out[4096];
+    AiStrBuf b = { 0 };
+    long n = ai_outline(path, text, strlen(text), &b), rows = 0;
+    for (size_t i = 0; i < b.len; i++)
+        rows += b.s[i] == '\n';
+    CHECK(n < 0 || n == rows);
+    snprintf(out, sizeof out, "%s", n < 0 ? "none" : str(&b));
+    ai_strbuf_free(&b);
+    return out;
+}
+
+static void test_ai_outline(void)
+{
+    static const char c[] =
+        "#include <a.h>\n#define N 3\n#define MAX(a, b) \\\n    ((a) > (b))\n"
+        "/* int old(void)\nint commented(void) {\n*/\n"
+        "typedef struct {\n    int a;\n} Pair;\ntypedef int (*Fn)(void);\n"
+        "struct node {\n    int x;\n};\nenum { A, B };\nstatic struct node head;\n"
+        "static int proto(int a);\nstatic int proto2(int a,\n                  int b);\n"
+        "static const char *find(const char *s,\n                        int n)\n{\n"
+        "    if (n)\n        return call(s);\n}\nint one(void) { return 1; }\n"
+        "static const int table[] = { F(1) };\n";
+    CHECK_STR(outline("x/a.c", c),
+              "L3  #define MAX(a, b)\nL8  typedef struct { ... } Pair;\n"
+              "L11  typedef int (*Fn)(void);\nL12  struct node\nL15  enum { A, B };\n"
+              "L20  static const char *find(const char *s\nL26  int one(void) { return 1; }\n");
+    CHECK_STR(outline("a.h", "int f(void);\nvoid g(int a,\n       int b);\nextern int v;\n"),
+              "L1  int f(void)\nL2  void g(int a\n");
+    CHECK_STR(outline("a.cpp", "namespace n {\nclass Foo : public Bar {\npublic:\n  int size() const {\n"
+                               "    if (x) {\n    }\n    call(1);\n  }\n};\nFoo::Foo(int a)\n{\n}\n"),
+              "L1  namespace n\nL2  class Foo : public Bar\nL4    int size() const\nL10  Foo::Foo(int a)\n");
+    CHECK_STR(outline("a.py", "import x\nclass A(B):\n    async def f(self):\n        define = 1\ndef g():\n"),
+              "L2  class A(B):\nL3      async def f(self):\nL5  def g():\n");
+    CHECK_STR(outline("a.ts", "import a from 'b';\nexport default class A {\n  private load(u: string) {\n"
+                              "    if (u) {\n    items.map((x) => {\n  }\n}\n"
+                              "export const go = async (x) => {\nconst n = 3;\ninterface I {\n"
+                              "function* gen() {}\n"),
+              "L2  export default class A\nL3    private load(u: string)\n"
+              "L8  export const go = async (x) =>\nL10  interface I\nL11  function* gen() {}\n");
+    CHECK_STR(outline("a.rs", "use x;\npub(crate) struct S {\nimpl<T> S<T> {\n    pub async fn f(&self) {\n"
+                              "const N: u8 = 1;\nmacro_rules! m {\n"),
+              "L2  pub(crate) struct S\nL3  impl<T> S<T>\nL4      pub async fn f(&self)\n"
+              "L6  macro_rules! m\n");
+    CHECK_STR(outline("a.go", "package a\ntype T struct {\nfunc (t *T) F() {\n\tfunc() {\n"),
+              "L2  type T struct\nL3  func (t *T) F()\n");
+    CHECK_STR(outline("run", "#!/bin/sh\nbuild() {\n  echo (a)\n}\nfunction my-test {\n"),
+              "L2  build()\nL5  function my-test\n");
+    CHECK_STR(outline("README.md", "# One\n```\n# no\n```\n## Two\n#tag\n"), "L1  # One\nL5  ## Two\n");
+    CHECK_STR(outline("a.c", ""), "");
+    CHECK_STR(outline("a.txt", "# a\n"), "none");
+    CHECK_STR(outline("dir.c/plain", "int f(void) {\n"), "none");
+
+    AiToolResult r = { 0 };
+    char root[1100];
+    snprintf(root, sizeof root, "%s", tmp_path("g"));
+    CHECK_STR(run(root, "file_outline", "{\"path\":\"one.c\"}", &r), "[one.c: 0 definitions in 9 lines]\n");
+    CHECK_STR(str(&r.brief), "0 definitions");
+    ai_tool_result_free(&r);
 }
 
 static void test_ai_truncate(void)
@@ -685,6 +796,8 @@ void run_ai_tools_tests(void)
     RUN(test_ai_jail);
     RUN(test_ai_aiignore);
     RUN(test_ai_tools);
+    RUN(test_ai_grep);
+    RUN(test_ai_outline);
     RUN(test_ai_truncate);
     RUN(test_ai_call_pieces);
     RUN(test_ai_call_request);

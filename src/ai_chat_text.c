@@ -79,6 +79,10 @@ static void put_call(AiStrBuf *out, const AiBlock *b)
         ai_strbuf_add_line(out, b->brief.s, b->brief.len, 160);
         ai_strbuf_puts(out, ")");
     }
+    if (b->intent.len) {
+        ai_strbuf_puts(out, " · ");
+        ai_strbuf_add_line(out, b->intent.s, b->intent.len, 80);
+    }
     if (open)
         put_indented(out, &b->text);
 }

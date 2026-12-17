@@ -465,7 +465,7 @@ static void test_stage_turn(void)
     CHECK(spin(ed) && !ed->ai->failed);
     CHECK(has(body(1), "STAGE mode") && has(body(1), "\"name\":\"edit_file\""));
     CHECK(has(body(2), "Staged in code.c, line 2") && has(body(2), "Error: old_str is in the file 2 times"));
-    CHECK(has(body(3), "int a;\\nlong b;\\nint c;"));
+    CHECK(has(body(3), "   1 | int a;\\n   2 | long b;\\n   3 | int c;"));
     CHECK(has(transcript(ed), "▸ edit_file code.c:2 (staged)\n") &&
           has(transcript(ed), "1 edit to review in 1 file: :ai diff shows them"));
     check_in_step(ed);

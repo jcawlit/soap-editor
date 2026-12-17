@@ -15,6 +15,9 @@ you change something you can see or use (:wiki wiki shows how).
 - Long conversations cost less: what was sent stays the same, so the
   server can keep it, and old tool results are sent as one line. The
   status bar shows what was kept: (87% cached). See :wiki ai
+- The model gets an outline of a file (file_outline), searches with
+  regular expressions, with lines around a match or only for file names,
+  and sees line numbers. The Transcript says why it looks. See :wiki ai
 - A pinned item is sent once, and again when it has changed, instead of
   with every request. See :wiki ai
 

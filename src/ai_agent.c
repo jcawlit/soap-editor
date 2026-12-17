@@ -256,6 +256,7 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     AiToolResult r; /* freed below */
     ai_tool_run(&env, ai_strbuf_str(&b->name), ai_strbuf_str(&b->args), b->args.len, &r);
     ai_strbuf_add(&b->title, ai_strbuf_str(&r.title), r.title.len);
+    ai_strbuf_add(&b->intent, ai_strbuf_str(&r.intent), r.intent.len);
     ai_allowed_secrets(ed, &r.secrets);
     if (r.argv) { /* the result comes later */
         ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));

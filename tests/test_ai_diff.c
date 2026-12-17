@@ -298,9 +298,9 @@ static void test_edit_file(void)
     CHECK(access(FILE_AT("new.c"), F_OK) < 0);
 
     CHECK_STR(run(&env, "read_file", "{\"path\":\"a.c\",\"start_line\":2}"),
-              "[a.c, lines 2-3 of 3, with your edits that the user has not accepted yet]\n2\nlast\n");
+              "[a.c:2-3 of 3, with your edits that the user has not accepted yet]\n   2 | 2\n   3 | last\n");
     CHECK_STR(run(&env, "read_file", "{\"path\":\"new.c\"}"),
-              "[new.c, lines 1-1 of 1, with your edits that the user has not accepted yet]\nfresh();\n");
+              "[new.c:1-1 of 1, with your edits that the user has not accepted yet]\n   1 | fresh();\n");
     CHECK(strstr(run(&env, "search_grep", "{\"pattern\":\"last\"}"), "a.c:3: last\n[1 match"));
     CHECK(strstr(run(&env, "search_grep", "{\"pattern\":\"fresh\"}"), "new.c:1: fresh();\n[1 match in 1 file]"));
     CHECK(strstr(run(&env, "search_grep", "{\"pattern\":\"fresh\",\"glob\":\"*.h\"}"), "[0 matches"));

@@ -1,4 +1,4 @@
-/* ai_tools.c — the table of tools, their arguments, and read_file. See
+/* ai_tools.c — the table of tools, their arguments. See
  * ai_tools.h. */
 #include "ai_tools.h"
 
@@ -6,11 +6,12 @@
 #include <string.h>
 
 #include "ai_json.h"
+#include "ai_outline.h"
 #include "runner.h"
 
-#define READ_LINES 400
-#define READ_BYTES (32u << 10)
 #define LINE_MAX_ARG 100000000 /* a line number above this is a mistake */
+#define DEPTH_MAX 32
+#define INTENT_MAX 80
 
 /* One running call. */
 typedef struct {
@@ -69,97 +70,65 @@ int ai_tool_file(const AiToolEnv *env, const AiPath *p, AiStrBuf *out, AiStrBuf 
     return ai_fs_read(p, out, why);
 }
 
-/* ---- read_file ------------------------------------------------------------------------ */
-
-/* Lines from..to (1-based) of `text`, at most READ_BYTES. Returns the last
- * one that was put out, and how many there are in *total. */
-static long put_lines(const AiStrBuf *text, long from, long to, AiStrBuf *out, long *total)
+/* An optional true or false; `otherwise` if it is not there. */
+static int flag(const Call *c, const char *key, int otherwise)
 {
-    long row = 0, last = from - 1;
-    int full = 0;
-    size_t start = out->len;
-    for (size_t i = 0; i < text->len;) {
-        const char *nl = memchr(text->s + i, '\n', text->len - i);
-        size_t end = nl ? (size_t)(nl - text->s) + 1 : text->len, n = end - i;
-        row++;
-        if (row >= from && row <= to && !full) {
-            size_t room = READ_BYTES - (out->len - start);
-            full = n > room;
-            if (full && last < from) { /* one huge line: its start is better than nothing */
-                ai_truncate(text->s + i, n, room, out);
-                last = row;
-            } else if (!full) {
-                ai_strbuf_add(out, text->s + i, n);
-                last = row;
-            }
-        }
-        i = end;
-    }
-    *total = row;
-    return last;
+    long tok = ai_json_get(&c->args, 0, key);
+    return ai_json_is(&c->args, tok, AI_JSON_BOOL) ? c->args.s[c->args.toks[tok].start] == 't'
+                                                  : otherwise;
 }
 
-static void read_file(Call *c)
+/* An optional number, kept in from..to. */
+static long number(const Call *c, const char *key, long otherwise, long from, long to)
 {
-    AiStrBuf path = { 0 }, why = { 0 }, text = { 0 }, lines = { 0 }; /* all freed below */
-    AiPath p;
-    AiToolResult *r = c->r;
-    long from = ai_json_long(&c->args, ai_json_get(&c->args, 0, "start_line"), 1), total;
-    long to = ai_json_long(&c->args, ai_json_get(&c->args, 0, "end_line"), LINE_MAX_ARG);
-    from = from < 1 ? 1 : from > LINE_MAX_ARG ? LINE_MAX_ARG : from;
-    if (to > from + READ_LINES - 1)
-        to = from + READ_LINES - 1;
-    if (arg(c, "path", 0, &path) < 0)
-        goto done;
-    ai_strbuf_add(&r->title, ai_strbuf_str(&path), path.len);
-    if (ai_fs_find(&c->fs, ai_strbuf_str(&path), &p, &why) < 0 ||
-        ai_tool_file(c->env, &p, &text, &why) < 0) {
-        fail(r, ai_strbuf_str(&why));
-        goto done;
-    }
-    long last = put_lines(&text, from, to, &lines, &total);
-    if (last < from) {
-        ai_strbuf_printf(&r->text, "[%s has %ld lines: nothing at line %ld]", p.rel, total, from);
-        ai_strbuf_printf(&r->brief, "%ld lines in all", total);
-        goto done;
-    }
-    int staged = c->env->overlay && ai_overlay_find(c->env->overlay, p.rel);
-    ai_strbuf_printf(&r->text, "[%s, lines %ld-%ld of %ld%s]\n", p.rel, from, last, total,
-                     staged ? ", with your edits that the user has not accepted yet" : "");
-    ai_strbuf_add(&r->text, ai_strbuf_str(&lines), lines.len);
-    ai_strbuf_printf(&r->title, ":%ld-%ld", from, last);
-    ai_strbuf_printf(&r->brief, "%ld line%s", last - from + 1, last == from ? "" : "s");
-done:
-    r->text.oom |= text.oom || lines.oom;
+    long n = ai_json_long(&c->args, ai_json_get(&c->args, 0, key), otherwise);
+    return n < from ? from : n > to ? to : n;
+}
+
+/* ---- the tools ------------------------------------------------------------------------------ */
+
+static void one_file(Call *c, int outline)
+{
+    AiStrBuf path = { 0 }, why = { 0 }; /* both freed below */
+    int rc = arg(c, "path", 0, &path);
+    const char *p = ai_strbuf_str(&path);
+    long from = number(c, "start_line", 1, 1, LINE_MAX_ARG);
+    long to = number(c, "end_line", LINE_MAX_ARG, 0, LINE_MAX_ARG);
+    ai_strbuf_add(&c->r->title, p, path.len);
+    if (rc == 0 && (outline ? ai_read_outline(c->env, &c->fs, p, c->r, &why)
+                            : ai_read_lines(c->env, &c->fs, p, from, to, c->r, &why)) < 0)
+        fail(c->r, why.len ? why.s : "out of memory");
     ai_strbuf_free(&path);
     ai_strbuf_free(&why);
-    ai_strbuf_free(&text);
-    ai_strbuf_free(&lines);
 }
 
-/* ---- the other tools --------------------------------------------------------------------- */
+static void read_file(Call *c) { one_file(c, 0); }
+static void file_outline(Call *c) { one_file(c, 1); }
 
 static void search_grep(Call *c)
 {
-    AiStrBuf pat = { 0 }, glob = { 0 }; /* both freed below */
+    AiStrBuf pat = { 0 }, glob = { 0 }, why = { 0 }; /* all freed below */
     AiToolResult *r = c->r;
-    if (arg(c, "pattern", 0, &pat) < 0 || arg(c, "glob", 1, &glob) < 0)
-        ; /* the result says so */
-    else if (!pat.len || memchr(pat.s, '\n', pat.len))
-        fail(r, pat.len ? "the pattern must be on one line" : "the pattern is empty");
-    else
-        ai_search_grep(c->env, &c->fs, &pat, ai_strbuf_str(&glob), r);
-    ai_strbuf_printf(&r->title, "\"%s\"%s%s", ai_strbuf_str(&pat), glob.len ? " " : "",
-                     ai_strbuf_str(&glob));
+    if (arg(c, "pattern", 0, &pat) == 0 && arg(c, "glob", 1, &glob) == 0) {
+        AiGrep g = { .pattern = &pat, .glob = ai_strbuf_str(&glob), .regex = flag(c, "regex", 0),
+                     .fold = flag(c, "ignore_case", -1), .files_only = flag(c, "files_only", 0),
+                     .context = (int)number(c, "context", 0, 0, 5) };
+        if (ai_search_grep(c->env, &c->fs, &g, r, &why) < 0)
+            fail(r, why.len ? why.s : "out of memory");
+        ai_strbuf_printf(&r->title, g.regex ? "/%s/%s%s" : "\"%s\"%s%s", ai_strbuf_str(&pat),
+                         glob.len ? " " : "", g.glob);
+    }
     ai_strbuf_free(&pat);
     ai_strbuf_free(&glob);
+    ai_strbuf_free(&why);
 }
 
 static void list_files(Call *c)
 {
     AiStrBuf glob = { 0 }; /* freed below */
-    if (arg(c, "glob", 1, &glob) == 0)
-        ai_search_files(c->env, &c->fs, ai_strbuf_str(&glob), c->r);
+    if (arg(c, "glob", 1, &glob) == 0) /* with a glob it is clear what is wanted */
+        ai_search_files(c->env, &c->fs, ai_strbuf_str(&glob),
+                        number(c, "max_depth", glob.len ? DEPTH_MAX : 4, 1, DEPTH_MAX), c->r);
     ai_strbuf_add(&c->r->title, ai_strbuf_str(&glob), glob.len);
     ai_strbuf_free(&glob);
 }
@@ -197,8 +166,16 @@ static void run_cmd(Call *c)
 
 /* ---- the table ----------------------------------------------------------------------------------- */
 
-#define GLOB_HELP "Which files: \\\"*.c\\\" (in any folder), \\\"src/**/*.h\\\", \\\"docs\\\" " \
-                  "(all in that folder). No {a,b}. Leave it out for all files."
+#define OBJECT(args) "{\"type\":\"object\",\"properties\":{" args INTENT "}"
+#define STRING(name, help) "\"" name "\":{\"type\":\"string\",\"description\":\"" help "\"},"
+#define WHOLE(name, help) "\"" name "\":{\"type\":\"integer\",\"description\":\"" help "\"},"
+#define YESNO(name, help) "\"" name "\":{\"type\":\"boolean\",\"description\":\"" help "\"},"
+#define INTENT "\"intent\":{\"type\":\"string\",\"description\":\"Why, for the user to read; " \
+               "at most 80 characters\"}"
+#define NEEDS(list) ",\"required\":[" list "]}"
+#define PATH STRING("path", "Relative to the project")
+#define GLOB STRING("glob", "Which files: \\\"*.c\\\" (in any folder), \\\"src/**/*.h\\\", " \
+                    "\\\"docs\\\" (all in that folder). No {a,b}. Leave it out for all files.")
 
 enum { ALWAYS, IN_STAGE, IF_EXEC }; /* in STAGE mode; if ai.conf lets a command run */
 
@@ -210,41 +187,41 @@ static const struct {
     const char *args;
 } tools[] = {
     { "read_file", ALWAYS, read_file,
-      "Read a text file of the project, with the user's unsaved edits. At most 400 lines or "
-      "32 KiB at a time; the first line of the result says which lines it has, and of how many.",
-      "{\"type\":\"object\",\"properties\":{"
-      "\"path\":{\"type\":\"string\",\"description\":\"Relative to the project\"},"
-      "\"start_line\":{\"type\":\"integer\",\"description\":\"From 1; default 1\"},"
-      "\"end_line\":{\"type\":\"integer\",\"description\":\"Included\"}},"
-      "\"required\":[\"path\"]}" },
+      "Read a text file of the project, with the user's unsaved edits. At most 300 lines or "
+      "24 KiB at a time. The first line of the result says which lines it has, and of how many; "
+      "each line then starts with its number and \\\" | \\\", which are not in the file.",
+      OBJECT(PATH WHOLE("start_line", "From 1; default 1") WHOLE("end_line", "Included"))
+      NEEDS("\"path\"") },
+    { "file_outline", ALWAYS, file_outline,
+      "What a source file defines, with line numbers: functions, types, classes, headings. For "
+      AI_OUTLINE_LANGUAGES ". Much shorter than the file: use it before read_file.",
+      OBJECT(PATH) NEEDS("\"path\"") },
     { "search_grep", ALWAYS, search_grep,
-      "Find lines that contain a text, in all files of the project that are not ignored. The "
-      "text is literal, not a regular expression, and upper and lower case differ.",
-      "{\"type\":\"object\",\"properties\":{"
-      "\"pattern\":{\"type\":\"string\",\"description\":\"Literal text, one line\"},"
-      "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}},"
-      "\"required\":[\"pattern\"]}" },
+      "Find lines in all files of the project that are not ignored. At most 150 matches. With "
+      "files_only you get the files and how many matches each has: a cheap way to start.",
+      OBJECT(STRING("pattern", "One line; literal text unless regex is true")
+             YESNO("regex", "It is a POSIX extended regular expression; default false")
+             YESNO("ignore_case", "Default: true if the pattern has no upper case letter")
+             WHOLE("context", "Lines to show around each match, 0 to 5; default 0")
+             YESNO("files_only", "Only the files and their number of matches; default false")
+             GLOB) NEEDS("\"pattern\"") },
     { "list_files", ALWAYS, list_files,
-      "List the files of the project that are not ignored.",
-      "{\"type\":\"object\",\"properties\":{"
-      "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}}}" },
+      "List the files of the project that are not ignored, at most 500.",
+      OBJECT(GLOB WHOLE("max_depth", "Folders below this are only counted; default 4, "
+                                     "no limit with a glob")) "}" },
     { "edit_file", IN_STAGE, edit_file,
       "Replace old_str with new_str in a text file of the project. old_str must be in the file "
-      "exactly once, blanks included: copy it from read_file, with enough lines around it. An "
-      "empty old_str makes a new file. The edit waits for the user's review: files on disk do "
-      "not change, but read_file shows it.",
-      "{\"type\":\"object\",\"properties\":{"
-      "\"path\":{\"type\":\"string\",\"description\":\"Relative to the project\"},"
-      "\"old_str\":{\"type\":\"string\",\"description\":\"The text to replace\"},"
-      "\"new_str\":{\"type\":\"string\",\"description\":\"What comes in its place\"}},"
-      "\"required\":[\"path\",\"old_str\",\"new_str\"]}" },
+      "exactly once, blanks included: copy it from read_file without the line numbers, with "
+      "enough lines around it. An empty old_str makes a new file. The edit waits for the user's "
+      "review: files on disk do not change, but read_file shows it.",
+      OBJECT(PATH STRING("old_str", "The text to replace")
+             STRING("new_str", "What comes in its place"))
+      NEEDS("\"path\",\"old_str\",\"new_str\"") },
     { "run_cmd", IF_EXEC, run_cmd,
       "Run one program in the project's folder and get its output (stdout and stderr) and exit "
       "status. There is no shell: no pipes, redirections, ; or &&, and * and $NAME stay as "
       "they are. Quotes group words. It has no input and 10 minutes.",
-      "{\"type\":\"object\",\"properties\":{"
-      "\"cmd\":{\"type\":\"string\",\"description\":\"For example: git log --oneline -5\"}},"
-      "\"required\":[\"cmd\"]}" },
+      OBJECT(STRING("cmd", "For example: git log --oneline -5")) NEEDS("\"cmd\"") },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
 
@@ -316,6 +293,10 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
         fail(r, ai_strbuf_str(&why));
     else
         tools[i].run(&c);
+    AiStrBuf intent = { 0 }; /* freed below; nothing depends on it */
+    ai_json_string(&c.args, ai_json_get(&c.args, 0, "intent"), &intent);
+    ai_strbuf_add_line(&r->intent, ai_strbuf_str(&intent), intent.len, INTENT_MAX);
+    ai_strbuf_free(&intent);
     if (c.fs.secrets.len && !r->failed)
         ai_strbuf_add(&r->secrets, c.fs.secrets.s, c.fs.secrets.len);
     if (r->text.oom)
@@ -331,6 +312,7 @@ void ai_tool_result_free(AiToolResult *r)
     ai_strbuf_free(&r->title);
     ai_strbuf_free(&r->brief);
     ai_strbuf_free(&r->secrets);
+    ai_strbuf_free(&r->intent);
     runner_free_args(r->argv);
     r->argv = NULL;
 }

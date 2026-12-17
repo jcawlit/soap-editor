@@ -65,14 +65,24 @@ Prompt brings back the text you sent.
 
 ## What the model looks up
 
-It has three tools for this: read_file, search_grep and list_files. It
-sees your unsaved edits, and its own that still wait for you. Each use
-is one line in the Transcript:
+It sees your unsaved edits, and its own that still wait for you. Its
+tools for this:
 
-    ▸ read_file src/main.c:1-80 (80 lines)
+    read_file      up to 300 lines of a file, with their numbers
+    file_outline   the functions, types, classes or headings of a file
+                   and their lines: C, C++, Python, JavaScript,
+                   TypeScript, Rust, Go, shell, Markdown
+    search_grep    a text or a regular expression in all files; with
+                   lines around it, or only the names of the files
+    list_files     the files; folders deeper than 4 are only counted
+
+Each use is one line in the Transcript, with the reason if the model
+gives one:
+
+    ▸ read_file src/main.c:1-80 (80 lines) · see how it starts
 
 `za` on it shows what the model got, `za` again hides it. Results over
-16 KiB are cut in the middle; `:ai log` has all of them. After 50 steps
+25 KiB are cut in the middle; `:ai log` has all of them. After 50 steps
 it pauses; Enter in the empty Prompt lets it go on.
 
 A model that thinks before it answers gets a line "▸ thinking (12
@@ -100,7 +110,7 @@ Text in `backquotes` is never looked up.
 
 ## Review its edits
 
-In STAGE mode (how soap starts) the model has a fourth tool, edit_file.
+In STAGE mode (how soap starts) the model has one more tool, edit_file.
 What it edits is only staged: your files, the open ones too, stay as
 they are until you say so. The status bar counts what is waiting
 (4hunks). `:ai diff` shows it:
@@ -309,12 +319,11 @@ much of the last request the server still had: ~8.4k tok (87% cached).
 Not every server says so. A switch between STAGE and PLAN, another model
 or a dropped pin starts anew.
 
-Old results of read_file, search_grep, list_files and run_cmd are
-replaced by one line in what is sent, "[Earlier read_file src/a.c:1-80 (80
-lines) omitted — re-read if needed]". The newest four always stay whole,
-and so do older ones until eight can go at once, because each such change
-makes the server read the rest again. The Transcript and `:ai log` keep
-everything.
+Old results of these tools, and of run_cmd, are replaced by one line in
+what is sent, "[Earlier read_file src/a.c:1-80 (80 lines) omitted —
+re-read if needed]". The newest four always stay whole, and so do older
+ones until eight can go at once, because each such change makes the
+server read the rest again. The Transcript and `:ai log` keep everything.
 
 ## Where your key and text go
 
@@ -354,6 +363,8 @@ everything.
 - Another format of requests: one function like ai_request_claude() in
   src/ai_request_claude.c, its events in src/ai_event.c, its path and
   key header in src/ai_transport.c.
+- A language for file_outline: a row in languages[] in src/ai_outline.c,
+  with its keywords or a function that looks at one line.
 - A new @mention: pin_mention() in src/ai_mention.c.
 - A new :ai subcommand: write sub_xxx() in src/ai_cmd.c and add a row to
   subs[]; Tab completes it.

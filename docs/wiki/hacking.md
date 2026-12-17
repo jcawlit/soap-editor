@@ -118,9 +118,12 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf
     ai_transport.c    one request through curl; AiMiddleware
     ai_proc.c         a child with three pipes, its own group
-    ai_tools.c        the table of tools, read_file; ai_search.c has
-                      search_grep and list_files, ai_edit.c edit_file,
-                      ai_exec.c checks a command for run_cmd
+    ai_tools.c        the table of tools; ai_read.c has read_file and
+                      file_outline, ai_search.c search_grep and
+                      list_files, ai_edit.c edit_file, ai_exec.c checks
+                      a command for run_cmd
+    ai_outline.c      what a source file defines (pure)
+    ai_match.c        search_grep's patterns (pure)
     ai_overlay.c      edits that wait for review (pure)
     ai_diff.c         hunks, the diff's text, reading it back (pure)
     ai_review.c       the diff window and its keys
@@ -129,9 +132,11 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_policy.c ai_ignore.c   which files are hidden, which commands may
                       run; .gitignore syntax (pure)
     ai_chat.c         the conversation; ai_chat_text.c shows it,
-                      ai_request.c makes the JSON, ai_context.c the pins
-    ai_config.c ai_sse.c ai_json.c ai_strbuf.c   ai.conf, the stream,
-                      JSON, strings
+                      ai_request.c and ai_request_claude.c make the
+                      JSON, ai_age.c leaves out old results,
+                      ai_context.c has the pins
+    ai_config.c ai_settings.c ai_models.c   ai.conf
+    ai_sse.c ai_event.c ai_json.c ai_strbuf.c   the stream, JSON, strings
                       (pure)
     commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
