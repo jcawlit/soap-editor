@@ -118,7 +118,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_steer.c        what you send while it works: queued for its next request
     ai_slash.c        /commands in the Prompt
     ai_views.c        the drawer (gac), the log, za
-    ai_ui.c           its windows and the workspace's mark
+    ai_ui.c           its buffers and the workspace's mark
+    ai_deck.c         the Flight Deck: where its windows go, gm
     ai_text.c         the text in its buffers, cursors that follow
     ai_bars.c         its part of the title bars and the status bar
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf

@@ -182,6 +182,14 @@ void act_ai_drop(SoapEditor *ed)
         editor_msg(ed, ":ai opens AI mode");
 }
 
+void act_ai_mission(SoapEditor *ed)
+{
+    if (ed->ai)
+        ai_ui_toggle_mission(ed);
+    else
+        editor_msg(ed, ":ai opens AI mode");
+}
+
 /* L and X: only in the diff window, where they are what gal and gax are. */
 static int in_review(SoapEditor *ed)
 {

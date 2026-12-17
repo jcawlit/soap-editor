@@ -95,7 +95,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_brief.c`, `ai_brief_update.c`, `ai_brief_scope.c` | The Mission Brief: its text, read and written; `update_brief`'s changes, which in RUN mode may only move steps and add to the map; whether a path is in `write` and a command in `run`. Pure | Files, editor state |
 | `ai_brief_tool.c` | `update_brief` as a tool: changes `AiToolEnv.mission`, tells the model how far it is | The window |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
-| `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
+| `ai_ui.c` | The AI workspace's buffers, finding it and its windows, the mark | Processes |
+| `ai_deck.c` | The Flight Deck: Mission & Map on the left, the viewer over the Transcript and the Prompt; the narrow layout and `gm`; where files and tools go | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
 | `ai_bars.c` | AI mode's part of the title bars (keys, streaming) and of the status bar. Read-only | Mutating state |
 | `ai_cmd.c`, `ai_files.c` | `:ai` with its subcommands and keys; reading and creating `ai.conf` / `.soap-ai.conf` | The config format |
@@ -249,7 +250,7 @@ alert mark changed.
 buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`, `BUF_WIKI`) in a window of its
 own: the workspace's window of that kind if there is one, else the active window if it is
 empty, else a new split. In the AI workspace `ai_ui_tool_window()` chooses instead:
-always the right column, where tools share one window below the file. `link` stores context for `Enter`: the source file for `:funcs`, the
+always a viewer, never the Mission, the Transcript or the Prompt: tools share one window below the file (`ai_deck.c`). `link` stores context for `Enter`: the source file for `:funcs`, the
 working directory for `*output*`. Editing actions get their buffer from
 `editor_edit_buf()`, which returns NULL and shows "read-only" for these.
 `:w` refuses any buffer that isn't `BUF_FILE`.

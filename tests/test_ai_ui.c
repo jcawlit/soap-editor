@@ -149,13 +149,14 @@ static void test_ai_inspect(void)
     CHECK(ai_next_request(ed, &json) == 0 && strstr(text_of(b), json.s) != NULL);
     ai_strbuf_free(&json);
     const Workspace *w = layout_ws(&ed->layout);
-    CHECK(w->npanes == 4 && w->active == 3 && w->panes[3].col == 1); /* under the file */
+    CHECK(w->npanes == 5 && w->active == viewer(ed) + 1);      /* under the file */
+    CHECK(w->active + 1 == pane_with(ed, ed->ai->transcript));  /* over the conversation */
     command(ed, "ai inspect");
-    CHECK(w->npanes == 4);
+    CHECK(w->npanes == 5);
     type(ed, "q");
-    CHECK(w->npanes == 3 && w->panes[2].view.buf->kind == BUF_FILE);
+    CHECK(w->npanes == 4 && w->panes[viewer(ed)].view.buf->kind == BUF_FILE);
     command(ed, "ai inspect");                                 /* and it comes back */
-    CHECK(editor_buf(ed) == ed->ai->payload && w->npanes == 4);
+    CHECK(editor_buf(ed) == ed->ai->payload && w->npanes == 5);
     finish(ed);
 }
 
@@ -164,7 +165,7 @@ static void test_ai_inspect(void)
 static void ask_at(SoapEditor *ed, const char *script)
 {
     ed->ai->curl = fake_curl(script);
-    layout_focus_pane(&ed->layout, 1);
+    focus(ed, ed->ai->prompt);
     editor_set_mode(ed, MODE_NORMAL);
     type(ed, "iq");
     keymap_handle(ed, KEY_ESC);
@@ -310,7 +311,8 @@ static void test_ai_interrupt(void)
     CHECK(spin_until(ed, "steer\n\n" AI "par"));
     CHECK(strstr(read_file(tmp_path("ai/body")), "[Interrupted by user]\\n\\nsteer") != NULL);
     keymap_handle(ed, KEY_ESC);
-    keymap_handle(ed, CTRL_KEY('l'));                   /* another window, then Ctrl+c */
+    keymap_handle(ed, CTRL_KEY('k'));                   /* another window, then Ctrl+c */
+    keymap_handle(ed, CTRL_KEY('k'));
     CHECK(strstr(editor_buf(ed)->path, "code.c") != NULL);
     long long from = now_ms();
     keymap_handle(ed, CTRL_KEY('c'));
@@ -354,11 +356,13 @@ static void test_ai_workspace(void)
     SoapEditor *ed = ai_editor(TAKE_BODY "cat \"$d/sse\"\nsleep 0.2" OK_STATUS);
     const Workspace *w = layout_ws(&ed->layout);
     CHECK(ed->layout.nws == 2 && strcmp(w->name, "ai") == 0 && ed->sidebar_visible);
-    CHECK(w->npanes == 3 && tile_ncols(w) == 2 && w->active == 1);
-    CHECK(w->width[0] == 40 && w->width[1] == 60 && w->panes[0].weight == 82 &&
-          w->panes[1].weight == 18);
-    CHECK(w->panes[0].view.buf->kind == BUF_AI_TRANSCRIPT);
-    CHECK(w->panes[2].view.buf == ed->layout.ws[0].panes[0].view.buf); /* the file, shared */
+    size_t m = pane_with(ed, ed->ai->mission), f = viewer(ed);  /* the Flight Deck */
+    size_t t = pane_with(ed, ed->ai->transcript), p = pane_with(ed, ed->ai->prompt);
+    CHECK(w->npanes == 4 && tile_ncols(w) == 2 && w->active == p);
+    CHECK(m == 0 && f == 1 && t == 2 && p == 3 && w->panes[m].col == 0 && w->panes[p].col == 1);
+    CHECK(w->width[0] == 32 && w->width[1] == 68 && w->panes[f].weight == 62 &&
+          w->panes[t].weight == 28 && w->panes[p].weight == 10);
+    CHECK(w->panes[f].view.buf == ed->layout.ws[0].panes[0].view.buf); /* the file, shared */
     command(ed, "ws rename talk");                      /* found by what it shows */
     command(ed, "ws 1");
     command(ed, "ai");
@@ -374,36 +378,37 @@ static void test_ai_workspace(void)
     char line[1100];
     snprintf(line, sizeof line, "e %s", tmp_path("code.c"));
     command(ed, line);                                  /* opens in the viewport */
-    CHECK(w->active == 2 && strstr(editor_buf(ed)->path, "code.c"));
-    CHECK(w->panes[1].view.buf == ed->ai->prompt);
+    CHECK(w->active == viewer(ed) && strstr(editor_buf(ed)->path, "code.c"));
+    CHECK(pane_with(ed, ed->ai->prompt) == 3);
 
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     type(ed, "idd");                                    /* the Transcript is read-only */
     CHECK(ed->msg_error && ed->mode == MODE_NORMAL);
-    layout_focus_pane(&ed->layout, 2);
+    focus_viewer(ed);
     command(ed, "q");                                   /* no viewport: one is made */
-    CHECK(w->npanes == 2);
-    layout_focus_pane(&ed->layout, 1);
+    CHECK(w->npanes == 3 && viewer(ed) == SIZE_MAX);
+    focus(ed, ed->ai->prompt);
     command(ed, line);
-    CHECK(w->npanes == 3 && w->active == 2 && w->width[0] == 40);
-    CHECK(w->panes[1].view.buf == ed->ai->prompt);
+    CHECK(w->npanes == 4 && w->active == viewer(ed) && w->width[0] == 32);
+    CHECK(w->active + 1 == pane_with(ed, ed->ai->transcript));
 
     canned(DELTA("one"));
-    layout_focus_pane(&ed->layout, 1);
+    focus(ed, ed->ai->prompt);
     type(ed, "gas");
     type(ed, "ilater");
     keymap_handle(ed, KEY_ESC);
     command(ed, "q");                                   /* close both while it streams */
     CHECK(!ed->msg_error && ed->ai->state == AI_STREAMING);
     command(ed, "ai");                                  /* (found by the Transcript) */
-    CHECK(w->npanes == 3 && editor_buf(ed) == ed->ai->prompt);
-    layout_focus_pane(&ed->layout, 0);
+    CHECK(w->npanes == 4 && editor_buf(ed) == ed->ai->prompt);
+    focus(ed, ed->ai->transcript);
     type(ed, "q");
-    CHECK(w->npanes == 2 && spin(ed));
+    CHECK(w->npanes == 3 && spin(ed));
     command(ed, "ai");
-    CHECK(w->npanes == 3 && w->panes[0].view.buf == ed->ai->transcript &&
-          w->panes[1].view.buf == ed->ai->prompt && w->active == 1);
-    CHECK(w->panes[0].weight == 82 && w->panes[1].weight == 18);
+    t = pane_with(ed, ed->ai->transcript);
+    p = pane_with(ed, ed->ai->prompt);
+    CHECK(w->npanes == 4 && t + 1 == p && w->active == p && viewer(ed) < t);
+    CHECK(w->panes[t].weight == 28 && w->panes[p].weight == 10);
     CHECK_STR(text_of(editor_buf(ed)), "later");
     CHECK_STR(transcript(ed), YOU "draft\n\n" AI "one");
     command(ed, "ws close");                            /* unsent text is no obstacle */
@@ -431,15 +436,15 @@ static void test_ai_mirror(void)
     editor_scroll(ed);
     command(ed, "ai");
     const Workspace *w = layout_ws(&ed->layout);
-    const View *v = &w->panes[2].view;
-    CHECK(w->npanes == 3 && v->buf == file && file->refs == 2 && w->active == 1);
+    const View *v = &w->panes[1].view;
+    CHECK(w->npanes == 4 && v->buf == file && file->refs == 2 && w->active == 3);
     CHECK(v->cur.row == 41 && v->rowoff == ed->layout.ws[0].panes[0].view.rowoff);
     CHECK(!drawn(ed, "[empty]"));
     Geometry g;
     editor_geometry(ed, &g);
-    CHECK(g.pane_h[1] < g.pane_h[0] / 3 && g.pane_w[0] < g.pane_w[2]);
+    CHECK(g.pane_h[3] < g.pane_h[1] / 3 && g.pane_w[0] < g.pane_w[1] && g.pane_h[2] < g.pane_h[1]);
 
-    layout_focus_pane(&ed->layout, 2);                  /* an edit shows in both */
+    focus_viewer(ed);                  /* an edit shows in both */
     type(ed, "ix");
     keymap_handle(ed, KEY_ESC);
     command(ed, "ws 1");
@@ -450,7 +455,8 @@ static void test_ai_mirror(void)
     finish(ed);
 }
 
-/* Without a file: the conversation alone, and a right column when needed. */
+/* Without a file the viewer shows the Spotlight; tools take its place, and
+ * a viewer comes back when one is needed. */
 static void test_ai_lazy_column(void)
 {
     conf("");
@@ -460,38 +466,73 @@ static void test_ai_lazy_column(void)
     CHECK(editor_buf(ed) == NULL);
     command(ed, "ai");
     const Workspace *w = layout_ws(&ed->layout);
-    CHECK(w->npanes == 2 && tile_ncols(w) == 1 && editor_buf(ed) == ed->ai->prompt);
-    CHECK(w->panes[0].weight == 82 && w->panes[1].weight == 18 && !drawn(ed, "[empty]"));
+    CHECK(w->npanes == 4 && tile_ncols(w) == 2 && editor_buf(ed) == ed->ai->prompt);
+    CHECK(w->panes[viewer(ed)].view.buf == ed->ai->spot && !drawn(ed, "[empty]"));
 
-    command(ed, "wiki ai");                             /* a tool makes the column */
-    CHECK(w->npanes == 3 && tile_ncols(w) == 2 && w->active == 2 && w->panes[2].col == 1);
-    CHECK(editor_buf(ed)->kind == BUF_WIKI && w->width[0] == 40 && w->width[1] == 60);
-    CHECK(w->panes[0].weight == 82 && w->panes[1].weight == 18);
-    layout_focus_pane(&ed->layout, 1);
-    command(ed, "ai inspect");                          /* the next one reuses it */
-    CHECK(w->npanes == 3 && w->panes[2].view.buf == ed->ai->payload && w->active == 2);
-    layout_focus_pane(&ed->layout, 0);
+    command(ed, "wiki ai");                             /* a tool takes the viewer */
+    CHECK(w->npanes == 4 && w->active == viewer(ed) && editor_buf(ed)->kind == BUF_WIKI);
+    CHECK(w->width[0] == 32 && w->width[1] == 68);
+    focus(ed, ed->ai->prompt);
+    command(ed, "ai inspect");                          /* the next one too */
+    CHECK(w->npanes == 4 && w->panes[viewer(ed)].view.buf == ed->ai->payload);
+    CHECK(w->active == viewer(ed));
+    focus(ed, ed->ai->transcript);
     command(ed, "wiki");
-    CHECK(w->npanes == 3 && w->panes[2].view.buf->kind == BUF_WIKI && w->active == 2);
+    CHECK(w->npanes == 4 && w->panes[viewer(ed)].view.buf->kind == BUF_WIKI);
     type(ed, "q");
-    CHECK(w->npanes == 2 && tile_ncols(w) == 1);
+    CHECK(w->npanes == 3 && viewer(ed) == SIZE_MAX);
 
     char line[1100];
     snprintf(line, sizeof line, "e %s", tmp_path("code.c"));
-    layout_focus_pane(&ed->layout, 1);
-    command(ed, line);                                  /* so does a file */
-    CHECK(w->npanes == 3 && w->active == 2 && w->panes[2].col == 1 && w->width[0] == 40);
+    focus(ed, ed->ai->prompt);
+    command(ed, line);                                  /* a viewer above the conversation */
+    CHECK(w->npanes == 4 && w->active == viewer(ed));
+    CHECK(w->active + 1 == pane_with(ed, ed->ai->transcript) && w->width[0] == 32);
     type(ed, "x");                                      /* unsaved: a tool goes below it */
-    layout_focus_pane(&ed->layout, 1);
+    focus(ed, ed->ai->prompt);
     command(ed, "wiki ai");
-    CHECK(w->npanes == 4 && w->active == 3 && w->panes[3].col == 1);
-    CHECK(w->panes[1].view.buf == ed->ai->prompt && w->panes[2].view.buf->dirty);
-    layout_focus_pane(&ed->layout, 2);
+    CHECK(w->npanes == 5 && w->active == viewer(ed) + 1 && w->panes[viewer(ed)].view.buf->dirty);
+    CHECK(w->active + 1 == pane_with(ed, ed->ai->transcript));
+    focus_viewer(ed);
     command(ed, "ai inspect");                          /* from the file too */
-    CHECK(w->npanes == 4 && w->panes[3].view.buf == ed->ai->payload);
+    CHECK(w->npanes == 5 && w->panes[viewer(ed) + 1].view.buf == ed->ai->payload);
     command(ed, "ws 1");                                /* elsewhere tools go as always */
     command(ed, "wiki ai");
     CHECK(ed->layout.ws[0].npanes == 1 && editor_buf(ed)->kind == BUF_WIKI);
+    finish(ed);
+}
+
+/* Narrow: no Mission and no sidebar; gm brings the Mission and takes it
+ * away, and files never take its place. */
+static void test_ai_deck(void)
+{
+    conf("");
+    write_file(tmp_path("code.c"), "int a;\nint b;\nint c;\n");
+    SoapEditor *ed = editor_in(tmp_path("code.c"));
+    ed->screen_cols = 100;
+    command(ed, "ai");
+    const Workspace *w = layout_ws(&ed->layout);
+    size_t t = pane_with(ed, ed->ai->transcript), p = pane_with(ed, ed->ai->prompt);
+    CHECK(w->npanes == 3 && tile_ncols(w) == 1 && !ed->sidebar_visible);
+    CHECK(pane_with(ed, ed->ai->mission) == SIZE_MAX && viewer(ed) == 0 && t == 1 && p == 2);
+    CHECK(w->panes[0].weight == 58 && w->panes[t].weight == 32 && w->panes[p].weight == 10);
+
+    type(ed, "gm");                                     /* the Mission, on the left */
+    size_t m = pane_with(ed, ed->ai->mission);
+    CHECK(w->npanes == 4 && tile_ncols(w) == 2 && m == 0 && w->panes[m].col == 0);
+    CHECK(w->width[0] == 32 && w->width[1] == 68 && w->active == pane_with(ed, ed->ai->prompt));
+    CHECK(w->panes[viewer(ed)].weight == 62 && has(text_of(ed->ai->mission), "MISSION & MAP"));
+    focus(ed, ed->ai->mission);
+    char line[1100];
+    snprintf(line, sizeof line, "e %s", tmp_path("code.c"));
+    command(ed, line);                                  /* into the viewer */
+    CHECK(pane_with(ed, ed->ai->mission) == 0 && w->active == viewer(ed) && w->npanes == 4);
+    command(ed, "ws 1");
+    type(ed, "gm");                                     /* from elsewhere: there, and gone */
+    CHECK(ed->layout.active == 1 && w->npanes == 3 && tile_ncols(w) == 1);
+    CHECK(editor_buf(ed) == ed->ai->prompt && w->panes[viewer(ed)].weight == 58);
+    type(ed, "gm");
+    CHECK(w->npanes == 4 && editor_buf(ed) == ed->ai->prompt);
     finish(ed);
 }
 
@@ -501,10 +542,10 @@ static void test_ai_look(void)
     canned(DELTA("```c\\nint open"));
     CHECK(editor_gutter_width(ed->ai->transcript) == 1 && editor_gutter_width(ed->ai->prompt) == 1);
     CHECK(editor_gutter_width(ed->ai->payload) == 5);       /* numbers everywhere else */
-    CHECK(editor_gutter_width(layout_ws(&ed->layout)->panes[2].view.buf) == 5);
+    CHECK(editor_gutter_width(layout_ws(&ed->layout)->panes[viewer(ed)].view.buf) == 5);
     CHECK(drawn(ed, " *ai:prompt*  Enter:send · C-c:stop") && !drawn(ed, "streaming"));
     type(ed, "ihello");
-    ed->screen_cols = 80;                               /* whole parts, or nothing */
+    ed->screen_cols = 47;                               /* whole parts, or nothing */
     ed->sidebar_visible = 0;
     CHECK(drawn(ed, " *ai:prompt*  Enter:send ") && !drawn(ed, "C-c"));
     char out[160];
@@ -574,10 +615,10 @@ static void test_ai_follow(void)
 {
     SoapEditor *ed = ai_editor("");
     Buffer *t = ed->ai->transcript;
-    View *v = &layout_ws(&ed->layout)->panes[0].view;
+    View *v = &layout_ws(&ed->layout)->panes[pane_with(ed, t)].view;
     ai_ui_append(ed, ed->ai->transcript, "a\nb\nc", 5);
     CHECK(v->cur.row == 2);
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     CHECK(t->cur.row == 2);
     ai_ui_append(ed, ed->ai->transcript, "\nd", 2);
     CHECK(t->cur.row == 3);
@@ -588,7 +629,7 @@ static void test_ai_follow(void)
     ai_ui_append(ed, ed->ai->transcript, "\nf", 2);
     CHECK(t->cur.row == 4 && t->nlines == 6);
     keymap_handle(ed, KEY_ESC);
-    layout_focus_pane(&ed->layout, 1);
+    focus(ed, ed->ai->prompt);
     ai_ui_append(ed, ed->ai->transcript, "\ng", 2);
     CHECK(v->cur.row == 4 && editor_buf(ed) == ed->ai->prompt);
     finish(ed);
@@ -600,7 +641,7 @@ static void test_ai_follow_paragraph(void)
 {
     SoapEditor *ed = ai_editor("");
     Buffer *t = ed->ai->transcript;
-    View *v = &layout_ws(&ed->layout)->panes[0].view;
+    View *v = &layout_ws(&ed->layout)->panes[pane_with(ed, t)].view;
     for (int i = 0; i < 600; i++)
         ai_ui_append(ed, ed->ai->transcript, "word ", 5);
     CHECK(t->nlines == 1 && v->cur.col == t->lines[0].len - 1);
@@ -611,7 +652,7 @@ static void test_ai_follow_paragraph(void)
     editor_scroll(ed);
     CHECK(v->partoff > bottom);
 
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     keymap_handle(ed, CTRL_KEY('u'));
     editor_scroll(ed);
     Pos cur = t->cur;
@@ -621,11 +662,11 @@ static void test_ai_follow_paragraph(void)
     ai_ui_append(ed, ed->ai->transcript, "\n\nnext", 6);
     editor_scroll(ed);
     CHECK(t->cur.row == 0 && t->cur.col == cur.col && v->partoff == top && v->rowoff == 0);
-    layout_focus_pane(&ed->layout, 1);                  /* nor when it loses the focus */
+    focus(ed, ed->ai->prompt);                  /* nor when it loses the focus */
     ai_ui_append(ed, ed->ai->transcript, " x", 2);
     CHECK(v->cur.row == 0 && v->cur.col == cur.col);
 
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     type(ed, "G");
     CHECK(t->cur.row == 2 && t->cur.col == t->lines[2].len - 1);
     ai_ui_append(ed, ed->ai->transcript, " and on", 7);
@@ -634,7 +675,7 @@ static void test_ai_follow_paragraph(void)
     ai_ui_append(ed, ed->ai->transcript, " and on", 7);
     CHECK(v->cur.col == t->lines[2].len - 1);
     command(ed, "ai");
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     type(ed, "q");                                      /* and with its window closed */
     ai_ui_append(ed, ed->ai->transcript, "\nlast", 5);
     command(ed, "ai");
@@ -776,14 +817,14 @@ static void test_ai_enter(void)
     keymap_handle(ed, KEY_ENTER);
     CHECK(ed->ai->state == AI_IDLE);
     keymap_handle(ed, KEY_ESC);
-    layout_focus_pane(&ed->layout, 0);                  /* the Transcript */
+    focus(ed, ed->ai->transcript);                  /* the Transcript */
     keymap_handle(ed, KEY_ENTER);
-    layout_focus_pane(&ed->layout, 2);                  /* a file: the next line */
+    focus_viewer(ed);                  /* a file: the next line */
     type(ed, "gg");
     keymap_handle(ed, KEY_ENTER);
     CHECK(ed->ai->state == AI_IDLE && editor_buf(ed)->cur.row == 1);
 
-    layout_focus_pane(&ed->layout, 1);
+    focus(ed, ed->ai->prompt);
     keymap_handle(ed, KEY_ENTER);
     CHECK(ed->ai->state == AI_STREAMING && ed->mode == MODE_NORMAL);
     CHECK_STR(text_of(ed->ai->prompt), "");
@@ -824,6 +865,7 @@ void run_ai_ui_tests(void)
     RUN(test_ai_workspace);
     RUN(test_ai_mirror);
     RUN(test_ai_lazy_column);
+    RUN(test_ai_deck);
     RUN(test_ai_look);
     RUN(test_ai_alert);
     RUN(test_ai_follow);

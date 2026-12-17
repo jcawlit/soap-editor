@@ -108,6 +108,7 @@ static const KeyActionDef actions[] = {
     { "ai_mode",        act_ai_mode,            N | LATER, "gam",  "AI: switch between RUN (edits you review) and SCOPE (the Brief)" },
     { "ai_land",        act_ai_land,            N | LATER, "gal",  "AI: land all its edits in your files" },
     { "ai_drop",        act_ai_drop,            N | LATER, "gax",  "AI: drop all its edits (asks first)" },
+    { "ai_mission",     act_ai_mission,         N | LATER, "gm",   "AI: show or hide Mission & Map" },
     { "ai_review_land", act_ai_review_land,     N | LATER, "L",    "AI, in its diff: land all its edits" },
     { "ai_review_drop", act_ai_review_drop,     N | LATER, "X",    "AI, in its diff: drop all its edits (asks first)" },
     { "ai_context",     act_ai_context,         N | LATER, "gac",  "AI: what is pinned: dd drops one, q closes" },

@@ -35,7 +35,8 @@ static int other_window(SoapEditor *ed)
     for (size_t i = 0; i < w->npanes; i++) {
         const View *v = &w->panes[i].view;
         if (i != w->active && (view_empty(v) || (v->buf && v->buf->readonly &&
-                                                 v->buf->kind != BUF_AI_TRANSCRIPT)))
+                                                 v->buf->kind != BUF_AI_TRANSCRIPT &&
+                                                 v->buf->kind != BUF_AI_ROSTER)))
             return layout_focus_pane(&ed->layout, i);
     }
     if (layout_split(&ed->layout, SPLIT_AUTO) == 0)

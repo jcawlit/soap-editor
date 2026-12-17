@@ -10,6 +10,9 @@ you change something you can see or use (:wiki wiki shows how).
   join /go and /run. See :wiki ai
 - In the AI's diff, L lands all that is left and X drops it all (it
   asks first). See :wiki ai
+- The AI workspace is a Flight Deck: Mission & Map on the left, a viewer
+  over the Transcript and the Prompt on the right. Below 120 columns the
+  left side is hidden; gm shows or hides it. See :wiki ai
 
 ## 2026-12-17 — AI mode: missions and a scoped shell
 

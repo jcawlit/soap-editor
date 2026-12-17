@@ -72,20 +72,37 @@ text:
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
 
-The Prompt's title bar shows these keys. In INSERT, Enter never sends.
+The Prompt's title bar shows these keys.
 
-The Transcript (top left) is read-only: search it with /, copy with v
+## The Flight Deck
+
+The AI workspace has three parts:
+
+    ┌ Mission & Map ┬ viewer: the Spotlight, a file or a tool ┐
+    │               ├──────────────────────────────────────────┤
+    │               │ Transcript                               │
+    │               ├──────────────────────────────────────────┤
+    │               │ Prompt                                   │
+    └───────────────┴──────────────────────────────────────────┘
+
+    gm             show or hide Mission & Map
+
+Below 120 columns the sidebar and Mission & Map are hidden: the viewer
+and the conversation have the whole width, and gm brings the Mission
+back.
+
+The Transcript is read-only: search it with /, copy with v
 and y. Each turn starts with a line: "── you ──" or "── ai · model ──".
 Its title bar says "streaming" while an answer comes in. While its
 cursor is at the bottom it follows the answer; move or scroll up and it
 stays where you are, G follows again.
 
-The right side shows the file you were in when you typed :ai. It is the
+The viewer shows the file you were in when you typed :ai. It is the
 same file, not a copy: edits and u work in both windows. Without a file
-the conversation has the whole width until you open one. Files opened
-from the conversation appear on the right; :wiki, :make, K, :grep and
-the AI's own windows (Brief, diff, log, :ai inspect) share one window there,
-below the file. q closes it.
+it shows the Spotlight. Files opened from the conversation or the
+Mission go to the viewer, never over them; :wiki, :make, K, :grep and
+the AI's own windows (Brief, diff, log, :ai inspect) share one window
+there, below a file. q closes it.
 
 After an error, Enter in the empty Prompt goes on from there (before it
 launches anything). u in the

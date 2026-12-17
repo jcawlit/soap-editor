@@ -79,6 +79,8 @@ typedef struct AiSession {
     Buffer *diff;        /* the changes as a diff */
     Buffer *command;     /* one that is too long for the approval bar */
     Buffer *under;       /* what the drawer's window showed before, or NULL */
+    Buffer *spot;        /* *ai:spotlight*: the file the AI works on, as it has it */
+    Buffer *mission;     /* *ai:mission*: the Brief at a glance, and where it has been */
     unsigned long brief_edits; /* brief_buf->edits when it and `brief` were the same */
     int brief_due;       /* `brief` changed: its text waits until the user stops typing */
     AiStrBuf allowed;    /* files that hold secrets but .aiignore allows: told */

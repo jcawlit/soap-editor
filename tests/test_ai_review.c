@@ -131,7 +131,7 @@ static void test_review_land_drop(void)
     type(ed, "X");
     CHECK(has(ed->msg, "Dropped") && ed->ai->hunks == 0 && ed->ai->work.kind == AI_WT_NONE);
     CHECK_STR(read_file(IN_REPO("code.c")), TEN);
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     type(ed, "L");                                       /* elsewhere: only a hint */
     CHECK(has(ed->msg, "in its diff"));
     finish(ed);

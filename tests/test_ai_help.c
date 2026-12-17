@@ -230,3 +230,40 @@ size_t count_of(const char *s, const char *what)
     }
     return n;
 }
+
+size_t pane_with(const SoapEditor *ed, const Buffer *b)
+{
+    const Workspace *w = layout_ws(&ed->layout);
+    for (size_t i = 0; i < w->npanes; i++)
+        if (w->panes[i].view.buf == b)
+            return i;
+    return SIZE_MAX;
+}
+
+void focus(SoapEditor *ed, const Buffer *b)
+{
+    size_t at = pane_with(ed, b);
+    CHECK(at != SIZE_MAX);
+    if (at != SIZE_MAX)
+        layout_focus_pane(&ed->layout, at);
+}
+
+size_t viewer(const SoapEditor *ed)
+{
+    const Workspace *w = layout_ws(&ed->layout);
+    const AiSession *ai = ed->ai;
+    for (size_t i = 0; i < w->npanes; i++) {
+        const Buffer *b = w->panes[i].view.buf;
+        if (b != ai->transcript && b != ai->prompt && b != ai->mission)
+            return i;
+    }
+    return SIZE_MAX;
+}
+
+void focus_viewer(SoapEditor *ed)
+{
+    size_t at = viewer(ed);
+    CHECK(at != SIZE_MAX);
+    if (at != SIZE_MAX)
+        layout_focus_pane(&ed->layout, at);
+}

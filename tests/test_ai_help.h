@@ -22,7 +22,12 @@ int spin(SoapEditor *ed);                           /* until the turn is over; 0
 void send_prompt(SoapEditor *ed);                          /* Enter in the Prompt */
 const char *transcript(const SoapEditor *ed);
 int spin_until(SoapEditor *ed, const char *shown);  /* until the Transcript has it */
-void finish(SoapEditor *ed);                        /* free it; no process may be left */
+void finish(SoapEditor *ed);
+/* The Flight Deck's windows, found by what they show. */
+size_t pane_with(const SoapEditor *ed, const Buffer *b); /* SIZE_MAX: none */
+void focus(SoapEditor *ed, const Buffer *b);
+size_t viewer(const SoapEditor *ed);  /* the first window that is no part of the deck */
+void focus_viewer(SoapEditor *ed);                        /* free it; no process may be left */
 int drawn(SoapEditor *ed, const char *s);           /* is it on the screen? */
 void check_in_step(const SoapEditor *ed);           /* the Transcript says what the chat says */
 

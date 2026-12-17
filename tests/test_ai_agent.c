@@ -189,7 +189,7 @@ static void test_ai_fold_keys(void)
     snprintf(closed, sizeof closed, "%s", transcript(ed));
     type(ed, "za");
     CHECK(has(ed->msg, "in the AI Transcript"));        /* the Prompt has the focus */
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     CHECK(t->cur.row == t->nlines - 1);
     type(ed, "za");
     CHECK(has(ed->msg, "No tool call"));
@@ -208,8 +208,8 @@ static void test_ai_fold_keys(void)
     CHECK(t->cur.row == 6 && !t->dirty);
     CHECK_STR(transcript(ed), closed);
 
-    layout_focus_pane(&ed->layout, 1);                  /* other cursors stay with their text */
-    View *v = &layout_ws(&ed->layout)->panes[0].view;
+    focus(ed, ed->ai->prompt);                          /* other cursors stay with their text */
+    View *v = &layout_ws(&ed->layout)->panes[pane_with(ed, t)].view;
     v->cur = (Pos){ 9, 0 };
     ed->ai->chat.blocks[1].folded = 0;
     ai_ui_update(ed, 1);
@@ -504,7 +504,7 @@ static void test_ai_thinking(void)
     CHECK(spin(ed));
     CHECK_STR(transcript(ed), YOU "q\n\n" AI "▸ thinking (1 line)\n\nYes.");
     command(ed, "ai");
-    layout_focus_pane(&ed->layout, 0);
+    focus(ed, ed->ai->transcript);
     CHECK(editor_buf(ed) == ed->ai->transcript);
     type(ed, "gg/thinking");
     keymap_handle(ed, KEY_ENTER);

@@ -38,7 +38,7 @@ typedef struct {
  * read-only but BUF_AI_PROMPT and BUF_AI_BRIEF (ai_ui.c). */
 typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF,
                BUF_TERM, BUF_AI_TRANSCRIPT, BUF_AI_PROMPT, BUF_AI_BRIEF, BUF_AI_CONTEXT,
-               BUF_AI_LOG, BUF_AI_DIFF } BufKind;
+               BUF_AI_LOG, BUF_AI_DIFF, BUF_AI_SPOTLIGHT, BUF_AI_ROSTER } BufKind;
 
 /* What the file looked like when we last read or wrote it, to notice other
  * programs (git checkout, a formatter) changing it. */

@@ -21,6 +21,7 @@
 
 #include "ai_chat.h"
 #include "ai_strbuf.h"
+#include "layout.h"
 #include "soap.h"
 
 struct AiSession;
@@ -29,16 +30,24 @@ struct AiSession;
 int ai_ui_make_buffers(struct AiSession *ai);  /* 0, or -1: then drop them */
 void ai_ui_drop_buffers(struct AiSession *ai);
 
+size_t ai_ui_pane_of(const Workspace *w, const Buffer *b); /* SIZE_MAX: not there */
+size_t ai_ui_ws(const SoapEditor *ed);       /* the AI workspace's index, or SIZE_MAX */
+
+/* ai_deck.c: the AI workspace, the Flight Deck. On the left Mission & Map;
+ * on the right the viewer (the Spotlight, a file or a tool) over the
+ * Transcript and the Prompt. Narrower than 120 columns there is no left
+ * column; gm shows or hides it. */
 int ai_ui_open(SoapEditor *ed);              /* go there, or build it; 0, or -1 + message */
+int ai_ui_toggle_mission(SoapEditor *ed);    /* gm; 0, or -1 + message */
 int ai_ui_on_screen(const SoapEditor *ed);   /* is it the active workspace? */
 int ai_ui_busy(const SoapEditor *ed);        /* is a turn going on? */
 void ai_ui_focus_prompt(SoapEditor *ed);     /* when it is on screen */
-/* A file is about to open: if the Transcript or the Prompt has the focus,
- * move it to the right column so they stay. 0, or -1 + message. */
+/* A file is about to open: if the Transcript, the Prompt or the Mission has
+ * the focus, move it to the viewer so they stay. 0, or -1 + message. */
 int ai_ui_focus_viewport(SoapEditor *ed);
-/* A tool is about to open: focus a window for it in the right column, one
- * that is empty or has another tool's text, else a new one. 1, or -1 +
- * message; 0 = the AI workspace is not on screen: nothing done. */
+/* A tool is about to open: focus a viewer for it, one that is empty or has
+ * another tool's text, else a new one. 1, or -1 + message; 0 = the AI
+ * workspace is not on screen: nothing done. */
 int ai_ui_tool_window(SoapEditor *ed);
 int ai_ui_show(SoapEditor *ed, Buffer *b);   /* one of the session's, as a tool */
 

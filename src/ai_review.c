@@ -255,6 +255,14 @@ static void reject_note(SoapEditor *ed)
 
 /* gf, Enter: the user's own file takes the diff's place. With a worktree its
  * lines are the old side of the diff; without, it has the edits already. */
+/* Is the file in a window here? Then that one has the focus: 1. */
+static int shown(SoapEditor *ed, const char *path)
+{
+    const Buffer *b = layout_find_buffer(&ed->layout, path);
+    size_t at = b ? ai_ui_pane_of(layout_ws(&ed->layout), b) : SIZE_MAX;
+    return at != SIZE_MAX && layout_focus_pane(&ed->layout, at) == 0;
+}
+
 static void go_to_file(SoapEditor *ed)
 {
     Target t;
@@ -268,7 +276,7 @@ static void go_to_file(SoapEditor *ed)
         editor_msg(ed, "%s is new: it is there once you accept it (a)", t.file->path);
     } else if (direct && t.file->gone) {
         editor_msg(ed, "%s is deleted: x brings it back", t.file->path);
-    } else if (!full.oom && editor_open(ed, full.s, 0) == 0) {
+    } else if (!full.oom && (shown(ed, full.s) || editor_open(ed, full.s, 0) == 0)) {
         Buffer *b = editor_buf(ed);
         b->cur = (Pos){ direct ? t.new_line : t.old_line, 0 };
         buffer_clamp(b, 0);
