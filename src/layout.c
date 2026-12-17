@@ -32,9 +32,11 @@ static void release_view(View *v)
 
 void layout_free(Layout *L)
 {
-    for (size_t w = 0; w < L->nws; w++)
+    for (size_t w = 0; w < L->nws; w++) {
         for (size_t p = 0; p < L->ws[w].npanes; p++)
             release_view(&L->ws[w].panes[p].view);
+        free(L->ws[w].root);
+    }
     memset(L, 0, sizeof *L);
 }
 
@@ -189,6 +191,7 @@ CloseResult layout_close_view(Layout *L, int force)
         return CLOSE_OK;
     }
     if (L->nws > 1) {
+        free(w->root);
         memmove(&L->ws[L->active], &L->ws[L->active + 1],
                 (L->nws - L->active - 1) * sizeof(Workspace));
         L->nws--;
@@ -197,6 +200,8 @@ CloseResult layout_close_view(Layout *L, int force)
         focus_in(L);
         return CLOSE_OK;
     }
+    free(w->root);
+    w->root = NULL;
     L->nws = 0;
     return CLOSE_QUIT;
 }
@@ -218,9 +223,11 @@ int layout_tabnew(Layout *L)
     if (L->nws >= LAYOUT_MAX_WORKSPACES)
         return -1;
     layout_sync(L);
+    const char *from = L->nws ? L->ws[L->active].root : NULL;
     Workspace *w = &L->ws[L->nws];
     memset(w, 0, sizeof *w);
     tile_init(w);
+    w->root = from ? strdup(from) : NULL; /* the new one works where this one does */
     L->active = L->nws++;
     return 0;
 }

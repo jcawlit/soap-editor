@@ -7,6 +7,9 @@ you change something you can see or use (:wiki wiki shows how).
 
 - Black or dark text in a terminal is lightened until you can read it
   on the background. See :wiki terminal
+- Each workspace works in a folder of its own: :cd DIR, :cd (where the
+  terminal is), :tabterm DIR, or C / - in the sidebar. The sidebar,
+  Ctrl+f, :grep, git and new terminals follow it. See :wiki windows
 - soap started in a soap terminal opens with its sidebar hidden
   (Ctrl+b shows it). See :wiki terminal
 

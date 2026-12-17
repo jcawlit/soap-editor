@@ -45,7 +45,7 @@ int editor_start(SoapEditor *ed, const char *arg)
     struct stat st;
     editor_refresh_soon(ed); /* the event loop asks git for its status */
     if (stat(arg, &st) == 0 && S_ISDIR(st.st_mode)) {
-        if (tree_open(&ed->tree, arg) < 0)
+        if (tree_open(&ed->tree, arg) < 0 || !(ed->start_root = strdup(ed->tree.root.path)))
             return -1;
         editor_set_mode(ed, MODE_TREE);
         editor_msg(ed, "soap %s  ·  Enter opens a file  ·  Ctrl+l focuses the editor  ·  :q quits",
@@ -60,7 +60,7 @@ int editor_start(SoapEditor *ed, const char *arg)
         slash[slash == full ? 1 : 0] = '\0';
     int rc = tree_open(&ed->tree, slash ? full : ".");
     free(full);
-    if (rc < 0)
+    if (rc < 0 || !(ed->start_root = strdup(ed->tree.root.path)))
         return -1;
     return editor_open(ed, arg, 0);
 }
@@ -85,6 +85,7 @@ void editor_free(SoapEditor *ed)
     free(ed->repeat.rec);
     buffer_free(ed->term_copy);
     free(ed->cwd);
+    free(ed->start_root);
     free(ed);
 }
 

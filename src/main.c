@@ -10,6 +10,7 @@
 #include "ai.h"
 #include "clipboard.h"
 #include "editor.h"
+#include "editor_root.h"
 #include "editor_alert.h"
 #include "editor_changes.h"
 #include "editor_grep.h"
@@ -220,6 +221,7 @@ static void run(SoapEditor *ed)
             ed->painter->rows = 0; /* the terminal may have reflowed the text */
             d.now = 1;
         }
+        d.now |= editor_root_sync(ed); /* the AI may have switched workspaces */
         d.now |= editor_refresh_tick(ed);
         d.now |= editor_alert_tick(ed, now_ms());
         d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */

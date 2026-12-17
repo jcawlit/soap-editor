@@ -104,6 +104,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     repeat.c          "." : records the keys of a change, types them again
     editor_find.c     the file finder; fuzzy.c scores paths (pure)
     editor_paths.c    which folder a typed path is relative to
+    editor_root.c     the folder each workspace works in (:cd)
     editor_changes.c  marks beside changed lines, ]c [c; linediff.c
                       compares two texts (pure)
     editor_alert.c    marks for workspaces whose terminal needs you
@@ -388,6 +389,7 @@ Paths (editor_paths.h):
                                   full path for what the user typed: use
                                   it in every command that takes a file
     window_dir(ed, buf, cap)      the focused window's folder
+    editor_root(ed)               the workspace's folder (editor_root.h)
 
 Other helpers: search_next() (search.h), lookup_word_at() (lookup.h),
 runner_capture() / runner_split_args() / parse_diagnostic_line()

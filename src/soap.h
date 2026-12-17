@@ -118,6 +118,8 @@ typedef struct SoapEditor {
     } refresh;                         /* looking at the disk (editor_refresh.c) */
     const Theme *theme;
     char *cwd;                         /* for showing paths relative to it */
+    char *start_root;                  /* the sidebar's first folder: a workspace's root
+                                        * unless it has its own (editor_root.c) */
 
     Mode mode;
     Mode prompt_return;                /* mode to resume after ':' or '/' */

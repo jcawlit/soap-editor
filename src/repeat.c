@@ -68,7 +68,7 @@ void repeat_after_key(SoapEditor *ed)
         return;
     }
     const Buffer *b = editor_buf(ed);
-    if (!at_rest(ed) || b != ed->repeat.buf || b->edits == ed->repeat.edits)
+    if (!b || !at_rest(ed) || b != ed->repeat.buf || b->edits == ed->repeat.edits)
         return;
     int *old = ed->repeat.keys; /* swap: the old keys' memory records next */
     size_t old_cap = ed->repeat.n;

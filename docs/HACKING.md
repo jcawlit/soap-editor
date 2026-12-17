@@ -35,7 +35,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `repeat.c` | `.`: records the keys between two rests in NORMAL; if `Buffer.edits` moved, they are the last change. Replays them through `keymap_handle()` | What the keys do |
 | `fuzzy.c`, `linediff.c`, `wrap.c` | Scoring a path against typed letters; which lines differ between two texts (Myers); where prose wraps. All pure | Editor state |
 | `editor_find.c` | The file finder: lists files (`git ls-files`, or a walk), keeps the best matches, opens the chosen one | Drawing (`render_find.c`) |
-| `editor_paths.c` | `path_resolve()`: typed paths relative to the window's folder, then the launch folder | Opening files |
+| `editor_paths.c` | `path_resolve()`: typed paths relative to the window's folder, then the workspace's folder | Opening files |
+| `editor_root.c` | The folder each workspace works in (`Workspace.root`, NULL = `start_root`); `editor_root_sync()` reopens the one Tree after a switch (called after every key and in the event loop) | Commands, drawing |
 | `editor_changes.c` | The committed text of each shown file (`git cat-file`, background), the line marks, `]c` / `[c` | Comparing, drawing |
 | `editor_alert.c` | Alerts for terminals in other workspaces (bell, finished, went quiet) and for AI turns that ended there | Drawing, the pty |
 | `paint.c` | Compares a frame with the last one row by row and returns the bytes to send | What is drawn |
@@ -65,7 +66,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `syntax.c`, `syntax_langs.c` | Highlighting: one `SyntaxDef` row per language (`syntax_langs.c`), a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
 | `wiki.c` | `:wiki` text: page index, pages (with live `{{keys}}` / `{{commands}}` tables), search, links. Pages are `docs/wiki/*.md`, compiled in by `tools/wikigen.c` | Editor state, I/O |
 | `syntax_md.c` | Markdown colours (headings, emphasis, lists, tables, code blocks in their own language) for `.md` files and the wiki. Pure | Editor state |
-| `commands_ws.c` | `:workspace` / `:ws` and its subcommands | Drawing |
+| `commands_ws.c` | `:workspace` / `:ws` and its subcommands, `:cd` | Drawing |
 | `lookup.c` | Man pages, C definition search, the `:funcs` list. The matchers are pure string functions | Editor state |
 | `runner.c` | Runs programs with `fork` + `pipe` + `execvp` (never a shell), captures output (blocking, or as a `RunnerJob` in the background), splits argv, parses `file:line:col:` | Editor state, terminal |
 | `vterm.c`, `vterm_csi.c` | The VT100/xterm emulator: byte parser, cell grid, scrollback ring, resize (pure, no I/O) | Processes, files, drawing |

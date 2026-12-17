@@ -3,6 +3,7 @@
 #include "actions.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -14,6 +15,7 @@
 #include "editor_find.h"
 #include "editor_git.h"
 #include "editor_refresh.h"
+#include "editor_root.h"
 #include "history.h"
 
 /* ---- the ':' and '/' prompt --------------------------------------------------------- */
@@ -297,4 +299,31 @@ void act_tree_toggle_hidden(SoapEditor *ed)
     }
     tree_toggle_hidden(&ed->tree);
     editor_msg(ed, "Hidden files %s", ed->tree.show_hidden ? "shown" : "hidden");
+}
+
+/* ---- the workspace's folder (editor_root.c) ------------------------------------- */
+
+/* C: the selected folder (a file's own folder) becomes this workspace's root. */
+void act_tree_root(SoapEditor *ed)
+{
+    const TreeNode *n = tree_selected(&ed->tree);
+    char dir[4096];
+    if (!n || (size_t)snprintf(dir, sizeof dir, "%s", n->path) >= sizeof dir)
+        return; /* copied: reopening the tree frees n */
+    char *slash = n->is_dir ? NULL : strrchr(dir, '/');
+    if (slash)
+        slash[slash == dir ? 1 : 0] = '\0';
+    editor_root_set(ed, dir);
+}
+
+/* -: one folder up, with the folder you came from selected. */
+void act_tree_root_up(SoapEditor *ed)
+{
+    char was[4096], up[4100];
+    if (!ed->tree.root.path ||
+        (size_t)snprintf(was, sizeof was, "%s", ed->tree.root.path) >= sizeof was)
+        return;
+    snprintf(up, sizeof up, "%s/..", was);
+    if (editor_root_set(ed, up) == 0)
+        tree_select_path(&ed->tree, was);
 }

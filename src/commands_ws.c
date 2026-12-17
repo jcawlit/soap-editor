@@ -5,6 +5,7 @@
  *   :ws new [NAME]      a new workspace
  *   :ws N               go to workspace N
  *   :ws close           close this workspace and everything in it
+ *   :cd [DIR | -]       the folder this workspace works in (editor_root.c)
  */
 #include "commands.h"
 
@@ -14,6 +15,8 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_paths.h"
+#include "editor_root.h"
 
 static void set_name(Workspace *w, const char *name)
 {
@@ -107,9 +110,10 @@ int cmd_workspace(SoapEditor *ed, const CmdArgs *a)
     split_word(a->args, sub, sizeof sub, &rest);
     Workspace *w = layout_ws(&ed->layout);
     if (!sub[0]) {
-        editor_msg(ed, "Workspace %zu of %zu%s%s%s  ·  :ws rename NAME, new [NAME], N, close",
-                   ed->layout.active + 1, ed->layout.nws, w->name[0] ? " \"" : "", w->name,
-                   w->name[0] ? "\"" : "");
+        const char *root = editor_root(ed);
+        editor_msg(ed, "Workspace %zu of %zu%s%s%s, in %s  ·  :ws rename NAME, new [NAME], N, "
+                   "close  ·  :cd DIR", ed->layout.active + 1, ed->layout.nws,
+                   w->name[0] ? " \"" : "", w->name, w->name[0] ? "\"" : "", root ? root : ".");
         return 0;
     }
     if (strcmp(sub, "rename") == 0 || strcmp(sub, "rn") == 0) {
@@ -125,4 +129,22 @@ int cmd_workspace(SoapEditor *ed, const CmdArgs *a)
         return ws_goto(ed, sub);
     editor_error(ed, "Unknown :ws %s  ·  try rename NAME, new [NAME], N, close", sub);
     return -1;
+}
+
+/* :cd DIR: this workspace works in DIR (relative to the focused window's
+ * folder). :cd alone: where the focused terminal's shell is, or the focused
+ * file's folder. :cd -: back to the folder soap started in. */
+int cmd_cd(SoapEditor *ed, const CmdArgs *a)
+{
+    char dir[4096];
+    if (strcmp(a->args, "-") == 0)
+        return editor_root_set(ed, NULL);
+    if (a->args[0])
+        return path_resolve(ed, a->args, PATH_EXISTING, dir, sizeof dir) < 0
+                   ? -1 : editor_root_set(ed, dir);
+    if (!window_dir(ed, dir, sizeof dir)) {
+        editor_error(ed, ":cd alone works on a terminal or a file  ·  :cd DIR, :cd - goes back");
+        return -1;
+    }
+    return editor_root_set(ed, dir);
 }

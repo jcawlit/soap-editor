@@ -13,6 +13,7 @@
 #include "ai_run.h"
 #include "ai_ui.h"
 #include "editor.h"
+#include "editor_root.h"
 #include "editor_changes.h"
 #include "editor_find.h"
 #include "editor_term.h"
@@ -323,6 +324,7 @@ void keymap_handle(SoapEditor *ed, int key)
     dispatch(ed, key);
     repeat_after_key(ed);
     editor_term_sync(ed); /* focus may have moved onto / off a terminal tab */
+    editor_root_sync(ed); /* ...or to a workspace that works in another folder */
 }
 
 int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, size_t cap)

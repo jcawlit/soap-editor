@@ -33,7 +33,7 @@ size_t complete_common_prefix(char *const *items, size_t n)
 int complete_takes_path(const char *cmd, size_t len)
 {
     static const char *const path_cmds[] = { "e", "vs", "hs", "tabnew", "run", "create",
-                                             "rename", "delete" };
+                                             "rename", "delete", "cd", "tabterm" };
     for (size_t i = 0; i < sizeof path_cmds / sizeof path_cmds[0]; i++)
         if (strlen(path_cmds[i]) == len && strncmp(cmd, path_cmds[i], len) == 0)
             return 1;

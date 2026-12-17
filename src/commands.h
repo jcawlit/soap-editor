@@ -45,6 +45,7 @@ int cmd_ai(SoapEditor *ed, const CmdArgs *a);           /* ai_cmd.c */
 const char *cmd_ai_name(size_t i);                      /* the i-th :ai subcommand, or NULL */
 /* commands_ws.c */
 int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
+int cmd_cd(SoapEditor *ed, const CmdArgs *a);
 int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */
 int wiki_go_back(SoapEditor *ed);  /* 1 if it went back, 0 if there was nothing */
 

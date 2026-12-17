@@ -20,15 +20,16 @@ A path means "from the folder of the window I am in":
 
     a file        the folder the file is in
     a terminal    the folder its shell is in now (after cd)
-    otherwise     (sidebar, empty window, output) where soap started
+    otherwise     (sidebar, empty window, output) the workspace's
+                  folder: where soap started, or :cd (:wiki windows)
 
 So with ../other/a.c open, `:e b.c` opens ../other/b.c. If it is not
-there, soap looks in the folder it was started in, so `:e src/main.c`
+there, soap looks in the workspace's folder, so `:e src/main.c`
 still works from everywhere. A new file goes beside the current one,
 unless only the other place has the folder you typed. / and ~/ start a
 full path. This holds for :e :vs :hs :tabnew :create :rename :delete and
 for Tab. :run and new terminals start in the window's folder too.
-:make, :grep and Ctrl+f always work on the whole project.
+:make, :grep and Ctrl+f work on the workspace's whole folder.
 
 ## Line numbers
 

@@ -96,9 +96,25 @@ terminal is resized. To resize a terminal window, press Ctrl+\ first
     :ws 2                  go to workspace 2
     :ws close              close it and everything in it (refuses if
                            a file has unsaved changes)
-    :tabterm               a new workspace with a terminal
+    :tabterm [DIR]         a new workspace with a terminal (in DIR)
 
 :workspace is the long name of :ws.
+
+## Each workspace works in a folder
+
+The sidebar shows the workspace's folder, and Ctrl+f, :grep, git's
+marks, :make and new terminals work in it. At first that is where you
+started soap. To work somewhere else in this workspace:
+
+    :cd DIR         work in DIR
+    :cd             work where the terminal you are in is (its shell's
+                    folder; on a file: that file's folder)
+    :cd -           back to where soap started
+    :tabterm DIR    a new workspace working in DIR, with a terminal
+    sidebar C / -   work in the selected folder / one folder up
+
+A new workspace starts in the folder of the one you made it from. Tab
+between workspaces and the sidebar follows. :ws says where you are.
 
 To cycle windows in reading order instead, bind window_next /
 window_prev in :keys (they have no key by default; :wiki keybindings).
@@ -116,6 +132,8 @@ window_prev in :keys (they have no key by default; :wiki keybindings).
     R              reread the folders from disk
     c s v          git: list the changes, stage / unstage, show the
                    diff (:wiki git, also for the letters M S ? U)
+    C  -           this workspace works in the selected folder / one
+                   folder up (see above)
     Esc or Ctrl+l  back to the windows
 
 a, r and d fill in the : prompt (":create src/", ":rename old old",
@@ -130,7 +148,4 @@ Esc cancels. The same commands work from anywhere:
                           tree is never deleted from soap: empty it
                           first, or use a terminal
 
-Paths are relative to where you started soap; Tab completes them.
-
-The sidebar's top folder is where you started soap. :make, :run and
-terminals start there too.
+Paths are relative to the workspace's folder; Tab completes them.

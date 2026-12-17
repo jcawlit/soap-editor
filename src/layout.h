@@ -50,6 +50,8 @@ typedef struct {
     int width[LAYOUT_MAX_COLS];      /* share of the width, per column */
     char name[LAYOUT_NAME_MAX];      /* "" = named after its file */
     int alert;                       /* ALERT_*: an AI turn ended here (editor_alert.h) */
+    char *root;                      /* malloc'd folder it works in; NULL = where soap
+                                      * started (editor_root.c) */
 } Workspace;
 
 typedef struct {

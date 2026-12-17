@@ -1,5 +1,8 @@
 /* test_features.c — search, :s on a selection, moving blocks, ".", the file
  * finder, change marks, window folders, word wrap, languages, alerts, paint. */
+#define _XOPEN_SOURCE 700 /* realpath() is an XSI part of POSIX.1-2008 */
+#include <poll.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -13,6 +16,8 @@
 #include "editor_changes.h"
 #include "editor_find.h"
 #include "editor_paths.h"
+#include "editor_root.h"
+#include "editor_term.h"
 #include "fuzzy.h"
 #include "keymap.h"
 #include "linediff.h"
@@ -22,6 +27,8 @@
 #include "syntax.h"
 #include "term.h"
 #include "term_color.h"
+#include "termpane.h"
+#include "tree.h"
 #include "test.h"
 #include "wrap.h"
 
@@ -626,6 +633,100 @@ static void test_term_colours(void)
     done(ed);
 }
 
+/* ---- the folder each workspace works in ---------------------------------------------------- */
+
+static int root_is(const SoapEditor *ed, const char *dir)
+{
+    char *want = realpath(dir, NULL);
+    int ok = want && ed->tree.root.path && strcmp(ed->tree.root.path, want) == 0 &&
+             strcmp(editor_root(ed), want) == 0;
+    free(want);
+    return ok;
+}
+
+/* :cd, :cd -, new workspaces inheriting, Tab back, C and - in the sidebar,
+ * paths typed there, and a root that disappears. */
+static void test_workspace_roots(void)
+{
+    char a[512], b[512], gone[512], cmd[600];
+    mkdir(tmp_path("roots"), 0700);
+    snprintf(a, sizeof a, "%s", tmp_path("roots/a"));
+    snprintf(b, sizeof b, "%s", tmp_path("roots/b"));
+    snprintf(gone, sizeof gone, "%s", tmp_path("roots/gone"));
+    mkdir(a, 0700);
+    mkdir(b, 0700);
+    mkdir(tmp_path("roots/b/inner"), 0700);
+    mkdir(gone, 0700);
+    write_file(tmp_path("roots/a/fa.txt"), "in a\n");
+    SoapEditor *ed = editor_in(tmp_path("roots"));
+    CHECK(root_is(ed, tmp_path("roots")) && !layout_ws(&ed->layout)->root);
+
+    snprintf(cmd, sizeof cmd, "cd %s", a);
+    command(ed, cmd);
+    CHECK(root_is(ed, a) && strstr(ed->msg, "Workspace 1 works in") != NULL);
+    command(ed, "e fa.txt");                      /* typed paths start at the root */
+    CHECK(editor_buf(ed) && strstr(editor_buf(ed)->path, "/roots/a/fa.txt") != NULL);
+    command(ed, "ws new other");
+    CHECK(ed->layout.nws == 2 && root_is(ed, a));  /* made from ws 1: works there too */
+    command(ed, "cd -");
+    CHECK(root_is(ed, tmp_path("roots")) && !layout_ws(&ed->layout)->root);
+    command(ed, "ws 1");
+    CHECK(root_is(ed, a));
+    command(ed, "ws");
+    CHECK(strstr(ed->msg, "/roots/a") != NULL);
+    command(ed, "ws 2");
+    CHECK(root_is(ed, tmp_path("roots")));
+
+    editor_set_mode(ed, MODE_TREE);                /* C: the selected folder */
+    CHECK(tree_select_path(&ed->tree, b) == 1);
+    type(ed, "C");
+    CHECK(root_is(ed, b));
+    type(ed, "-");                                 /* -: one up, b selected */
+    CHECK(root_is(ed, tmp_path("roots")) && tree_selected(&ed->tree) &&
+          strcmp(tree_selected(&ed->tree)->name, "b") == 0);
+    CHECK(!layout_ws(&ed->layout)->root);          /* the start folder needs no copy */
+    command(ed, "cd");                             /* the sidebar has no folder of its own */
+    CHECK(ed->msg_error && strstr(ed->msg, ":cd alone") != NULL);
+    snprintf(cmd, sizeof cmd, "cd %s/nope", b);
+    command(ed, cmd);
+    CHECK(ed->msg_error && root_is(ed, tmp_path("roots")));
+
+    snprintf(cmd, sizeof cmd, "cd %s", gone);     /* a root removed behind soap's back */
+    command(ed, cmd);
+    command(ed, "ws 1");
+    rmdir(gone);
+    command(ed, "ws 2");
+    CHECK(ed->msg_error && root_is(ed, tmp_path("roots")) && !layout_ws(&ed->layout)->root);
+    editor_free(ed);
+}
+
+/* :cd alone on a terminal follows its shell; :tabterm DIR works in DIR. */
+static void test_workspace_root_from_terminal(void)
+{
+    char inner[512], dir[4096], cmd[600];
+    mkdir(tmp_path("roots2"), 0700);
+    mkdir(tmp_path("roots2/inner"), 0700);
+    snprintf(inner, sizeof inner, "%s", tmp_path("roots2/inner"));
+    SoapEditor *ed = editor_in(tmp_path("roots2"));
+    CHECK(editor_term_open_in(ed, TERM_AUTO, inner) == 0);
+    char *want = realpath(inner, NULL);
+    for (int i = 0; i < 300 && !(window_dir(ed, dir, sizeof dir) && want && !strcmp(dir, want)); i++)
+        poll(NULL, 0, 10);                         /* until the shell is in there */
+    free(want);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, "cd");
+    CHECK(root_is(ed, inner));
+    command(ed, "cd -");
+    snprintf(cmd, sizeof cmd, "tabterm %s", inner);
+    command(ed, cmd);
+    CHECK(ed->layout.nws == 2 && root_is(ed, inner) && layout_view(&ed->layout)->term);
+    snprintf(cmd, sizeof cmd, "tabterm %s/nope", inner);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    command(ed, cmd);
+    CHECK(ed->msg_error && ed->layout.nws == 2);
+    editor_free(ed);
+}
+
 static void test_alerts(void)
 {
     SoapEditor *ed = on("x");
@@ -706,6 +807,8 @@ void run_feature_tests(void)
     RUN(test_markdown);
     RUN(test_vterm_sync_and_bell);
     RUN(test_term_colours);
+    RUN(test_workspace_roots);
+    RUN(test_workspace_root_from_terminal);
     RUN(test_alerts);
     RUN(test_paint);
 }

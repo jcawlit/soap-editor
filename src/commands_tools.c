@@ -9,11 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "editor.h"
 #include "editor_paths.h"
 #include "editor_refresh.h"
+#include "editor_root.h"
 #include "editor_term.h"
 #include "lookup.h"
 #include "runner.h"
@@ -264,8 +266,21 @@ int cmd_term(SoapEditor *ed, const CmdArgs *a)
     return editor_term_open(ed, TERM_AUTO);
 }
 
+/* :tabterm [DIR]: a terminal in a new workspace; with DIR, the workspace
+ * works there too (editor_root.c). */
 int cmd_tabterm(SoapEditor *ed, const CmdArgs *a)
 {
-    (void)a;
-    return editor_term_open(ed, TERM_WORKSPACE);
+    char dir[4096];
+    struct stat st;
+    if (!a->args[0])
+        return editor_term_open(ed, TERM_WORKSPACE);
+    if (path_resolve(ed, a->args, PATH_EXISTING, dir, sizeof dir) < 0)
+        return -1;
+    if (stat(dir, &st) < 0 || !S_ISDIR(st.st_mode)) {
+        editor_error(ed, "%s is not a folder", dir);
+        return -1;
+    }
+    if (editor_term_open_in(ed, TERM_WORKSPACE, dir) < 0)
+        return -1;
+    return editor_root_set(ed, dir);
 }

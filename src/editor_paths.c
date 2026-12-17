@@ -51,7 +51,9 @@ int path_base(const SoapEditor *ed, int second, char *out, size_t cap)
         return 1;
     if (!has && second)
         return 0;
-    return (size_t)snprintf(out, cap, "%s", ed->cwd ? ed->cwd : ".") < cap;
+    const Workspace *w = layout_ws(&ed->layout); /* its own root, else where soap started */
+    const char *base = w && w->root ? w->root : ed->cwd ? ed->cwd : ".";
+    return (size_t)snprintf(out, cap, "%s", base) < cap;
 }
 
 /* Is dir/typed a good place for this use? */

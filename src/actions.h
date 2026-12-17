@@ -137,6 +137,8 @@ void act_reindent_lines(SoapEditor *ed);
 void act_tree_down(SoapEditor *ed);
 void act_tree_up(SoapEditor *ed);
 void act_tree_open(SoapEditor *ed);
+void act_tree_root(SoapEditor *ed);
+void act_tree_root_up(SoapEditor *ed);
 void act_tree_toggle_hidden(SoapEditor *ed);
 void act_tree_create(SoapEditor *ed);       /* sidebar file ops (commands_files.c) */
 void act_tree_rename(SoapEditor *ed);

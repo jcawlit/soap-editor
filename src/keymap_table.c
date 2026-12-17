@@ -148,6 +148,8 @@ static const KeyActionDef actions[] = {
     { "git_changes",    act_git_changes,        T,     "c",        "List only the git changes / all files" },
     { "git_stage",      act_git_stage,          T,     "s",        "git: stage / unstage the selection" },
     { "git_diff",       act_git_diff,           T,     "v",        "git: diff of the selection" },
+    { "tree_root",      act_tree_root,          T | LATER, "C",    "This workspace works in the selected folder" },
+    { "tree_root_up",   act_tree_root_up,       T | LATER, "-",    "This workspace works one folder up" },
     { "term_leave",     act_term_leave,         TM,    "C-\\",    "Terminal: back to NORMAL" },
 };
 

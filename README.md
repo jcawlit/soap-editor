@@ -48,6 +48,7 @@ soap src/main.c # edit a file
 | `:vs`, `:hs`, `Alt+h j k l` | Vertical / horizontal split (a file, or a terminal); move the focused window |
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |
 | `:ws rename NAME`, `:ws new` | Name workspaces (shown in the top bar), add more |
+| `:cd DIR`, `:cd`, `:tabterm DIR`, sidebar `C` `-` | Make this workspace work in another folder (sidebar, `Ctrl+f`, `:grep`, git, terminals); `:cd` alone takes the terminal's folder |
 | `K`, `gd`, `:funcs` | man page, go to definition, list functions |
 | `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open (paths are relative to the window you are in) |
 | Sidebar `a r d R`, `:create :rename :delete` | New file / folder, rename, delete, reread |
