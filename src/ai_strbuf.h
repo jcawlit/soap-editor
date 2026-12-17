@@ -48,6 +48,11 @@ void ai_strbuf_wipe(AiStrBuf *b);                 /* overwrite, then free: for s
 size_t ai_utf8_decode(const char *s, size_t n, unsigned long *cp);
 void ai_strbuf_add_utf8(AiStrBuf *b, unsigned long cp);
 
+/* FNV-1a, to tell whether a text is still the same: h is AI_HASH_START, or
+ * the hash of what came before s. Never 0. */
+#define AI_HASH_START 14695981039346656037ULL
+unsigned long long ai_hash(unsigned long long h, const char *s, size_t n);
+
 #define AI_UTF8_BAD "\xEF\xBF\xBD" /* U+FFFD, the replacement character */
 
 #endif

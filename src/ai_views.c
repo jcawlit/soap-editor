@@ -128,6 +128,8 @@ static void drop_pin(SoapEditor *ed)
         editor_msg(ed, "No pinned item on this line");
         return;
     }
+    if (ai->pins.pins[i].sent)
+        ai_pins_withdraw(ai);
     ai_context_drop(&ai->pins, i);
     ai_ui_drawer_refresh(ed);
     editor_msg(ed, "Dropped: it is no longer sent");
@@ -196,7 +198,7 @@ void act_ai_fold(SoapEditor *ed)
     const Buffer *b = layout_buf(&ed->layout);
     size_t first = 0;
     if (!ed->ai || !b || b != ed->ai->transcript) {
-        editor_msg(ed, "za opens and closes a tool call in the AI Transcript");
+        editor_msg(ed, "za opens and closes a tool call or a thought in the AI Transcript");
         return;
     }
     AiChat *c = &ed->ai->chat;

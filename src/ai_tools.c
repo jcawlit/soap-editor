@@ -263,16 +263,22 @@ int ai_tools_exec(const AiConfig *conf, int stage)
     return any;
 }
 
-void ai_tools_json(AiStrBuf *out, int stage, int exec)
+void ai_tools_json(AiStrBuf *out, AiApi api, int stage, int exec)
 {
+    int claude = api == AI_API_ANTHROPIC;
     const char *sep = "[";
     for (size_t i = 0; i < NTOOLS; i++) {
         if (!available(i, stage, exec))
             continue;
-        ai_strbuf_printf(out, "%s{\"type\":\"function\",\"function\":{\"name\":\"%s\","
-                              "\"description\":\"%s\",\"parameters\":%s}}",
-                         sep, tools[i].name, tools[i].help, tools[i].args);
+        ai_strbuf_printf(out, "%s%s{\"name\":\"%s\",\"description\":\"%s\",\"%s\":%s}%s", sep,
+                         claude ? "" : "{\"type\":\"function\",\"function\":", tools[i].name,
+                         tools[i].help, claude ? "input_schema" : "parameters", tools[i].args,
+                         claude ? "" : "}");
         sep = ",";
+    }
+    if (claude && !out->oom) { /* the server may keep all up to here */
+        out->s[--out->len] = '\0';
+        ai_strbuf_puts(out, ",\"cache_control\":{\"type\":\"ephemeral\"}}");
     }
     ai_strbuf_puts(out, "]");
 }

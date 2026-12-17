@@ -18,7 +18,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► editor_refresh.c ─► editor_git.c ─► git.c, runner.c (background job)
    ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
-   ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_json.c
+   ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_event.c ─► ai_json.c
    │     ├─► ai_poll.c (pipes, ticks);  ai_run.c, ai_approve.c (commands) ─► ai_proc.c
    │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c, runner.c (splitting)
    │     └─► ai_review.c ─► ai_accept.c ─► layout.c;  ai_overlay.c, ai_diff.c ─► linediff.c
@@ -77,7 +77,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_run.c` | `run_cmd`: starts the checked command, collects its output, its result, the deadline, stopping it | Whether it may run |
 | `ai_approve.c` | `MODE_AI_APPROVE`: when the question may appear, its fixed keys, the view of a long command | Processes |
 | `ai_agent.c` | What comes back: text and tool calls; runs one call per loop of `main.c`, sends the results, until an answer has none | Files, windows |
-| `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each request | Policy |
+| `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each message and adds what the model does not have yet | Policy |
 | `ai_review.c` | The diff window: draws the overlay, finds the hunk under the cursor by reading the diff's own text, the keys `a A x r gf ]c`, `:ai diff`, `:ai apply` | Changing a file's Buffer |
 | `ai_accept.c` | Hunks → the live Buffer, as one undo step; refuses if its text is not exactly what the AI read; parks a file that is not open | Windows, drawing |
 | `ai_overlay.c`, `ai_diff.c` | Staged files as two texts, `base` and `staged`; exact, unique replacement; hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
@@ -91,7 +91,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_transport.c` | One request: curl's arguments and config, `AiMiddleware`, bytes → events, why it failed | Editor state |
 | `ai_proc.c` | A child in its own process group with non-blocking stdin / stdout / stderr and a secret on fd 3; SIGTERM, then SIGKILL, then reaping | What the child is |
 | `ai_policy.c`, `ai_ignore.c` | Which paths are blocked: built-in list, `.gitignore`, `.aiignore`; matching in bounded time. Which commands run: splitting, refusing shell syntax, deny / ask / allow, what asks anyway. Pure | Files, processes |
-| `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_context.c`, `ai_config.c`, `ai_sse.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
+| `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_request_claude.c`, `ai_age.c`, `ai_context.c`, `ai_config.c`, `ai_settings.c`, `ai_models.c`, `ai_sse.c`, `ai_event.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`: the file, what each setting accepts, which model on which server a role stands for; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
 | `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept); `render_status.c` the bottom two rows | Mutating state |
@@ -399,6 +399,27 @@ run_cmd ─► ai_exec_check(): ai_policy_split() ─► ai_policy_exec() ─►
   program that leaves the group with `setsid()` is not followed.
 - **The question** takes all keys in `keymap_handle()`, before counts, `.` and the
   keymap. It appears only in the AI workspace, in NORMAL, with nothing half typed.
+
+## How a request to a model is built
+
+`ai_chat_request()` makes the JSON from the conversation's blocks, in the format
+`conf->api` names. Both formats rest on one rule: **what was sent does not change.**
+Servers cache the start of a request, and a signed thought is only valid as long as
+everything before it is the same.
+
+- **Pins** are copied into the user message they go with (`AiBlock.pinned`). `AiPin.sent`
+  is a hash of what the model has, so only news are added. Only `ai_pins_withdraw()` takes
+  something back: an item was dropped, or an ignore file now blocks it.
+- **Ageing** (`ai_age.c`). `ai_chat_prepare()` moves `AiChat.aged` forward before a request;
+  results before it go out as one line. It moves in batches, as each move makes the server
+  read everything after it again, and never over results the model has not answered to.
+- **Epochs.** `AiChat.epoch` goes up when something sent before has changed: results aged, a
+  pin was withdrawn, or the hash of model, tools and system text is another. With
+  `thinking = adaptive` (and 0) a thought only goes back in the epoch it came in, or the
+  server refuses the request. With a number of tokens all go back: those older models
+  insist on the one before a tool call, and do not check what came before it.
+- **The cache marks** of Anthropic's format are on the last tool, the system text and the
+  last part from the user's side.
 
 ## How to add a theme
 

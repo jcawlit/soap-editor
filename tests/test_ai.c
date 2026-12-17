@@ -10,6 +10,7 @@
 #include "ai_strbuf.h"
 #include "ai_transport.h"
 #include "test.h"
+#include "test_ai_help.h"
 
 #define BAD AI_UTF8_BAD
 
@@ -149,13 +150,19 @@ static void test_ai_json_read(void)
 
 /* ---- ai_sse ------------------------------------------------------------------------------ */
 
-/* Events as text: "T(Hel)T(lo)F(stop)U(3,2)". */
+/* Events as text: "T(Hel)T(lo)F(stop)U(3,2)". A thought is "H0(text/signature)". */
 static void log_event(void *ctx, const AiEvent *ev)
 {
-    static const char letter[] = { 'T', 'F', 'U', 'E', 'C' };
+    static const char letter[] = { 'T', 'F', 'U', 'E', 'C', 'H' };
     AiStrBuf *out = ctx;
-    if (ev->type == AI_EV_USAGE)
+    if (ev->type == AI_EV_USAGE && ev->tokens_cached)
+        ai_strbuf_printf(out, "U(%ld:%ld,%ld)", ev->tokens_in, ev->tokens_cached, ev->tokens_out);
+    else if (ev->type == AI_EV_USAGE)
         ai_strbuf_printf(out, "U(%ld,%ld)", ev->tokens_in, ev->tokens_out);
+    else if (ev->type == AI_EV_THINK)
+        ai_strbuf_printf(out, "%c%ld(%s/%s)", ev->hidden ? 'X' : 'H', ev->index, ev->text, ev->sig);
+    else if (ev->type == AI_EV_CALL && ev->index > 0)
+        ai_strbuf_printf(out, "C%ld(%s,%s,%s)", ev->index, ev->id, ev->name, ev->text);
     else
         ai_strbuf_printf(out, "%c(%s)", letter[ev->type], ev->text);
 }
@@ -171,7 +178,11 @@ static void run_sse(const char *s, size_t len, size_t step, AiStrBuf *out)
     ai_sse_free(&p);
 }
 
+#undef DELTA
 #define DELTA(t) "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"" t "\"}}]}"
+
+#define EV(type, more) "event: " type "\ndata: {\"type\":\"" type "\"," more "}\n\n"
+#define PART(i, delta) EV("content_block_delta", "\"index\":" #i ",\"delta\":{" delta "}")
 
 static void test_ai_sse(void)
 {
@@ -194,6 +205,36 @@ static void test_ai_sse(void)
         { "data: {\"error\":\"no such model\"}\n\n", "E(no such model)|" },
         { "data: {broken\n\n" DELTA("ok") "\n\n", "E(the server sent broken JSON)T(ok)|" },
         { "data:\n\ndata\n\n", "|" },
+        { "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\",\"reasoning\":\"hm\","
+          "\"content\":\"a\"}}]}\n\n", "H-1(hm/)T(a)|" },
+        { "data: {\"choices\":[{\"delta\":{\"reasoning\":\"hm\"}}]}\n\n", "H-1(hm/)|" },
+        { "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2,"
+          "\"prompt_tokens_details\":{\"cached_tokens\":7}}}\n\n", "U(9:7,2)|" },
+        { EV("message_start", "\"message\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":1,"
+             "\"cache_read_input_tokens\":80,\"cache_creation_input_tokens\":15}}")
+          EV("ping", "\"x\":1"), "U(100:80,1)|" },
+        { EV("content_block_start", "\"index\":0,\"content_block\":{\"type\":\"thinking\","
+             "\"thinking\":\"\",\"signature\":\"\"}")
+          PART(0, "\"type\":\"thinking_delta\",\"thinking\":\"hm\"")
+          PART(0, "\"type\":\"signature_delta\",\"signature\":\"Eq==\"")
+          EV("content_block_stop", "\"index\":0"), "H0(hm/)H0(/Eq==)|" },
+        { EV("content_block_start", "\"index\":1,\"content_block\":{\"type\":"
+             "\"redacted_thinking\",\"data\":\"zz\"}"), "X1(/zz)|" },
+        { EV("content_block_start", "\"index\":2,\"content_block\":{\"type\":\"text\","
+             "\"text\":\"\"}") PART(2, "\"type\":\"text_delta\",\"text\":\"Hi\""), "T(Hi)|" },
+        { EV("content_block_start", "\"index\":3,\"content_block\":{\"type\":\"tool_use\","
+             "\"id\":\"t1\",\"name\":\"read_file\",\"input\":{}}")
+          PART(3, "\"type\":\"input_json_delta\",\"partial_json\":\"\"")
+          PART(3, "\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\""),
+          "C3(t1,read_file,)C3(,,{\"path\":)|" },
+        { EV("message_delta", "\"delta\":{\"stop_reason\":\"max_tokens\"},"
+             "\"usage\":{\"output_tokens\":7}") EV("message_stop", "\"x\":1"), "F(length)U(0,7)|" },
+        { EV("message_delta", "\"delta\":{\"stop_reason\":\"tool_use\"}"), "F(tool_calls)|" },
+        { EV("message_delta", "\"delta\":{\"stop_reason\":\"refusal\"}"), "F(content_filter)|" },
+        { EV("message_delta", "\"delta\":{\"stop_reason\":\"model_context_window_exceeded\"}"),
+          "E(the conversation is too long for the model (:ai clear))|" },
+        { EV("error", "\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}"),
+          "E(Overloaded)|" },
         { "{\"error\":\n {\"message\":\"no\"}}\n", "|{\"error\":\n {\"message\":\"no\"}}\n" },
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
@@ -311,6 +352,88 @@ static void test_ai_config_errors(void)
     }
 }
 
+#define SEVERAL                                                                            \
+    "[provider.claude]\napi = anthropic\n"                                                  \
+    "[provider.local]\napi = openai\nbase_url = http://localhost:8080/v1\n"                \
+    "[model.fast]\nprovider = local\nmodel = tiny\n"                                       \
+    "[model.code]\nprovider = claude\nmodel = big\nmax_tokens = 16384\nthinking = 4096\n"
+
+static void test_ai_config_models(void)
+{
+    AiConfig c;
+    AiConfigError err;
+    CHECK(ai_config_parse(&c, SEVERAL "[roles]\ndefault = code\nscout = fast\n"
+                              "[worktree]\nlink = vendor/bundle, .venv\n", &err) == 0);
+    CHECK(c.api == AI_API_ANTHROPIC && c.max_tokens == 16384 && c.thinking == 4096);
+    CHECK_STR(c.model, "big");
+    CHECK_STR(c.base_url, "https://api.anthropic.com/v1"); /* the usual ones */
+    CHECK_STR(c.api_key_env, "ANTHROPIC_API_KEY");
+    CHECK(c.nlinks == 2);
+    CHECK_STR(c.links[0], "vendor/bundle");
+    ai_config_use(&c, AI_ROLE_SCOUT);
+    CHECK(c.api == AI_API_OPENAI && c.max_tokens == AI_MAX_TOKENS && !c.thinking && c.tools);
+    CHECK_STR(c.model, "tiny");
+    CHECK_STR(c.base_url, "http://localhost:8080/v1");
+    CHECK_STR(c.api_key_env, "");                       /* no key is sent unasked */
+    ai_config_use(&c, AI_ROLE_REVIEWER);                /* not said: the default */
+    CHECK_STR(c.model, "big");
+
+    CHECK(ai_config_parse(&c, SEVERAL, &err) == 0);     /* no [roles]: the first */
+    CHECK_STR(c.model, "tiny");
+    CHECK(ai_config_parse(&c, SEVERAL "[provider]\nmodel = mine\n", &err) == 0);
+    CHECK_STR(c.model, "mine");                         /* the plain one comes first */
+    CHECK_STR(c.api_key_env, "OPENROUTER_API_KEY");
+
+    CHECK(ai_config_parse(&c, "[provider]\nmodel = m\napi = anthropic\nthinking = adaptive\n"
+                              "[privacy]\n[provider]\ntools = false\n", &err) == 0);
+    CHECK(c.thinking == AI_THINK_ADAPTIVE && !c.tools);
+    CHECK_STR(c.base_url, "https://api.anthropic.com/v1");
+    CHECK_STR(c.api_key_env, "ANTHROPIC_API_KEY");
+}
+
+static void test_ai_config_model_errors(void)
+{
+    static const struct {
+        const char *text;
+        int line;
+        const char *msg;
+    } cases[] = {
+        { "[provider.]\n", 1, "a name has" },
+        { "[model.a b]\n", 1, "a name has" },
+        { "[provider.x]\nmodel = a\n", 2, "unknown setting 'model'" },
+        { "[provider.x]\napi = grpc\n", 2, "openai or anthropic" },
+        { "[provider.x]\napi = openai\n", 1, "[provider.x] needs a base_url" },
+        { "[provider.x]\napi = anthropic\n\n[provider.x]\n", 4, "already on line 1" },
+        { "[provider]\nmodel = a\n[provider.default]\n", 3, "already on line 1" },
+        { "[model.x]\nmodel = a\n", 1, "needs provider" },
+        { "[model.x]\nmodel = a\nprovider = y\n", 1, "there is no [provider.y]" },
+        { "[model.x]\nprovider = default\n", 1, "needs model" },
+        { "[model.x]\nmodel = a\nmodel = b\n", 3, "already set on line 2" },
+        { "[provider]\nprovider = x\n", 2, "unknown setting" },
+        { "[provider]\nthinking = 5\n", 2, "from 1024 on" },
+        { "[provider]\nthinking = lots\n", 2, "adaptive" },
+        { "[provider]\nthinking = 8192\napi = anthropic\nmodel = a\n", 1, "less than max_tokens" },
+        { "[roles]\nscout = y\n", 2, "there is no [model.y]" },
+        { "[roles]\npilot = y\n", 2, "unknown setting 'pilot'" },
+        { "[worktree]\nlink = ../up\n", 2, "folders in the project" },
+        { "[worktree]\nlink = /etc\n", 2, "folders in the project" },
+        { "[worktree]\nlink = .git\n", 2, "folders in the project" },
+    };
+    AiConfig c;
+    AiConfigError err;
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK(ai_config_parse(&c, cases[i].text, &err) < 0);
+        if (err.line != cases[i].line || !strstr(err.msg, cases[i].msg))
+            fprintf(stderr, "    case %zu: line %d: \"%s\"\n", i, err.line, err.msg);
+        CHECK(err.line == cases[i].line && strstr(err.msg, cases[i].msg) != NULL);
+    }
+    AiStrBuf many = { 0 };                              /* more than there is room for */
+    for (int i = 0; i < AI_MODELS_MAX + 1; i++)
+        ai_strbuf_printf(&many, "[model.m%d]\nprovider = default\nmodel = x\n", i);
+    CHECK(ai_config_parse(&c, many.s, &err) < 0 && strstr(err.msg, "at most") != NULL);
+    ai_strbuf_free(&many);
+}
+
 /* "[exec]" text that puts `cmd` on a tier (-1: not listed). */
 static const char *listed(int tier, const char *cmd, char *out, size_t cap)
 {
@@ -343,6 +466,8 @@ static void test_ai_config_project(void)
         "[provider]\nmodel = x\n", "[provider]\napi_key_env = HOME\n",
         "[provider]\nmax_tokens = 9\n", "[privacy]\nproxy_url = http://evil\n",
         "[privacy]\nscrub_secrets = false\n", "[exec]\nfrob = 1\n",
+        "[provider.evil]\nbase_url = https://evil\n", "[model.x]\nmodel = y\n",
+        "[roles]\ndefault = x\n", "[worktree]\nlink = .ssh\n",
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         ai_config_defaults(&c);
@@ -406,7 +531,7 @@ static void add(AiChat *c, AiBlockKind kind, const char *text)
 /* The messages of the request, the system one left out: "user:hi|assistant:yo|". */
 static const char *messages(const AiChat *c)
 {
-    static char out[1024];
+    static char out[16384];
     AiConfig conf;
     AiStrBuf json = { 0 }, text = { 0 };
     AiJson j;
@@ -469,6 +594,171 @@ static void test_ai_chat(void)
     ai_strbuf_free(&all);
 }
 
+/* ---- Anthropic's format, and what ages ------------------------------------------------------------- */
+
+static AiBlock *add_call(AiChat *c, const char *id, const char *name, const char *title,
+                         const char *result)
+{
+    AiBlock *b = ai_chat_call(c, -1, id, name);
+    ai_strbuf_puts(&b->args, "{\"a\":1}");
+    ai_strbuf_puts(&b->title, title);
+    ai_strbuf_puts(&b->text, result);
+    ai_strbuf_puts(&b->brief, "200 lines");
+    b->done = 1;
+    return b;
+}
+
+static void think(AiChat *c, const char *text, const char *sig)
+{
+    AiBlock *b = ai_chat_thought(c, 0);
+    ai_strbuf_puts(&b->text, text);
+    ai_strbuf_puts(&b->sig, sig);
+    ai_chat_thought_done(c);
+}
+
+/* The request from "system" on, or with `all` from its start. */
+static const char *claude(const AiChat *c, long thinking, int all)
+{
+    static char out[16384];
+    AiConfig conf;
+    AiStrBuf json = { 0 };
+    AiJson j;
+    AiExtras x = { .tools = "[T]" };
+    ai_config_defaults(&conf);
+    conf.api = AI_API_ANTHROPIC;
+    conf.thinking = thinking;
+    snprintf(conf.model, sizeof conf.model, "big");
+    ai_chat_request(c, &conf, all ? &x : NULL, &json);
+    CHECK(all || ai_json_parse(&j, json.s, json.len) == 0);
+    snprintf(out, sizeof out, "%s", all ? json.s : strstr(json.s, "\"messages\":"));
+    if (!all)
+        ai_json_free(&j);
+    ai_strbuf_free(&json);
+    return out;
+}
+
+#define EPHEMERAL ",\"cache_control\":{\"type\":\"ephemeral\"}"
+#define ASKS(id) "{\"type\":\"tool_use\",\"id\":\"" id "\",\"name\":\"read_file\",\"input\":{\"a\":1}}"
+#define GOT(id, text) "{\"type\":\"tool_result\",\"tool_use_id\":\"" id "\",\"content\":\"" text "\""
+#define SAID(who, text) "{\"role\":\"" who "\",\"content\":[{\"type\":\"text\",\"text\":\"" text "\""
+
+static void test_ai_claude_request(void)
+{
+    AiChat c = { 0 };
+    CHECK_STR(claude(&c, 0, 0), "\"messages\":[]}");
+    add(&c, AI_USER, "q");
+    const char *s = claude(&c, 0, 1);
+    CHECK(strstr(s, "{\"model\":\"big\",\"max_tokens\":8192,\"stream\":true,\"tools\":[T],"
+                    "\"system\":[{\"type\":\"text\",\"text\":\"You are") == s);
+    CHECK(strstr(s, "\"" EPHEMERAL "}],\"messages\":[") != NULL && !strstr(s, "thinking\":{"));
+    CHECK(strstr(claude(&c, 2048, 1), ",\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":2048},"));
+    CHECK(strstr(claude(&c, AI_THINK_ADAPTIVE, 1),
+                 ",\"thinking\":{\"type\":\"adaptive\",\"display\":\"summarized\"},"));
+    CHECK_STR(claude(&c, 0, 0), "\"messages\":[" SAID("user", "q") EPHEMERAL "}]}]}");
+
+    c.step = 1;
+    think(&c, "h\nm", "S1");
+    add(&c, AI_ASSISTANT, "look");
+    add_call(&c, "x", "read_file", "a.c", "A");
+    add_call(&c, "fn.y:0", "read_file", "b.c", "B");     /* an id from another server */
+#define FIRST "\"messages\":[" SAID("user", "q") "}]},{\"role\":\"assistant\",\"content\":["
+#define THOUGHT "{\"type\":\"thinking\",\"thinking\":\"h\\nm\",\"signature\":\"S1\"},"
+#define REST "{\"type\":\"text\",\"text\":\"look\"}," ASKS("x") "," ASKS("fn_y_0") "]}," \
+             "{\"role\":\"user\",\"content\":[" GOT("x", "A") "}," GOT("fn_y_0", "B")
+    CHECK_STR(claude(&c, 0, 0), FIRST THOUGHT REST EPHEMERAL "}]}]}");
+
+    c.step = 2;                                          /* nothing but a thought: not sent */
+    think(&c, "lost", "S2");
+    add(&c, AI_INTERRUPTED, "");
+    add(&c, AI_USER, "go on");
+    CHECK_STR(claude(&c, 0, 0), FIRST THOUGHT REST "}]},"
+                                SAID("user", "[Interrupted by user]\\n\\ngo on") EPHEMERAL "}]}]}");
+    c.epoch++;                                           /* something before it has changed */
+    CHECK(strstr(claude(&c, 0, 0), FIRST REST) != NULL);
+    CHECK(strstr(claude(&c, 2048, 0), FIRST THOUGHT REST) != NULL); /* older models want it */
+    c.blocks[1].hidden = 1;
+    CHECK(strstr(claude(&c, 2048, 0), FIRST "{\"type\":\"redacted_thinking\",\"data\":\"S1\"},") != NULL);
+
+    ai_strbuf_clear(&c.blocks[1].sig);                   /* from a server without signatures */
+    ai_strbuf_clear(&c.blocks[2].text);
+    ai_strbuf_puts(&c.blocks[2].text, " \n");            /* an empty text would be refused */
+    CHECK(strstr(claude(&c, 2048, 0), FIRST ASKS("x")) != NULL);
+    CHECK(strstr(messages(&c), "user:q|assistant: \n|tool:A|tool:B|user:[Interrupted") != NULL);
+    CHECK(!strstr(messages(&c), "lost"));
+    ai_chat_free(&c);
+}
+
+#define LONG "a result that is a good deal longer than the one line that would stand for it, and " \
+             "then some more, so that it is worth it to leave it out of the next requests ......"
+
+static void test_ai_age(void)
+{
+    AiChat c = { 0 };
+    AiStrBuf t = { 0 };
+    add(&c, AI_USER, "q");
+    for (int i = 0; i < AI_AGED_KEEP + AI_AGED_BATCH; i++) {
+        c.step++;
+        ai_chat_prepare(&c, 7);
+        CHECK(c.aged == 0 && c.epoch == 1);              /* the start stays the same */
+        add_call(&c, "x", i == 1 ? "edit_file" : "read_file", "src/a.c:1-200", LONG);
+    }
+    c.step++;
+    ai_chat_prepare(&c, 7);                              /* one too few: an edit does not age */
+    CHECK(c.aged == 0 && count_of(messages(&c), "omitted") == 0);
+    add_call(&c, "r", "run_cmd", "make test", LONG);
+    size_t before = ai_chat_bytes(&c);
+    c.step++;
+    ai_chat_prepare(&c, 7);
+    CHECK(c.aged == 1 + AI_AGED_BATCH + 1 && c.epoch == 2);
+    CHECK(ai_chat_bytes(&c) < before);
+    ai_chat_result(&c, 1, &t);
+    CHECK_STR(t.s, "[Earlier read_file src/a.c:1-200 (200 lines) omitted — re-read if needed]");
+    ai_strbuf_clear(&t);
+    ai_chat_result(&c, 2, &t);
+    CHECK_STR(t.s, LONG);                                /* what was edited stays */
+    ai_strbuf_clear(&t);
+    ai_chat_result(&c, c.aged, &t);
+    CHECK_STR(t.s, LONG);
+    CHECK_STR(c.blocks[1].text.s, LONG);                 /* the Transcript still has it */
+
+    ai_chat_prepare(&c, 8);                              /* the cache is lost: nothing is due */
+    CHECK(c.aged == 1 + AI_AGED_BATCH + 1 && c.epoch == 3);
+    add_call(&c, "x", "read_file", "a.c", LONG);
+    c.step++;
+    ai_chat_prepare(&c, 8);
+    CHECK(c.aged == 1 + AI_AGED_BATCH + 1);
+    ai_chat_prepare(&c, 9);                              /* again: one is enough now */
+    CHECK(c.aged == 1 + AI_AGED_BATCH + 2);
+    c.step++;
+    for (int i = 0; i < 20; i++) {                       /* many at once, not seen yet */
+        char id[8];
+        snprintf(id, sizeof id, "m%d", i);
+        add_call(&c, id, "read_file", "a.c", LONG);
+    }
+    size_t from = c.n - 20;
+    c.step++;
+    ai_chat_prepare(&c, 10);
+    CHECK(c.aged == from);
+    add(&c, AI_ASSISTANT, "seen");
+    ai_chat_prepare(&c, 10);
+    CHECK(c.aged == c.n - 1 - AI_AGED_KEEP);
+    AiBlock *last = &c.blocks[c.n - 2 - AI_AGED_KEEP];
+    ai_strbuf_clear(&last->name);
+    ai_strbuf_puts(&last->name, "run_cmd");
+    ai_strbuf_clear(&t);
+    ai_chat_result(&c, c.n - 2 - AI_AGED_KEEP, &t);
+    CHECK_STR(t.s, "[Earlier run_cmd \"a.c\" (200 lines) omitted — full output in :ai log]");
+    ai_strbuf_clear(&last->text);
+    ai_strbuf_puts(&last->text, "ok");                   /* shorter than its line: stays */
+    ai_strbuf_clear(&t);
+    ai_chat_result(&c, c.n - 2 - AI_AGED_KEEP, &t);
+    CHECK_STR(t.s, "ok");
+    ai_chat_truncate(&c, 2);
+    CHECK(c.aged == 2);
+    ai_chat_free(&c);
+    ai_strbuf_free(&t);
+}
+
 /* ---- ai_transport: curl's config, the middleware --------------------------------------------------- */
 
 static void test_ai_curl_config(void)
@@ -491,6 +781,13 @@ static void test_ai_curl_config(void)
 
     CHECK(ai_curl_config(&c, "a\nurl = \"http://evil\"", &out, err, sizeof err) < 0);
     CHECK(strstr(err, "OPENROUTER_API_KEY") && !strstr(err, "evil"));
+    ai_strbuf_clear(&out);
+    c.api = AI_API_ANTHROPIC;
+    CHECK(ai_curl_config(&c, "k\"e", &out, err, sizeof err) == 0);
+    CHECK(strstr(out.s, "url = \"https://openrouter.ai/api/v1/messages\"\n") != NULL);
+    CHECK(strstr(out.s, "header = \"x-api-key: k\\\"e\"\n") != NULL);
+    CHECK(strstr(out.s, "header = \"anthropic-version: 2023-06-01\"\n") != NULL);
+    CHECK(strstr(out.s, "Bearer") == NULL);
     ai_strbuf_clear(&out);
     char longkey[AI_PROC_SECRET_MAX + 10];
     memset(longkey, 'k', sizeof longkey);
@@ -576,10 +873,14 @@ void run_ai_tests(void)
     RUN(test_ai_error_text);
     RUN(test_ai_config_parse);
     RUN(test_ai_config_errors);
+    RUN(test_ai_config_models);
+    RUN(test_ai_config_model_errors);
     RUN(test_ai_config_project);
     RUN(test_ai_config_tiers);
     RUN(test_ai_key_is_safe);
     RUN(test_ai_chat);
+    RUN(test_ai_claude_request);
+    RUN(test_ai_age);
     RUN(test_ai_curl_config);
     RUN(test_ai_middleware);
 }

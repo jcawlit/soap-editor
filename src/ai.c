@@ -85,49 +85,98 @@ static AiExtras extras(const AiSession *ai, AiStrBuf *tools, AiStrBuf *commands)
 {
     int stage = ai->mode == AI_STAGE;
     if (ai->conf.tools) {
-        ai_tools_json(tools, stage, ai_tools_exec(&ai->conf, stage));
+        ai_tools_json(tools, ai->conf.api, stage, ai_tools_exec(&ai->conf, stage));
         ai_policy_commands(&ai->conf, !stage, commands);
     }
     return (AiExtras){ .tools = tools->s, .stage = stage, .commands = commands->s };
+}
+
+/* What comes before the conversation in a request: if it is another than last
+ * time, the server's cache is of no use. */
+static unsigned long long prefix(const AiConfig *conf, const AiExtras *x)
+{
+    AiStrBuf s = { 0 }; /* freed below */
+    ai_strbuf_printf(&s, "%d %s %s ", (int)conf->api, conf->base_url, conf->model);
+    ai_strbuf_puts(&s, x->tools ? x->tools : "");
+    ai_chat_system(x, &s);
+    unsigned long long h = ai_hash(AI_HASH_START, ai_strbuf_str(&s), s.len);
+    ai_strbuf_free(&s);
+    return h;
 }
 
 /* Build the request for the conversation as it is. 0, or -1 + message. */
 static int build(SoapEditor *ed, AiStrBuf *out)
 {
     AiSession *ai = ed->ai;
-    AiStrBuf tools = { 0 }, context = { 0 }, commands = { 0 }; /* all freed below */
+    AiStrBuf tools = { 0 }, commands = { 0 }; /* both freed below */
     char err[200] = "Out of memory";
-    int rc = ai_context_text(ed, &context);
-    if (rc == 0) {
-        AiExtras x = extras(ai, &tools, &commands);
-        x.context = context.s;
-        rc = tools.oom || commands.oom || context.oom ? -1
+    AiExtras x = extras(ai, &tools, &commands);
+    ai_chat_prepare(&ai->chat, prefix(&ai->conf, &x));
+    int rc = tools.oom || commands.oom ? -1
              : ai_request_build(&ai->mw, &ai->conf, &ai->chat, &x, out, err, sizeof err);
-        if (rc < 0)
-            editor_error(ed, "%s", err);
-    }
+    if (rc < 0)
+        editor_error(ed, "%s", err);
     ai_strbuf_free(&tools);
     ai_strbuf_free(&commands);
-    ai_strbuf_free(&context);
     return rc;
+}
+
+/* Add the user's message, with what is pinned and news to the model. 0, or
+ * -1 + message: then nothing was added. */
+static int add_message(SoapEditor *ed, const char *text, size_t len)
+{
+    AiChat *c = &ed->ai->chat;
+    if (ai_chat_add(c, AI_USER, text, len) < 0) {
+        editor_error(ed, "Out of memory");
+        return -1;
+    }
+    AiStrBuf *pinned = &ai_chat_last(c)->pinned;
+    int rc = ai_context_text(ed, pinned);
+    if (rc == 0 && pinned->oom) {
+        editor_error(ed, "Out of memory");
+        rc = -1;
+    }
+    if (rc < 0)
+        ai_chat_truncate(c, c->n - 1);
+    return rc;
+}
+
+/* What the model has, as far as a message that may not go out changes it. */
+typedef struct {
+    AiContext pins;
+    unsigned long long plan;
+    unsigned withdrawn;
+} Sent;
+
+/* The message did not go: it took nothing along. */
+static void unsend(SoapEditor *ed, Sent *was)
+{
+    AiSession *ai = ed->ai;
+    ai_unpin(ed, &was->pins);
+    ai->plan_sent = was->plan;
+    if (ai->withdrawn == was->withdrawn)
+        return;
+    ai_context_forget(&ai->pins); /* the earlier messages have lost theirs too */
+    ai->plan_sent = 0;
 }
 
 int ai_next_request(SoapEditor *ed, AiStrBuf *out)
 {
     AiSession *ai = ed->ai;
-    AiContext pins = { 0 }; /* as they are now: put back below */
-    size_t len, before = ai->chat.n;
+    AiChat *c = &ai->chat, was = *c; /* what build() decides: put back below */
+    Sent sent = { .plan = ai->plan_sent, .withdrawn = ai->withdrawn }; /* put back too */
+    size_t len;
     char *text = NULL;
     int rc = -1;
     if (ai_config_load(ed, ai->root, &ai->conf) == 0 && (text = draft(ed, &len)) != NULL &&
-        ai_pin_mentions(ed, text, len, &pins) == 0) {
-        if (len && ai_chat_add(&ai->chat, AI_USER, text, len) < 0)
-            editor_error(ed, "Out of memory");
-        else
+        ai_pin_mentions(ed, text, len, &sent.pins) == 0) {
+        if (!len || add_message(ed, text, len) == 0)
             rc = build(ed, out);
-        if (ai->chat.n > before) /* only to see what it would look like */
-            ai_chat_truncate(&ai->chat, before);
-        ai_unpin(ed, &pins);
+        ai_chat_truncate(c, was.n); /* only to see what it would look like */
+        c->aged = was.aged;
+        c->prefix = was.prefix;
+        c->epoch = was.epoch + (ai->withdrawn != sent.withdrawn);
+        unsend(ed, &sent);
     }
     free(text);
     return rc;
@@ -148,6 +197,7 @@ int ai_agent_step(SoapEditor *ed)
     ai->state = AI_STREAMING;
     ai->steps++;
     ai->failed = ai->cut = 0;
+    ai->in = ai->cached = ai->out = 0;
     ai_strbuf_clear(&ai->error);
     return 0;
 }
@@ -162,6 +212,9 @@ static int retry(SoapEditor *ed)
         keep--;
     ai_chat_truncate(c, keep);
     ai_ui_rebuild(ed);
+    AiBlock *last = ai_chat_last(c); /* no answer yet: the pins as they are now */
+    if (last && last->kind == AI_USER && ai_context_text(ed, &last->pinned) < 0)
+        return -1;
     ed->ai->steps = 0;
     return ai_agent_step(ed);
 }
@@ -170,23 +223,21 @@ static int retry(SoapEditor *ed)
 static int send_text(SoapEditor *ed, const char *text, size_t len)
 {
     AiSession *ai = ed->ai;
-    AiContext pins; /* as they were; freed or put back here */
-    if (ai_pin_mentions(ed, text, len, &pins) < 0)
+    Sent sent = { .plan = ai->plan_sent, .withdrawn = ai->withdrawn }; /* freed or put back here */
+    if (ai_pin_mentions(ed, text, len, &sent.pins) < 0)
         return -1;
-    int added = ai_chat_add(&ai->chat, AI_USER, text, len) == 0, rc = -1;
+    int added = add_message(ed, text, len) == 0, rc = -1;
     if (added) {
         ai->chat.step++;
         ai->steps = 0;
         rc = ai_agent_step(ed);
-    } else {
-        editor_error(ed, "Out of memory");
     }
     if (rc < 0) { /* the Prompt still has it */
         ai_chat_truncate(&ai->chat, ai->chat.n - (size_t)added);
-        ai_unpin(ed, &pins);
+        unsend(ed, &sent);
         return -1;
     }
-    ai_context_free(&pins);
+    ai_context_free(&sent.pins);
     ai_ui_drawer_refresh(ed); /* the sizes */
     ai_ui_add_block(ed);
     ai_ui_clear_prompt(ed);
@@ -283,9 +334,11 @@ int ai_clear(SoapEditor *ed)
         return -1;
     }
     ai_chat_free(&ai->chat);
+    ai_context_forget(&ai->pins);
+    ai->plan_sent = 0;
     ai_strbuf_free(&ai->run.granted); /* a new session, as far as the user can tell */
     ai->failed = 0;
-    ai->used = 0;
+    ai->in = ai->cached = ai->out = ai->used = 0;
     ai->used_bytes = 0;
     ai_ui_rebuild(ed);
     editor_msg(ed, ai->pins.n ? "Conversation cleared  ·  the pinned items stay (gac)"

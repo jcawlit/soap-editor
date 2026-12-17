@@ -25,7 +25,8 @@ static void put_rule(AiStrBuf *out, const char *who, const AiStrBuf *model)
     ai_strbuf_free(&s);
 }
 
-static int from_model(const AiBlock *b) { return b->kind == AI_ASSISTANT || b->kind == AI_CALL; }
+/* Shown as one line that za opens. */
+static int folds(const AiBlock *b) { return b->kind == AI_CALL || b->kind == AI_THINK; }
 
 /* What comes before a block's own text. An answer gets one line with the
  * model's name, however many steps it takes. */
@@ -33,10 +34,10 @@ static void put_head(const AiChat *c, size_t i, AiStrBuf *out)
 {
     const AiBlock *b = &c->blocks[i], *before = i ? b - 1 : NULL;
     if (before) /* calls in a row stay together */
-        ai_strbuf_puts(out, b->kind == AI_CALL && before->kind == AI_CALL ? "\n" : "\n\n");
+        ai_strbuf_puts(out, folds(b) && folds(before) ? "\n" : "\n\n");
     if (b->kind == AI_USER)
         put_rule(out, "you", &b->model);
-    else if (from_model(b) && !(before && from_model(before)))
+    else if (ai_from_model(b) && !(before && ai_from_model(before)))
         put_rule(out, "ai", &b->model);
 }
 
@@ -59,11 +60,13 @@ static void put_indented(AiStrBuf *out, const AiStrBuf *text)
     ai_strbuf_free(&clean);
 }
 
-/* "▸ read_file src/main.c:1-80 (80 lines)", and below it the result. */
+/* "▸ read_file src/main.c:1-80 (80 lines)", and below it the result. Or
+ * "▸ thinking (12 lines)", and what the model thought. */
 static void put_call(AiStrBuf *out, const AiBlock *b)
 {
     int open = b->done && !b->folded;
     ai_strbuf_puts(out, open ? "▾ " : "▸ ");
+    ai_strbuf_puts(out, b->kind == AI_THINK ? "thinking" : "");
     ai_strbuf_add_line(out, ai_strbuf_str(&b->name), b->name.len, 40);
     if (b->title.len) {
         ai_strbuf_puts(out, " ");
@@ -84,7 +87,7 @@ void ai_chat_block_text(const AiChat *c, size_t i, AiStrBuf *out)
 {
     const AiBlock *b = &c->blocks[i];
     put_head(c, i, out);
-    if (b->kind == AI_CALL) {
+    if (folds(b)) {
         put_call(out, b);
         return;
     }
@@ -121,7 +124,7 @@ size_t ai_chat_call_at(const AiChat *c, size_t row, size_t *first)
         ai_strbuf_clear(&text);
         ai_chat_block_text(c, i, &text);
         size_t last = at + line_breaks(&text, 0);
-        if (c->blocks[i].kind == AI_CALL && row >= at + head && row <= last) {
+        if (folds(&c->blocks[i]) && row >= at + head && row <= last) {
             found = i;
             *first = at + head;
         }

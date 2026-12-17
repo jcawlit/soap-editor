@@ -34,6 +34,16 @@ int ai_request_delta(const AiMiddleware *mw, const char *in, size_t len, AiStrBu
     return 0;
 }
 
+const char *ai_api_path(AiApi api)
+{
+    return api == AI_API_ANTHROPIC ? "/messages" : "/chat/completions";
+}
+
+const char *ai_api_auth(AiApi api)
+{
+    return api == AI_API_ANTHROPIC ? "x-api-key: " : "Authorization: Bearer ";
+}
+
 /* name = "value" in curl's config syntax. -1 if it has control characters:
  * a line break could smuggle in another option or header. */
 static int put_option(AiStrBuf *out, const char *name, const char *prefix, const char *value)
@@ -54,7 +64,8 @@ int ai_curl_config(const AiConfig *conf, const char *key, AiStrBuf *out, char *e
                    size_t err_sz)
 {
     char url[sizeof conf->base_url + 32];
-    snprintf(url, sizeof url, "%s/chat/completions", conf->base_url);
+    int anthropic = conf->api == AI_API_ANTHROPIC;
+    snprintf(url, sizeof url, "%s%s", conf->base_url, ai_api_path(conf->api));
     if (key && !ai_config_key_is_safe(conf)) {
         snprintf(err, err_sz, "Not sending the key over http:// (use https://, or no key)");
         return -1;
@@ -64,7 +75,9 @@ int ai_curl_config(const AiConfig *conf, const char *key, AiStrBuf *out, char *e
     ai_strbuf_reserve(out, AI_PROC_SECRET_MAX);
     int bad = put_option(out, "url", "", url);
     bad |= put_option(out, "header", "", "Content-Type: application/json");
-    if (key && put_option(out, "header", "Authorization: Bearer ", key) < 0) {
+    if (anthropic)
+        bad |= put_option(out, "header", "", "anthropic-version: " AI_ANTHROPIC_VERSION);
+    if (key && put_option(out, "header", ai_api_auth(conf->api), key) < 0) {
         snprintf(err, err_sz, "$%s has a line break or control character in it",
                  conf->api_key_env);
         return -1;

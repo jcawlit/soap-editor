@@ -396,7 +396,7 @@ static void test_ai_tools(void)
     CHECK(refused(root, "bin", "binary"));
 
     AiJson j;
-    ai_tools_json(&json, 0, 0);
+    ai_tools_json(&json, AI_API_OPENAI, 0, 0);
     CHECK(ai_json_parse(&j, str(&json), json.len) == 0 && ai_json_at(&j, 0, 2) >= 0);
     CHECK(ai_json_at(&j, 0, 3) == AI_JSON_NONE && !strstr(str(&json), "edit_file"));
     ai_json_free(&j);
@@ -557,8 +557,8 @@ static void test_ai_call_request(void)
     call(&c, "z", "list_files", "{}", "a.c");
     c.step = 3;
     ai_chat_add(&c, AI_ASSISTANT, "done", 4);
-    AiExtras x = { .context = "PINNED" };
-    CHECK_STR(request(&c, &x),
+    ai_strbuf_puts(&c.blocks[0].pinned, "PINNED");
+    CHECK_STR(request(&c, NULL),
               "{\"role\":\"user\",\"content\":\"PINNED\\n\\nq\"},"
               "{\"role\":\"assistant\",\"content\":\"look\",\"tool_calls\":["
               "{\"id\":\"x\",\"type\":\"function\",\"function\":{\"name\":\"read_file\","

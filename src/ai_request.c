@@ -1,8 +1,9 @@
-/* ai_request.c — the conversation as the JSON that is sent. See ai_chat.h. */
+/* ai_request.c — the system text, and the conversation as the JSON that is
+ * sent in OpenAI's format. See ai_chat.h. */
 #include <string.h>
 
-#include "ai_chat.h"
 #include "ai_json.h"
+#include "ai_request.h"
 
 #define ROLE "You are a programming assistant inside soap, a terminal text editor. " \
              "Answer in Markdown, briefly; use fenced code blocks with a language. "
@@ -59,30 +60,41 @@ static void put_message(AiStrBuf *out, const char *role, const char *text, size_
     ai_strbuf_add(out, "}", 1);
 }
 
-static int from_model(const AiBlock *b) { return b->kind == AI_ASSISTANT || b->kind == AI_CALL; }
-
-/* The user's side of a turn. Messages without an answer between them (it
- * failed, or was interrupted at once) become one: many servers insist that
- * roles alternate. Returns the first block after them. */
-static size_t put_user(const AiChat *c, size_t i, int stopped, const char *context, AiStrBuf *out)
+int ai_request_answers(const AiChat *c, size_t i)
 {
-    AiStrBuf text = { 0 }; /* freed below */
-    ai_strbuf_puts(&text, context);
-    for (; i < c->n && !from_model(&c->blocks[i]); i++) {
+    size_t step = c->blocks[i].step;
+    for (; i < c->n && ai_from_model(&c->blocks[i]) && c->blocks[i].step == step; i++)
+        if (c->blocks[i].kind != AI_THINK)
+            return 1;
+    return 0;
+}
+
+size_t ai_request_user(const AiChat *c, size_t i, int stopped, AiStrBuf *text)
+{
+    for (; i < c->n && !ai_request_answers(c, i); i++) {
         const AiBlock *b = &c->blocks[i];
         stopped |= b->kind == AI_INTERRUPTED;
         if (b->kind != AI_USER)
             continue;
-        ai_strbuf_puts(&text, text.len ? "\n\n" : "");
+        ai_strbuf_puts(text, text->len ? "\n\n" : "");
+        if (b->pinned.len) {
+            ai_strbuf_add(text, b->pinned.s, b->pinned.len);
+            ai_strbuf_puts(text, "\n\n");
+        }
         if (stopped)
-            ai_strbuf_puts(&text, AI_INTERRUPTED_TEXT "\n\n");
-        ai_strbuf_add(&text, ai_strbuf_str(&b->text), b->text.len);
+            ai_strbuf_puts(text, AI_INTERRUPTED_TEXT "\n\n");
+        ai_strbuf_add(text, ai_strbuf_str(&b->text), b->text.len);
         stopped = 0;
     }
-    put_message(out, "user", ai_strbuf_str(&text), text.len);
-    out->oom |= text.oom;
-    ai_strbuf_free(&text);
     return i;
+}
+
+void ai_request_result(const AiChat *c, size_t i, AiStrBuf *text)
+{
+    if (c->blocks[i].done)
+        ai_chat_result(c, i, text);
+    else
+        ai_strbuf_puts(text, "[No result yet]");
 }
 
 /* Arguments that are no JSON object would make a server refuse the whole
@@ -99,24 +111,28 @@ static void put_call(const AiBlock *b, AiStrBuf *out)
     ai_strbuf_puts(out, "}}");
 }
 
-static void put_result(const AiBlock *b, AiStrBuf *out)
+static void put_result(const AiChat *c, size_t i, AiStrBuf *out)
 {
-    static const char none[] = "[No result yet]";
+    const AiBlock *b = &c->blocks[i];
+    AiStrBuf text = { 0 }; /* freed below */
+    ai_request_result(c, i, &text);
     ai_strbuf_puts(out, ",{\"role\":\"tool\",\"tool_call_id\":");
     ai_json_put_string(out, ai_strbuf_str(&b->id), b->id.len);
     ai_strbuf_puts(out, ",\"content\":");
-    ai_json_put_string(out, b->done ? ai_strbuf_str(&b->text) : none,
-                       b->done ? b->text.len : strlen(none));
+    ai_json_put_string(out, ai_strbuf_str(&text), text.len);
     ai_strbuf_add(out, "}", 1);
+    out->oom |= text.oom;
+    ai_strbuf_free(&text);
 }
 
 /* One answer: its text and its calls are one message, then comes a message
- * with the result of each call. Returns the first block after them. */
+ * with the result of each call. What the model thought stays here. Returns the
+ * first block after them. */
 static size_t put_answer(const AiChat *c, size_t i, AiStrBuf *out)
 {
     AiStrBuf text = { 0 }; /* freed below */
     size_t end = i, calls = 0;
-    for (; end < c->n && from_model(&c->blocks[end]) &&
+    for (; end < c->n && ai_from_model(&c->blocks[end]) &&
            c->blocks[end].step == c->blocks[i].step; end++) {
         const AiBlock *b = &c->blocks[end];
         calls += b->kind == AI_CALL;
@@ -139,54 +155,71 @@ static size_t put_answer(const AiChat *c, size_t i, AiStrBuf *out)
     ai_strbuf_puts(out, calls ? "]}" : "}");
     for (size_t k = i; k < end; k++)
         if (c->blocks[k].kind == AI_CALL)
-            put_result(&c->blocks[k], out);
+            put_result(c, k, out);
     out->oom |= text.oom;
     ai_strbuf_free(&text);
     return end;
 }
 
-void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, AiStrBuf *out)
+static void put_messages(const AiChat *c, AiStrBuf *out)
 {
-    const char *tools = x ? x->tools : NULL, *context = x && x->context ? x->context : "";
-    AiStrBuf system = { 0 }; /* freed below */
-    ai_chat_system(x, &system);
-    ai_strbuf_puts(out, "{\"model\":");
-    ai_json_put_string(out, conf->model, strlen(conf->model));
-    ai_strbuf_printf(out, ",\"max_tokens\":%ld,\"stream\":true,"
-                          "\"stream_options\":{\"include_usage\":true},",
-                     conf->max_tokens);
-    if (tools)
-        ai_strbuf_printf(out, "\"tools\":%s,", tools);
-    ai_strbuf_puts(out, "\"messages\":[");
-    put_message(out, "system", ai_strbuf_str(&system), system.len);
-    out->oom |= system.oom;
-    ai_strbuf_free(&system);
     int stopped = 0;
     for (size_t i = 0; i < c->n;) {
-        const AiBlock *b = &c->blocks[i];
-        stopped |= b->kind == AI_INTERRUPTED;
-        if (b->kind == AI_USER) {
+        stopped |= c->blocks[i].kind == AI_INTERRUPTED;
+        if (c->blocks[i].kind == AI_USER) {
+            AiStrBuf text = { 0 }; /* freed below */
+            i = ai_request_user(c, i, stopped, &text);
             ai_strbuf_add(out, ",", 1);
-            i = put_user(c, i, stopped, context, out);
+            put_message(out, "user", ai_strbuf_str(&text), text.len);
+            out->oom |= text.oom;
+            ai_strbuf_free(&text);
             stopped = 0;
-            context = "";
-        } else if (from_model(b)) {
+        } else if (ai_request_answers(c, i)) {
             ai_strbuf_add(out, ",", 1);
             i = put_answer(c, i, out);
         } else {
             i++;
         }
     }
-    ai_strbuf_puts(out, "]}");
+}
+
+void ai_chat_request(const AiChat *c, const AiConfig *conf, const AiExtras *x, AiStrBuf *out)
+{
+    AiStrBuf system = { 0 }; /* freed below */
+    ai_chat_system(x, &system);
+    if (conf->api == AI_API_ANTHROPIC) {
+        ai_request_claude(c, conf, x, &system, out);
+    } else {
+        ai_strbuf_puts(out, "{\"model\":");
+        ai_json_put_string(out, conf->model, strlen(conf->model));
+        ai_strbuf_printf(out, ",\"max_tokens\":%ld,\"stream\":true,"
+                              "\"stream_options\":{\"include_usage\":true},",
+                         conf->max_tokens);
+        if (x && x->tools)
+            ai_strbuf_printf(out, "\"tools\":%s,", x->tools);
+        ai_strbuf_puts(out, "\"messages\":[");
+        put_message(out, "system", ai_strbuf_str(&system), system.len);
+        put_messages(c, out);
+        ai_strbuf_puts(out, "]}");
+    }
+    out->oom |= system.oom;
+    ai_strbuf_free(&system);
 }
 
 size_t ai_chat_bytes(const AiChat *c)
 {
     size_t n = 0;
+    AiStrBuf result = { 0 }; /* freed below */
     for (size_t i = 0; i < c->n; i++) {
         const AiBlock *b = &c->blocks[i];
-        if (b->kind == AI_USER || from_model(b))
-            n += b->text.len + b->name.len + b->args.len;
+        if (b->kind == AI_CALL) {
+            ai_strbuf_clear(&result);
+            ai_chat_result(c, i, &result);
+            n += result.len + b->name.len + b->args.len;
+        } else if (b->kind == AI_USER || b->kind == AI_ASSISTANT) {
+            n += b->text.len + b->pinned.len;
+        }
     }
+    ai_strbuf_free(&result);
     return n;
 }

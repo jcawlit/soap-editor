@@ -1,8 +1,8 @@
 # AI — talk to a language model in its own workspace
 
-`:ai` opens a chat with a model from any server that speaks the OpenAI
-"chat completions" format: OpenRouter, or a local llama.cpp, Ollama or
-vLLM. The answer streams in while you go on editing. The model can look
+`:ai` opens a chat with a model from Anthropic, or from any server that
+speaks the OpenAI "chat completions" format: OpenRouter, or a local
+llama.cpp, Ollama or vLLM. The answer streams in while you go on editing. The model can look
 things up in your project and propose edits, which you accept or reject
 one by one (STAGE mode), or only read and write you a plan (PLAN mode).
 It never writes a file itself. It can run the commands you allow in
@@ -75,10 +75,15 @@ is one line in the Transcript:
 16 KiB are cut in the middle; `:ai log` has all of them. After 50 steps
 it pauses; Enter in the empty Prompt lets it go on.
 
+A model that thinks before it answers gets a line "▸ thinking (12
+lines)"; za opens that too.
+
 ## Show it something yourself
 
 Write these in the Prompt. What they name is pinned: it goes with every
-message until you drop it.
+message until you drop it. The model gets each item once, and again with
+your next message if it has changed since. Dropping one takes it out of
+what is sent from then on.
 
     @src/main.c    a file, read again for each message
     @"my file.c"   the same for a name with spaces
@@ -196,7 +201,7 @@ In PLAN mode (gam) the model cannot propose edits. The last answer of
 each turn goes into the Plan window. Edit it like any text: the model
 gets your version with the next message.
 Its next answer replaces it; u brings yours back. Then gam and "do it":
-in STAGE mode the Plan goes with every message, until you empty it. The
+in STAGE mode the Plan goes along, and again when you change it, until you empty it. The
 Plan is not a file; to keep it, copy it into one.
 
 ## What the model cannot see
@@ -239,6 +244,13 @@ It is read again for every message, so :w is enough.
     max_tokens     the longest answer (it says so when cut off)
     tools          true; false for a model that cannot use tools: it then
                    sees only what you send
+    api            openai (chat completions, which most servers speak) or
+                   anthropic
+    thinking       0, adaptive, or a number of tokens; see below
+
+    [worktree]
+    link           ignored folders that commands need, such as
+                   node_modules: names with commas
 
     [privacy]
     proxy_url      send everything through this proxy: http://,
@@ -250,9 +262,59 @@ It is read again for every message, so :w is enough.
     allow, ask, deny, plan   which commands may run: lists with commas,
                    see "Let it run commands" above
 
+[provider] describes one server and one model. For more, give them names:
+a server is [provider.NAME], a model [model.NAME] with the name of its
+server, and [roles] says which model answers. NAME has letters, digits,
+- and _.
+
+    [provider.claude]
+    api         = anthropic
+    [provider.local]
+    base_url    = http://localhost:8080/v1
+
+    [model.code]
+    provider    = claude
+    model       = claude-sonnet-4-6
+    max_tokens  = 16384
+    thinking    = 4096
+    [model.fast]
+    provider    = local
+    model       = my-model
+
+    [roles]
+    default     = code
+
+With api = anthropic, base_url and api_key_env may be left out: they are
+https://api.anthropic.com/v1 and ANTHROPIC_API_KEY. Other named servers
+need a base_url, and send no key unless api_key_env names one. The plain
+[provider] is the server and the model called "default". Without [roles]
+it answers if it has a model, else the first [model.NAME] does. The roles
+scout, builder and reviewer are checked but not used yet.
+
+thinking only counts with api = anthropic, where newer Claude models take
+only adaptive and the older ones (before 4.6) only a number. A number must
+be less than max_tokens.
+
 A project can have its own .soap-ai.conf in the folder soap started in.
 It can only make [exec] stricter (ask and deny); anything else in it is
 an error, so a project you downloaded cannot redirect your messages.
+
+## What it costs, and how soap keeps it low
+
+Every request holds the whole conversation, but servers keep the start of
+the last one for some minutes and charge much less for what is still the
+same. So soap only adds at the end: changed files come again with your
+next message, and earlier text stays as it was. The status bar shows how
+much of the last request the server still had: ~8.4k tok (87% cached).
+Not every server says so. A switch between STAGE and PLAN, another model
+or a dropped pin starts anew.
+
+Old results of read_file, search_grep, list_files and run_cmd are
+replaced by one line in what is sent, "[Earlier read_file src/a.c:1-80 (80
+lines) omitted — re-read if needed]". The newest four always stay whole,
+and so do older ones until eight can go at once, because each such change
+makes the server read the rest again. The Transcript and `:ai log` keep
+everything.
 
 ## Where your key and text go
 
@@ -287,11 +349,17 @@ an error, so a project you downloaded cannot redirect your messages.
   and size limits of commands: the top of src/ai_run.h.
 - Limits: the top of src/ai_tools.c, AI_STEPS_MAX in src/ai.h,
   AI_PIN_BYTES in src/ai_context.h.
+- What ages: ageing[] in src/ai_age.c; how much, and how often:
+  AI_AGED_KEEP and AI_AGED_BATCH in src/ai_chat.h.
+- Another format of requests: one function like ai_request_claude() in
+  src/ai_request_claude.c, its events in src/ai_event.c, its path and
+  key header in src/ai_transport.c.
 - A new @mention: pin_mention() in src/ai_mention.c.
 - A new :ai subcommand: write sub_xxx() in src/ai_cmd.c and add a row to
   subs[]; Tab completes it.
-- A new setting: the settings table in src/ai_config.c, the template
-  above it, and a test in tests/test_ai.c.
+- A new setting: set_xxx() and a row in ai_settings[] in
+  src/ai_settings.c, the template in src/ai_config.c, and a test in
+  tests/test_ai.c. Which model is asked: src/ai_models.c.
 - Change what is sent or shown (remove names, log, translate): fill in
   AiMiddleware (src/ai_transport.h) in ai_session_start(), src/ai.c.
   before_send gets the whole JSON and can refuse it; after_delta gets

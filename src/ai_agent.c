@@ -38,6 +38,34 @@ static int show_new(SoapEditor *ed)
     return who->oom ? -1 : 0;
 }
 
+/* Something else follows what the model thought: its line says how long it was. */
+static void end_thought(SoapEditor *ed)
+{
+    AiChat *c = &ed->ai->chat;
+    if (ai_chat_thought_done(c))
+        ai_ui_update(ed, c->n - 1);
+}
+
+static void take_thought(SoapEditor *ed, const AiEvent *ev)
+{
+    AiSession *ai = ed->ai;
+    AiChat *c = &ai->chat;
+    size_t n = c->n;
+    const AiBlock *last = ai_chat_last(c);
+    if (last && last->kind == AI_THINK && last->index != ev->index)
+        end_thought(ed);
+    AiBlock *b = ai_chat_thought(c, ev->index);
+    int ok = b && (c->n == n || show_new(ed) == 0);
+    if (ok) {
+        ai_strbuf_add(&b->text, ev->text, ev->len); /* as it came: it may have to go back */
+        ai_strbuf_puts(&b->sig, ev->sig);
+        b->hidden |= ev->hidden;
+        ok = !b->text.oom && !b->sig.oom;
+    }
+    if (!ok)
+        give_up(ai, "out of memory");
+}
+
 static void take_text(SoapEditor *ed, const AiEvent *ev)
 {
     AiSession *ai = ed->ai;
@@ -50,6 +78,8 @@ static void take_text(SoapEditor *ed, const AiEvent *ev)
     ai_strbuf_add_clean(&clean, ai_strbuf_str(&raw), raw.len);
     const AiBlock *last = ai_chat_last(c);
     int ok = !raw.oom && !clean.oom;
+    if (ok && clean.len)
+        end_thought(ed);
     if (ok && clean.len && (!last || last->kind != AI_ASSISTANT || last->step != c->step))
         ok = ai_chat_add(c, AI_ASSISTANT, "", 0) == 0 && show_new(ed) == 0;
     if (ok && clean.len) {
@@ -66,6 +96,7 @@ static void take_text(SoapEditor *ed, const AiEvent *ev)
 static void take_call(SoapEditor *ed, const AiEvent *ev)
 {
     AiSession *ai = ed->ai;
+    end_thought(ed);
     size_t n = ai->chat.n;
     AiBlock *b = ai_chat_call(&ai->chat, ev->index, ev->id, ev->name);
     if (!b) {
@@ -86,6 +117,16 @@ static void take_call(SoapEditor *ed, const AiEvent *ev)
         give_up(ai, "out of memory");
 }
 
+/* Some servers count at the start and at the end: the larger numbers hold. */
+static void take_usage(AiSession *ai, const AiEvent *ev)
+{
+    ai->in = ev->tokens_in > ai->in ? ev->tokens_in : ai->in;
+    ai->cached = ev->tokens_cached > ai->cached ? ev->tokens_cached : ai->cached;
+    ai->out = ev->tokens_out > ai->out ? ev->tokens_out : ai->out;
+    ai->used = ai->in + ai->out;
+    ai->used_bytes = ai_sent_bytes(ai);
+}
+
 void ai_agent_event(void *ctx, const AiEvent *ev)
 {
     static const char filtered[] = "the provider's content filter ended the answer";
@@ -97,6 +138,9 @@ void ai_agent_event(void *ctx, const AiEvent *ev)
     case AI_EV_TEXT:
         take_text(ed, ev);
         break;
+    case AI_EV_THINK:
+        take_thought(ed, ev);
+        break;
     case AI_EV_CALL:
         take_call(ed, ev);
         break;
@@ -106,8 +150,7 @@ void ai_agent_event(void *ctx, const AiEvent *ev)
             set_error(ai, filtered, strlen(filtered));
         break;
     case AI_EV_USAGE:
-        ai->used = ev->tokens_in + ev->tokens_out;
-        ai->used_bytes = ai_sent_bytes(ai);
+        take_usage(ai, ev);
         break;
     case AI_EV_ERROR:
         set_error(ai, ev->text, ev->len);
@@ -177,6 +220,7 @@ void ai_agent_step_done(SoapEditor *ed)
         ai_transport_error(&ai->net, &ai->error);
     ai_transport_free(&ai->net);
     ai->state = AI_IDLE;
+    end_thought(ed);
     if (stopped)
         return; /* ai_interrupt() said so already */
     if (!ai->error.len && ai_chat_name_calls(&ai->chat) < 0)

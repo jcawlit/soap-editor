@@ -11,7 +11,8 @@
 
 static void free_block(AiBlock *b)
 {
-    AiStrBuf *all[] = { &b->text, &b->model, &b->id, &b->name, &b->args, &b->title, &b->brief };
+    AiStrBuf *all[] = { &b->text, &b->model, &b->id, &b->name, &b->args, &b->title, &b->brief,
+                        &b->pinned, &b->sig };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ai_strbuf_free(all[i]);
 }
@@ -26,7 +27,8 @@ int ai_chat_add(AiChat *c, AiBlockKind kind, const char *text, size_t len)
         c->blocks = p;
         c->cap = cap;
     }
-    AiBlock b = { .kind = kind, .step = c->step, .index = -1, .folded = kind == AI_CALL };
+    AiBlock b = { .kind = kind, .step = c->step, .index = -1, .epoch = c->epoch,
+                  .folded = kind == AI_CALL || kind == AI_THINK };
     ai_strbuf_add(&b.text, text, len);
     if (b.text.oom) {
         ai_strbuf_free(&b.text);
@@ -42,6 +44,7 @@ void ai_chat_truncate(AiChat *c, size_t n)
 {
     while (c->n > n)
         free_block(&c->blocks[--c->n]);
+    c->aged = c->aged < c->n ? c->aged : c->n;
 }
 
 static void remove_block(AiChat *c, size_t i)
@@ -59,6 +62,13 @@ size_t ai_chat_last_user(const AiChat *c)
     return c->n;
 }
 
+void ai_chat_unpin(AiChat *c)
+{
+    for (size_t i = 0; i < c->n; i++)
+        ai_strbuf_free(&c->blocks[i].pinned);
+    c->epoch++; /* what was sent is not the same any more */
+}
+
 void ai_chat_free(AiChat *c)
 {
     ai_chat_truncate(c, 0);
@@ -68,10 +78,14 @@ void ai_chat_free(AiChat *c)
 
 /* ---- tool calls ------------------------------------------------------------------------ */
 
+int ai_from_model(const AiBlock *b)
+{
+    return b->kind == AI_ASSISTANT || b->kind == AI_THINK || b->kind == AI_CALL;
+}
+
 static int in_step(const AiChat *c, size_t i)
 {
-    const AiBlock *b = &c->blocks[i];
-    return (b->kind == AI_ASSISTANT || b->kind == AI_CALL) && b->step == c->step;
+    return ai_from_model(&c->blocks[i]) && c->blocks[i].step == c->step;
 }
 
 size_t ai_chat_step_start(const AiChat *c)
@@ -124,6 +138,32 @@ AiBlock *ai_chat_next_call(const AiChat *c)
     return NULL;
 }
 
+AiBlock *ai_chat_thought(AiChat *c, long index)
+{
+    AiBlock *b = ai_chat_last(c);
+    if (b && b->kind == AI_THINK && b->step == c->step && !b->done && b->index == index)
+        return b;
+    ai_chat_thought_done(c);
+    if (ai_chat_add(c, AI_THINK, "", 0) < 0)
+        return NULL;
+    ai_chat_last(c)->index = index;
+    return ai_chat_last(c);
+}
+
+int ai_chat_thought_done(AiChat *c)
+{
+    AiBlock *b = ai_chat_last(c);
+    if (!b || b->kind != AI_THINK || b->done)
+        return 0;
+    size_t lines = b->text.len > 0;
+    for (size_t i = 0; i + 1 < b->text.len; i++)
+        lines += b->text.s[i] == '\n';
+    if (lines)
+        ai_strbuf_printf(&b->brief, "%zu line%s", lines, lines == 1 ? "" : "s");
+    b->done = 1;
+    return 1;
+}
+
 int ai_chat_name_calls(AiChat *c)
 {
     int oom = 0;
@@ -147,6 +187,7 @@ int ai_chat_args_ok(const AiBlock *b)
 
 void ai_chat_settle(AiChat *c, const char *result)
 {
+    ai_chat_thought_done(c);
     ai_chat_name_calls(c);
     for (size_t i = ai_chat_step_start(c); i < c->n;) {
         AiBlock *b = &c->blocks[i];

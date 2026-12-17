@@ -47,7 +47,8 @@ typedef struct AiSession {
     AiTransport net;
     AiRun run;           /* the command for run_cmd */
     AiMiddleware mw;     /* zeroed: text passes unchanged */
-    AiContext pins;      /* sent with every request; the drawer lists them */
+    AiContext pins;      /* sent with the messages; the drawer lists them */
+    unsigned long long plan_sent; /* a hash of the Plan the model has; 0 = none */
     AiOverlay overlay;   /* edits that wait for review */
     size_t hunks;        /* how many places that are, as the diff shows them */
     int staged;          /* there are new ones in this turn */
@@ -68,6 +69,9 @@ typedef struct AiSession {
     AiStrBuf error;      /* what went wrong in this turn; "" = nothing */
     int cut;             /* the answer reached max_tokens */
     int failed;          /* the last turn did: sending an empty Prompt retries */
+    unsigned withdrawn;  /* how often pins were taken back: ai_pins_withdraw() */
+    long in, cached, out; /* tokens of the last request: all it read, what of it
+                          * the server still had, and what it wrote; 0 = not said */
     long used;           /* tokens the server counted, 0 = unknown... */
     size_t used_bytes;   /* ...when the conversation had this many bytes */
     unsigned spin;       /* moves with every piece received */
@@ -117,7 +121,11 @@ void ai_unpin(SoapEditor *ed, AiContext *before);
 /* The selected text (malloc'd) and its place, or NULL if there is none. */
 char *ai_selection(SoapEditor *ed, size_t *len, char *where, size_t cap);
 int ai_pin_selection(SoapEditor *ed, const char *text, size_t len, const char *where);
-/* All pins as text for a request; files are read now. 0, or -1 + message. */
+/* Take all pinned material out of the conversation, as one item must not be
+ * sent again. The next message brings what is still pinned. */
+void ai_pins_withdraw(AiSession *ai);
+/* Add to `out` what the model does not have yet, or not as it is now, of the
+ * pins and the Plan; files are read now. 0, or -1 + message. */
 int ai_context_text(SoapEditor *ed, AiStrBuf *out);
 
 /* ---- ai_poll.c: the event loop's side (main.c) ---- */

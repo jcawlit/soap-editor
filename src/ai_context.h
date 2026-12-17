@@ -1,6 +1,8 @@
-/* ai_context.h — what the user pinned: text that goes with every request.
+/* ai_context.h — what the user pinned: text that goes with the messages.
  *
- * A file is kept by name and read again for each request (ai_mention.c);
+ * Each item goes with the next message, and with a later one only if it has
+ * changed: what was sent stays as it was, so that the server can keep it.
+ * A file is kept by name and read again for each message (ai_mention.c);
  * a selection, a tool's output or a terminal is a copy made when it was
  * pinned. The drawer (gac) lists the items, a row for each. Pure.
  */
@@ -18,6 +20,7 @@ typedef struct {
     AiStrBuf where; /* "src/main.c", "src/main.c:3-9", "*make*" */
     AiStrBuf text;  /* the copy; unused for a file */
     size_t bytes;   /* as last sent */
+    unsigned long long sent; /* a hash of what the model has; 0 = nothing yet */
 } AiPin;
 
 typedef struct {
@@ -32,7 +35,10 @@ int ai_context_copy(AiContext *to, const AiContext *from); /* 0 or -1 */
 const AiPin *ai_context_find(const AiContext *c, const char *name); /* or NULL */
 void ai_context_drop(AiContext *c, size_t i);
 void ai_context_free(AiContext *c);
-size_t ai_context_bytes(const AiContext *c);
+size_t ai_context_bytes(const AiContext *c);     /* of what the model does not have yet */
+void ai_context_forget(AiContext *c);            /* it has nothing: a new conversation */
+/* Is this text of an item news to the model? Then it counts as sent. */
+int ai_context_due(AiPin *p, const char *text, size_t len);
 
 /* One item as the model gets it: a title, and the text in a fence that
  * nothing in it can close. ai_context_intro() goes before the first. */

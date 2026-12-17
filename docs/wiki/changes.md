@@ -3,6 +3,21 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-16 — AI mode: several models and servers
+
+- ai.conf can name several servers and models: [provider.NAME],
+  [model.NAME] and [roles]. The plain [provider] works as before. See
+  :wiki ai
+- `api = anthropic` talks to Anthropic's own API, with its cache and with
+  `thinking`. See :wiki ai
+- What a model thinks is a line in the Transcript; za opens it. See
+  :wiki ai
+- Long conversations cost less: what was sent stays the same, so the
+  server can keep it, and old tool results are sent as one line. The
+  status bar shows what was kept: (87% cached). See :wiki ai
+- A pinned item is sent once, and again when it has changed, instead of
+  with every request. See :wiki ai
+
 ## 2026-12-16 — a better :grep, gr, and keys to go through results
 
 - `:grep text` lists results by file. Small letters now match any case;

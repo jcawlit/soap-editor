@@ -69,18 +69,22 @@ static int sub_inspect(SoapEditor *ed)
     size_t draft = 0, talk = ai_chat_bytes(&ai->chat), pins = ai_context_bytes(&ai->pins);
     for (size_t i = 0; i < ai->prompt->nlines; i++)
         draft += ai->prompt->lines[i].len + (i > 0);
-    ai_strbuf_printf(&out, "# The next request\n\nPOST %s/chat/completions\n", ai->conf.base_url);
+    ai_strbuf_printf(&out, "# The next request\n\nPOST %s%s\n", ai->conf.base_url,
+                     ai_api_path(ai->conf.api));
     if (ai->conf.api_key_env[0])
-        ai_strbuf_printf(&out, "\nAuthorization: Bearer (the value of $%s, not shown)\n",
-                         ai->conf.api_key_env);
+        ai_strbuf_printf(&out, "\n%s(the value of $%s, not shown)\n",
+                         ai_api_auth(ai->conf.api), ai->conf.api_key_env);
     if (ai->conf.proxy_url[0])
         ai_strbuf_puts(&out, "\nSent through proxy_url from ai.conf\n");
     ai_strbuf_puts(&out, "\n| Part | Bytes | ~Tokens |\n|---|---|---|\n");
     part_row(&out, "System message and tools", ai_sent_bytes(ai) - talk - pins);
-    part_row(&out, "Pinned context (gac)", pins);
+    part_row(&out, "Pinned, not sent yet (gac)", pins);
     part_row(&out, "Conversation", talk);
     part_row(&out, "Prompt, not sent yet", draft);
     part_row(&out, "Whole request", json.len);
+    if (ai->in)
+        ai_strbuf_printf(&out, "\nThe last request had %ld tokens; the server still had %ld of "
+                               "them. The answer had %ld.\n", ai->in, ai->cached, ai->out);
     ai_strbuf_printf(&out, "\n```json\n%s\n```\n", ai_strbuf_str(&json));
     int rc = out.oom ? -1 : 0;
     if (rc < 0)

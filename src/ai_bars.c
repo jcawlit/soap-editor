@@ -71,12 +71,15 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
         snprintf(count, sizeof count, "%ld.%ldk", tok / 1000, tok % 1000 / 100);
     else
         snprintf(count, sizeof count, "%ldk", tok / 1000);
+    char kept[32] = ""; /* cheaper: the server still had it */
+    if (ai->cached > 0 && ai->in > 0)
+        snprintf(kept, sizeof kept, " (%ld%% cached)", 100 * ai->cached / ai->in);
     char pins[32] = "";
     if (ai->pins.n)
         snprintf(pins, sizeof pins, " · %zuctx", ai->pins.n);
     char hunks[32] = "";
     if (ai->hunks)
         snprintf(hunks, sizeof hunks, " · %zuhunk%s", ai->hunks, ai->hunks == 1 ? "" : "s");
-    snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s] ", ai->mode == AI_PLAN ? "PLAN" : "STAGE",
-             doing, doing[0] ? " " : "", ai_config_model_name(&ai->conf), pins, count, hunks);
+    snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s%s] ", ai->mode == AI_PLAN ? "PLAN" : "STAGE",
+             doing, doing[0] ? " " : "", ai_config_model_name(&ai->conf), pins, count, kept, hunks);
 }

@@ -39,7 +39,7 @@ int ai_context_add(AiContext *c, int is_file, const char *name, const char *wher
         c->pins = p;
         c->cap = cap;
     }
-    AiPin p = { .is_file = is_file, .bytes = len };
+    AiPin p = { .is_file = is_file, .bytes = len, .sent = old ? old->sent : 0 };
     ai_strbuf_puts(&p.name, name);
     ai_strbuf_puts(&p.where, where);
     ai_strbuf_add(&p.text, text, is_file ? 0 : len);
@@ -65,6 +65,7 @@ int ai_context_copy(AiContext *to, const AiContext *from)
             return -1;
         }
         to->pins[i].bytes = p->bytes;
+        to->pins[i].sent = p->sent;
     }
     return 0;
 }
@@ -90,8 +91,22 @@ size_t ai_context_bytes(const AiContext *c)
 {
     size_t n = 0;
     for (size_t i = 0; i < c->n; i++)
-        n += c->pins[i].bytes;
+        n += c->pins[i].sent ? 0 : c->pins[i].bytes;
     return n;
+}
+
+void ai_context_forget(AiContext *c)
+{
+    for (size_t i = 0; i < c->n; i++)
+        c->pins[i].sent = 0;
+}
+
+int ai_context_due(AiPin *p, const char *text, size_t len)
+{
+    unsigned long long h = ai_hash(AI_HASH_START, text, len);
+    int due = h != p->sent;
+    p->sent = h;
+    return due;
 }
 
 /* ---- as text ----------------------------------------------------------------------------- */
@@ -120,7 +135,7 @@ void ai_context_put(AiStrBuf *out, const char *title, const char *text, size_t l
 
 void ai_context_drawer(const AiContext *c, AiStrBuf *out)
 {
-    ai_strbuf_puts(out, c->n ? "Sent with every message  ·  dd drops one  ·  q closes\n"
+    ai_strbuf_puts(out, c->n ? "Sent once, and again when it changed  ·  dd drops one  ·  q closes\n"
                              : "Nothing is pinned  ·  @file, @output or @term in the Prompt, "
                                "or :ai on a selection\n");
     for (size_t i = 0; i < c->n; i++) {

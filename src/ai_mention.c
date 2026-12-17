@@ -226,29 +226,45 @@ int ai_pin_selection(SoapEditor *ed, const char *text, size_t len, const char *w
 
 /* ---- for a request ------------------------------------------------------------------------------------ */
 
+/* One item, if the model does not have it as it is now. */
+static void put_pin(AiPin *p, const char *title, const AiStrBuf *text, AiStrBuf *out)
+{
+    AiStrBuf head = { 0 }; /* freed below */
+    int again = p->sent != 0;
+    p->bytes = text->len;
+    if (ai_context_due(p, ai_strbuf_str(text), text->len)) {
+        ai_strbuf_printf(&head, "%s%s", title, again ? " (it has changed: this is how it is now)"
+                                                     : "");
+        ai_context_put(out, ai_strbuf_str(&head), ai_strbuf_str(text), text->len);
+    }
+    out->oom |= head.oom;
+    ai_strbuf_free(&head);
+}
+
 /* Read a pinned file now. It may have been blocked or deleted since: then
- * the model is told so instead. */
-static void put_file(SoapEditor *ed, AiFs *fs, AiPin *p, AiStrBuf *out)
+ * the model is told so instead. 1 = blocked, though it was sent before. */
+static int put_file(SoapEditor *ed, AiFs *fs, AiPin *p, AiStrBuf *out)
 {
     AiToolEnv env = ai_tool_env(ed);
     AiStrBuf why = { 0 }, text = { 0 }, cut = { 0 }; /* all freed below */
     AiPath at;
     const char *path = ai_strbuf_str(&p->where);
-    if (ai_fs_find(fs, path, &at, &why) < 0 || ai_tool_file(&env, &at, &text, &why) < 0)
+    int found = ai_fs_find(fs, path, &at, &why) == 0, blocked = !found && p->sent;
+    if (!found || ai_tool_file(&env, &at, &text, &why) < 0)
         ai_strbuf_printf(&cut, "[Not available: %s]", ai_strbuf_str(&why));
     else
         ai_truncate(ai_strbuf_str(&text), text.len, AI_PIN_BYTES, &cut);
-    p->bytes = cut.len;
-    ai_context_put(out, path, ai_strbuf_str(&cut), cut.len);
+    put_pin(p, path, &cut, out);
     out->oom |= text.oom || cut.oom;
     ai_strbuf_free(&why);
     ai_strbuf_free(&text);
     ai_strbuf_free(&cut);
+    return blocked;
 }
 
-/* The Plan: in STAGE mode always, as that is what it is for; in PLAN only if
- * the user changed it, since the model knows what it wrote. */
-static void put_plan(const AiSession *ai, AiStrBuf *out)
+/* The Plan: in STAGE mode, as that is what it is for; in PLAN only if the
+ * user changed it, since the model knows what it wrote. */
+static void put_plan(AiSession *ai, AiStrBuf *out)
 {
     const Buffer *b = ai->plan;
     size_t len;
@@ -257,10 +273,37 @@ static void put_plan(const AiSession *ai, AiStrBuf *out)
         return;
     char *s = buffer_get_range(b, (Pos){ 0, 0 },
                                (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, &len);
-    if (s)
+    unsigned long long h = s ? ai_hash(AI_HASH_START, s, len) : 0;
+    if (s && h != ai->plan_sent)
         ai_context_put(out, edited ? "The plan, as the user edited it" : "The plan", s, len);
+    ai->plan_sent = h;
     out->oom |= !s;
     free(s);
+}
+
+/* 1 = something sent before may not be sent any more. */
+static int put_pins(SoapEditor *ed, AiFs *fs, AiStrBuf *out)
+{
+    int blocked = 0;
+    for (size_t i = 0; i < ed->ai->pins.n; i++) {
+        AiPin *p = &ed->ai->pins.pins[i];
+        AiStrBuf title = { 0 }; /* freed below */
+        ai_strbuf_printf(&title, "%s: %s", ai_strbuf_str(&p->name), ai_strbuf_str(&p->where));
+        if (p->is_file)
+            blocked |= put_file(ed, fs, p, out);
+        else
+            put_pin(p, ai_strbuf_str(&title), &p->text, out);
+        ai_strbuf_free(&title);
+    }
+    return blocked;
+}
+
+void ai_pins_withdraw(AiSession *ai)
+{
+    ai_chat_unpin(&ai->chat);
+    ai_context_forget(&ai->pins);
+    ai->plan_sent = 0;
+    ai->withdrawn++;
 }
 
 int ai_context_text(SoapEditor *ed, AiStrBuf *out)
@@ -269,15 +312,10 @@ int ai_context_text(SoapEditor *ed, AiStrBuf *out)
     AiStrBuf why = { 0 }, items = { 0 }; /* both freed below */
     AiFs fs;
     int rc = ai_fs_init(&fs, ai->root, &why);
-    for (size_t i = 0; rc == 0 && i < ai->pins.n; i++) {
-        AiPin *p = &ai->pins.pins[i];
-        AiStrBuf title = { 0 };
-        ai_strbuf_printf(&title, "%s: %s", ai_strbuf_str(&p->name), ai_strbuf_str(&p->where));
-        if (p->is_file)
-            put_file(ed, &fs, p, &items);
-        else
-            ai_context_put(&items, ai_strbuf_str(&title), ai_strbuf_str(&p->text), p->text.len);
-        ai_strbuf_free(&title);
+    if (rc == 0 && put_pins(ed, &fs, &items)) {
+        ai_pins_withdraw(ai);
+        ai_strbuf_clear(&items);
+        put_pins(ed, &fs, &items); /* all of them once more, as they are now */
     }
     if (rc < 0 && ai->pins.n == 0)
         rc = 0; /* a broken .gitignore only matters for files */
@@ -286,6 +324,7 @@ int ai_context_text(SoapEditor *ed, AiStrBuf *out)
     ai_allowed_secrets(ed, &fs.secrets);
     put_plan(ai, &items);
     if (items.len) {
+        ai_strbuf_puts(out, out->len ? "\n\n" : "");
         ai_context_intro(out);
         ai_strbuf_add(out, items.s, items.len);
     }

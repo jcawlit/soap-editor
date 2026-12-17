@@ -35,5 +35,6 @@ const char *body(int n);                            /* what request n sent */
 SoapEditor *agent_editor(void);                     /* as ai_editor(), for these */
 void ask(SoapEditor *ed, const char *text);         /* write it in the Prompt and send it */
 int has(const char *s, const char *want);
+size_t count_of(const char *s, const char *what);
 
 #endif

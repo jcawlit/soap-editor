@@ -293,7 +293,9 @@ static void test_ai_drawer(void)
     CHECK(has(body(1), "### code.c\\n\\n```\\nint a;\\nint b;\\nint c;\\n```\\n\\n### second.txt"));
     write_file(tmp_path("second.txt"), "changed\n");    /* read again for each message */
     ask(ed, "more");
-    CHECK(spin(ed) && has(body(2), "changed") && !has(body(2), "2nd"));
+    CHECK(spin(ed) && has(body(2), "it has changed: this is how it is now)\\n\\n```\\nchanged"));
+    CHECK(has(body(2), "2nd"));                         /* what was sent stays as it was... */
+    CHECK(count_of(body(2), "### code.c") == 1);        /* ...and is not sent twice */
 
     command(ed, "wiki ai");
     Buffer *wiki = editor_buf(ed);
@@ -384,6 +386,112 @@ static void test_ai_mention_rules(void)
     finish(ed);
 }
 
+/* ---- Anthropic's API ----------------------------------------------------------------------------------- */
+
+#define EV(type, more) "data: {\"type\":\"" type "\"," more "}\n\n"
+#define START(i, part) EV("content_block_start", "\"index\":" #i ",\"content_block\":{" part "}")
+#define PART(i, delta) EV("content_block_delta", "\"index\":" #i ",\"delta\":{" delta "}")
+#define USED(in, cached) EV("message_start", "\"message\":{\"usage\":{\"input_tokens\":" #in \
+                            ",\"cache_read_input_tokens\":" #cached ",\"output_tokens\":1}}")
+#define STOP(why) EV("message_delta", "\"delta\":{\"stop_reason\":\"" why "\"}," \
+                     "\"usage\":{\"output_tokens\":9}")
+
+/* A request without the mark for the cache, which moves. */
+static const char *unmarked(int n)
+{
+    static char out[2][40000];
+    static const char mark[] = ",\"cache_control\":{\"type\":\"ephemeral\"}";
+    char *to = out[n % 2];
+    for (const char *s = body(n); *s;) {
+        if (strncmp(s, mark, sizeof mark - 1) == 0)
+            s += sizeof mark - 1;
+        else
+            *to++ = *s++;
+    }
+    *to = '\0';
+    return out[n % 2];
+}
+
+/* Is all that request n - 1 had still there in request n, unchanged? */
+static int goes_on(int n)
+{
+    const char *a = unmarked(n - 1), *b = unmarked(n);
+    size_t same = 0;
+    while (a[same] && a[same] == b[same])
+        same++;
+    return strcmp(a + same, "]}") == 0 && b[same] == ',';
+}
+
+static void test_ai_claude_turn(void)
+{
+    SoapEditor *ed = agent_editor();
+    conf("api = anthropic\nbase_url = https://x.example/v1\nthinking = adaptive\n");
+    answer(1, USED(1000, 0) START(0, "\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"")
+              PART(0, "\"type\":\"thinking_delta\",\"thinking\":\"Let me\"")
+              PART(0, "\"type\":\"thinking_delta\",\"thinking\":\" see.\\nOK\"")
+              PART(0, "\"type\":\"signature_delta\",\"signature\":\"SIG1\"")
+              START(1, "\"type\":\"text\",\"text\":\"\"")
+              PART(1, "\"type\":\"text_delta\",\"text\":\"Reading.\"")
+              START(2, "\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"read_file\",\"input\":{}")
+              PART(2, "\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\"")
+              PART(2, "\"type\":\"input_json_delta\",\"partial_json\":\"\\\"code.c\\\"}\"")
+              START(3, "\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"list_files\",\"input\":{}")
+              PART(3, "\"type\":\"input_json_delta\",\"partial_json\":\"\"") STOP("tool_use"));
+    answer(2, USED(100, 900) START(0, "\"type\":\"text\",\"text\":\"It\"")
+              PART(0, "\"type\":\"text_delta\",\"text\":\" has a.\"") STOP("end_turn"));
+    answer(3, USED(100, 900) PART(0, "\"type\":\"text_delta\",\"text\":\"Yes.\"") STOP("end_turn"));
+    ask(ed, "what is in @code.c");
+    CHECK(spin(ed) && !ed->msg_error);
+    CHECK(has(transcript(ed), AI "▸ thinking (2 lines)\n\nReading.\n\n▸ read_file code.c:1-3"));
+    CHECK(has(transcript(ed), "▸ list_files ") && has(transcript(ed), "\n\nIt has a."));
+    CHECK(has(read_file(tmp_path("ai/conf")), "/v1/messages\""));
+    CHECK(has(body(2), "{\"type\":\"thinking\",\"thinking\":\"Let me see.\\nOK\",\"signature\":\"SIG1\"},"
+                       "{\"type\":\"text\",\"text\":\"Reading.\"},{\"type\":\"tool_use\",\"id\":\"t1\""));
+    CHECK(has(body(2), "\"id\":\"t2\",\"name\":\"list_files\",\"input\":{}}"));
+    CHECK(count_of(body(2), "cache_control") == 3 && goes_on(2));
+    CHECK(ed->ai->in == 1000 && ed->ai->cached == 900 && ed->ai->out == 9);
+    CHECK(drawn(ed, "tok (90% cached)"));
+    write_file(tmp_path("code.c"), "int z;\n");         /* news go to the end */
+    ask(ed, "sure?");
+    CHECK(spin(ed) && goes_on(3) && has(body(3), "int z;"));
+    check_in_step(ed);
+
+    command(ed, "ai inspect");
+    CHECK(has(text_of(ed->ai->payload), "POST https://x.example/v1/messages\n\nx-api-key: (the value"));
+    CHECK(has(text_of(ed->ai->payload), "had 1000 tokens; the server still had 900"));
+    CHECK(!has(text_of(ed->ai->payload), SECRET));
+    ed->ai->mode = AI_PLAN;                             /* other tools: signatures no longer hold */
+    answer(4, STOP("refusal"));
+    ask(ed, "and now");
+    CHECK(spin(ed) && ed->msg_error && has(ed->msg, "content filter") && !has(body(4), "SIG1"));
+    finish(ed);
+}
+
+/* Reasoning from an OpenAI-style server: shown, folded, never sent back. */
+static void test_ai_thinking(void)
+{
+    SoapEditor *ed = agent_editor();
+    answer(1, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Hm\\u001b[2J\"}}]}\n\n"
+              "data: {\"choices\":[{\"delta\":{\"reasoning\":\" hm\"}}]}\n\n" DELTA("Yes."));
+    answer(2, DELTA("No."));
+    ask(ed, "q");
+    CHECK(spin(ed));
+    CHECK_STR(transcript(ed), YOU "q\n\n" AI "▸ thinking (1 line)\n\nYes.");
+    command(ed, "ai");
+    layout_focus_pane(&ed->layout, 0);
+    CHECK(editor_buf(ed) == ed->ai->transcript);
+    type(ed, "gg/thinking");
+    keymap_handle(ed, KEY_ENTER);
+    type(ed, "za");
+    CHECK(has(transcript(ed), "▾ thinking (1 line)\n    Hm\xEF\xBF\xBD[2J hm\n\nYes."));
+    type(ed, "za");
+    CHECK(has(transcript(ed), "▸ thinking (1 line)\n\nYes."));
+    check_in_step(ed);
+    ask(ed, "r");
+    CHECK(spin(ed) && !has(body(2), "Hm") && has(body(2), "Yes."));
+    finish(ed);
+}
+
 static void test_ai_mention_tools(void)
 {
     SoapEditor *ed = agent_editor();
@@ -422,4 +530,6 @@ void run_ai_agent_tests(void)
     RUN(test_ai_drawer);
     RUN(test_ai_mention_rules);
     RUN(test_ai_mention_tools);
+    RUN(test_ai_claude_turn);
+    RUN(test_ai_thinking);
 }

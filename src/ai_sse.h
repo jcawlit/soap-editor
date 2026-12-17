@@ -2,7 +2,8 @@
  *
  * The server sends "server-sent events": lines like `data: {json}`, ended by
  * a blank line. ai_sse_feed() takes the bytes in pieces of any size (down to
- * one at a time) and calls `fn` for what they say. Pure.
+ * one at a time) and calls `fn` for what they say. What each event holds
+ * says whether it is in OpenAI's format or in Anthropic's. Pure.
  */
 #ifndef SOAP_AI_SSE_H
 #define SOAP_AI_SSE_H
@@ -15,18 +16,23 @@
 typedef enum {
     AI_EV_TEXT,    /* text[0..len): more of the answer */
     AI_EV_FINISH,  /* text: why it ended: "stop", "length", ... */
-    AI_EV_USAGE,   /* tokens_in, tokens_out */
+    AI_EV_USAGE,   /* tokens_in, tokens_cached, tokens_out so far; 0 = not said */
     AI_EV_ERROR,   /* text: what went wrong */
     AI_EV_CALL,    /* a piece of a tool call: index, id, name; text: more arguments */
+    AI_EV_THINK,   /* text: more of what the model thinks; index; sig, hidden */
 } AiEventType;
 
 typedef struct {
     AiEventType type;
     const char *text;  /* only valid during the call; NUL-terminated */
     size_t len;
-    long tokens_in, tokens_out;
+    long tokens_in;    /* all of the request... */
+    long tokens_cached; /* ...and how much of it the server still had */
+    long tokens_out;
     long index;        /* which call of this answer; -1 = not said */
-    const char *id, *name; /* "" = not in this piece */
+    const char *id, *name; /* AI_EV_CALL; "" = not in this piece */
+    const char *sig;   /* AI_EV_THINK: a piece of its signature, or "" */
+    int hidden;        /* AI_EV_THINK: the server does not show what it says */
 } AiEvent;
 
 typedef void (*AiEventFn)(void *ctx, const AiEvent *ev);

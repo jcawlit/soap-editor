@@ -189,3 +189,10 @@ void ai_truncate(const char *s, size_t len, size_t most, AiStrBuf *out)
     ai_strbuf_printf(out, "%s[... %zu bytes cut ...]\n", line ? "" : "\n", tail - head);
     ai_strbuf_add(out, s + tail, len - tail);
 }
+
+unsigned long long ai_hash(unsigned long long h, const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ (unsigned char)s[i]) * 1099511628211ULL;
+    return h ? h : 1;
+}

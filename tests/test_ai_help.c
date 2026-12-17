@@ -173,3 +173,13 @@ SoapEditor *agent_editor(void)
 }
 
 int has(const char *s, const char *want) { return strstr(s, want) != NULL; }
+
+size_t count_of(const char *s, const char *what)
+{
+    size_t n = 0;
+    while ((s = strstr(s, what)) != NULL) {
+        n++;
+        s++;
+    }
+    return n;
+}

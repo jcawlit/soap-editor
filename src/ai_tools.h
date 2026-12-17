@@ -41,7 +41,7 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
                  AiToolResult *r);
 void ai_tool_result_free(AiToolResult *r);
 /* The request's "tools": a JSON array. `exec`: some command may run. */
-void ai_tools_json(AiStrBuf *out, int stage, int exec);
+void ai_tools_json(AiStrBuf *out, AiApi api, int stage, int exec);
 int ai_tools_exec(const AiConfig *conf, int stage); /* may any? */
 
 /* A whole file that was found, as the model is to see it: with its own edits

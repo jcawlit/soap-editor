@@ -18,7 +18,8 @@ typedef struct {
      * result). -1 with `err` set stops it. */
     int (*before_send)(void *ctx, AiStrBuf *payload, char *err, size_t err_sz);
     /* Turn a piece of the answer into what is shown and kept. It may hold
-     * text back and add it later. -1 gives the answer up. */
+     * text back and add it later. -1 gives the answer up. What the model
+     * thinks does not come through here: it has to go back unchanged. */
     int (*after_delta)(void *ctx, const char *in, size_t in_len, AiStrBuf *out);
 } AiMiddleware;
 
@@ -34,6 +35,10 @@ int ai_request_build(const AiMiddleware *mw, const AiConfig *conf, const AiChat 
                      const AiExtras *x, AiStrBuf *out, char *err, size_t err_sz);
 /* Pass a delta on to `out`, through after_delta if there is one. 0 or -1. */
 int ai_request_delta(const AiMiddleware *mw, const char *in, size_t len, AiStrBuf *out);
+
+#define AI_ANTHROPIC_VERSION "2023-06-01"
+const char *ai_api_path(AiApi api); /* what goes behind base_url */
+const char *ai_api_auth(AiApi api); /* the header for the key, up to the key */
 
 /* curl's config file: address, headers, limits. It holds the key: wipe it.
  * `key` may be NULL. 0, or -1 with err (which never repeats the key). */
