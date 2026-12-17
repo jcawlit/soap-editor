@@ -134,6 +134,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
                       your files, ai_snapshot.c is for no git
     ai_git.c          one git command (no shell, no hooks)
     ai_replace.c      exact, unique replacement (pure)
+    ai_brief.c        the Mission Brief: its text, its scope;
+                      ai_brief_update.c is update_brief (pure)
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
     ai_policy.c ai_ignore.c   which files are hidden, which commands may
                       run; .gitignore syntax (pure)
@@ -193,6 +195,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_ai_diff.c   replacing, the editing tools, hunks
     tests/test_ai_review.c  accept, reject, conflicts, no git
     tests/test_ai_worktree.c  the AI's copy: make, land, drop, resume
+    tests/test_ai_brief.c  the Mission Brief: read, write, update
     tests/test_ai_exec.c   which commands may run: injection, fuzzing
     tests/test_ai_run.c    commands that run, the question, stopping
     tests/test_ai_help.c   what the AI tests share

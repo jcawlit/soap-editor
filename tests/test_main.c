@@ -2556,6 +2556,7 @@ int main(void)
     run_ai_exec_tests();
     run_ai_run_tests();
     run_ai_worktree_tests();
+    run_ai_brief_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

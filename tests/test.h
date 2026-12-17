@@ -62,5 +62,6 @@ void run_ai_review_tests(void);                  /* test_ai_review.c */
 void run_ai_exec_tests(void);                    /* test_ai_exec.c */
 void run_ai_run_tests(void);                     /* test_ai_run.c */
 void run_ai_worktree_tests(void);                /* test_ai_worktree.c */
+void run_ai_brief_tests(void);                   /* test_ai_brief.c */
 
 #endif
