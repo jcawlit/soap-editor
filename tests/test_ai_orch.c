@@ -188,6 +188,9 @@ static void test_orch_brief(void)
     CHECK(!ed->msg_error && has(ed->msg, "Launched 2 agents, the others wait for them"));
     CHECK(ed->ai->nagents == 4 && !part(ed, 3)->launched && ed->ai->state == AI_IDLE);
     CHECK(part(ed, 1)->state != AI_IDLE && part(ed, 2)->state != AI_IDLE);
+    spin_once(ed);
+    CHECK(has(text_of(ed->ai->mission), "SQUAD (2 at work)") &&
+          has(text_of(ed->ai->mission), " 4 gamma      \xe2\x97\x8b waits for alpha, beta"));
     for (long long end = now_ms() + 10000; part(ed, 3)->done == 0 && now_ms() < end;)
         spin_once(ed);
     CHECK(part(ed, 1)->done == 1 && part(ed, 2)->done == 1 && part(ed, 3)->done == 1);
@@ -197,6 +200,25 @@ static void test_orch_brief(void)
     CHECK(part(ed, 3)->mode == AI_SCOPE && part(ed, 1)->mode == AI_RUN);
     CHECK(strcmp(part(ed, 1)->work.path, part(ed, 2)->work.path) != 0); /* a worktree each */
     CHECK(!strcmp(read_file(IN_REPO("code.c")), TEN));  /* nothing landed */
+
+    /* the Squad: 1-6 or Enter on a line puts an agent in focus */
+    spin_once(ed);
+    Buffer *m = ed->ai->mission;
+    CHECK(has(text_of(m), "SQUAD (0 at work)") && has(text_of(m), "\xe2\x96\xb8" "1 lead"));
+    CHECK(has(text_of(m), " 2 alpha      ") && has(text_of(m), "\xe2\x9c\x93 done"));
+    focus(ed, m);
+    type(ed, "2");
+    CHECK(ed->ai->focus == 1 && has(ed->msg, "#2 alpha in focus") && ed->count == 0);
+    CHECK(has(transcript(ed), "Carry out the Mission Brief") && pane_with(ed, ed->ai->transcript) != SIZE_MAX);
+    CHECK(has(text_of(m), "\xe2\x96\xb8" "2 alpha") && has(text_of(m), "#2 alpha   [RUN"));
+    CHECK(drawn(ed, "[AI #2 alpha:RUN"));
+    m->cur = (Pos){ 3, 0 };                              /* " 3 beta ..." */
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->ai->focus == 2 && has(ed->msg, "#3 beta in focus"));
+    type(ed, "5");
+    CHECK(ed->ai->focus == 2 && has(ed->msg, "There are 4 agents"));
+    type(ed, "1");
+    CHECK(ed->ai->focus == 0);
     finish(ed);
     rm_rf(tmp_path("repo"));
 }

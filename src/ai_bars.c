@@ -93,7 +93,10 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
     if (ai->hunks)
         snprintf(hunks, sizeof hunks, " · %zuhunk%s", ai->hunks, ai->hunks == 1 ? "" : "s");
     const char *direct = ai->work.kind == AI_WT_SNAPSHOT ? " · no-git: snapshot" : "";
-    int n = snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s%s%s] ",
+    char who[AI_BRIEF_NAME_MAX + 16] = ""; /* which agent, if there are several */
+    if (ai->nagents > 1)
+        snprintf(who, sizeof who, " #%zu %s", ai->focus + 1, ai->name[0] ? ai->name : "lead");
+    int n = snprintf(out, cap, "[AI%s:%s %s%s%s%s · ~%s tok%s%s%s] ", who,
                      ai->mode == AI_SCOPE ? "SCOPE" : "RUN", doing, doing[0] ? " " : "",
                      ai_config_model_name(&ai->conf), pins, count, kept, hunks, direct);
     if (ai->saved && !ai->chat.n && n > 0 && (size_t)n < cap)

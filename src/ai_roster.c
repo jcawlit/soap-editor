@@ -19,6 +19,14 @@
  *    R src/ai_tools.c:210
  *    T make test
  *
+ * With several agents, the Squad comes first, a line or two for each, and
+ * the Mission below it is the focused one's:
+ *
+ *   SQUAD (2 at work)   16.0k
+ *    1 · lead
+ *   ▸2 ▶ search      8.4k  step 2/3
+ *    3 ○ audit       waits for search
+ *
  * Its text is made anew whenever what it shows changes; its lines are all
  * there is to say where Enter goes. See ai_ui.h. */
 #include <stdio.h>
@@ -128,10 +136,72 @@ static void put_brief(const AiBrief *b, AiStrBuf *out)
     }
 }
 
+/* ---- the Squad ------------------------------------------------------------------------- */
+
+static void put_k(AiStrBuf *out, long tok)
+{
+    if (tok < 1000)
+        ai_strbuf_printf(out, "%ld", tok);
+    else
+        ai_strbuf_printf(out, "%ld.%ldk", tok / 1000, tok % 1000 / 100);
+}
+
+/* What agent p does, after its sign. */
+static void put_doing(const AiSession *p, AiStrBuf *out)
+{
+    size_t step = 0;
+    while (step < p->brief.nsteps && p->brief.steps[step].state == AI_STEP_DONE)
+        step++;
+    if (p->state == AI_APPROVE) {
+        ai_strbuf_puts(out, "? asks to run a command");
+    } else if (p->state != AI_IDLE) {
+        ai_strbuf_puts(out, "\xe2\x96\xb6 at work");
+        if (p->brief.nsteps)
+            ai_strbuf_printf(out, ", step %zu/%zu", step < p->brief.nsteps ? step + 1 : step,
+                             p->brief.nsteps);
+    } else if (p->after.len && !p->launched && !p->done) {
+        ai_strbuf_puts(out, "\xe2\x97\x8b waits for ");
+        ai_brief_list(&p->after, out);
+    } else {
+        ai_strbuf_puts(out, p->done > 0 ? "\xe2\x9c\x93 done" : p->done < 0 ? "\xe2\x9c\x97 failed or stopped"
+                                                              : "\xc2\xb7 idle");
+    }
+}
+
+static void squad_text(const AiSession *ai, AiStrBuf *out)
+{
+    size_t busy = 0;
+    long tok = 0;
+    for (size_t k = 0; k < ai->nagents; k++) {
+        busy += ai_agent_part(ai, k)->state != AI_IDLE;
+        tok += ai_agent_part(ai, k)->mission_tokens;
+    }
+    ai_strbuf_printf(out, "SQUAD (%zu at work)   ", busy);
+    put_k(out, tok);
+    ai_strbuf_puts(out, "\n");
+    for (size_t k = 0; k < ai->nagents; k++) {
+        const AiSession *p = ai_agent_part(ai, k);
+        ai_strbuf_printf(out, "%s%zu %-10s ", k == ai->focus ? "\xe2\x96\xb8" : " ", k + 1,
+                         p->name[0] ? p->name : "lead");
+        if (p->launched) {
+            put_k(out, p->mission_tokens);
+            ai_strbuf_puts(out, "  ");
+        }
+        put_doing(p, out);
+        ai_strbuf_puts(out, "\n");
+    }
+    ai_strbuf_printf(out, "1-%zu: focus  ·  Enter on one: the same\n\n#%zu %s   ", ai->nagents,
+                     ai->focus + 1, ai->name[0] ? ai->name : "lead");
+}
+
 static void mission_text(const AiSession *ai, AiStrBuf *out)
 {
     const AiBrief *b = &ai->brief;
-    ai_strbuf_printf(out, "MISSION & MAP   [%s", ai->mode == AI_SCOPE ? "SCOPE" : "RUN");
+    if (ai->nagents > 1)
+        squad_text(ai, out);
+    else
+        ai_strbuf_puts(out, "MISSION & MAP   ");
+    ai_strbuf_printf(out, "[%s", ai->mode == AI_SCOPE ? "SCOPE" : "RUN");
     if (ai->launched && ai->mode == AI_RUN)
         ai_strbuf_printf(out, " %ld/%ld", ai->mission_steps, b->steps_max);
     ai_strbuf_puts(out, "]\n");
@@ -200,6 +270,37 @@ static int target(const Line *l, size_t *from, size_t *len, size_t *line)
     return *len ? 0 : -1;
 }
 
+/* "▸2 ..." or " 2 ...": a line of the Squad; its agent, or -1. */
+static int squad_row(const AiSession *ai, const Line *l)
+{
+    size_t i = l->len >= 3 && !memcmp(l->s, "\xe2\x96\xb8", 3) ? 3 : l->len && l->s[0] == ' ' ? 1 : 0;
+    if (ai->nagents < 2 || !i || i + 1 >= l->len || l->s[i + 1] != ' ' || l->s[i] < '1' ||
+        l->s[i] > '0' + (int)ai->nagents)
+        return -1;
+    return l->s[i] - '1';
+}
+
+static void focus_on(SoapEditor *ed, size_t k)
+{
+    if (ai_orch_focus(ed, k) == 0)
+        editor_msg(ed, "#%zu %s in focus: the Prompt goes to it", k + 1,
+                   ed->ai->name[0] ? ed->ai->name : "lead");
+}
+
+int ai_squad_key(SoapEditor *ed, int key)
+{
+    AiSession *ai = ed->ai;
+    if (!ai || layout_buf(&ed->layout) != ai->mission || ed->mode != MODE_NORMAL || ed->count ||
+        ed->npending || ed->op || ed->await || key < '1' || key > '0' + AI_AGENTS)
+        return 0;
+    if ((size_t)(key - '0') > ai->nagents)
+        editor_msg(ed, ai->nagents == 1 ? "There is one agent: /spawn starts another"
+                                        : "There are %zu agents", ai->nagents);
+    else
+        focus_on(ed, (size_t)(key - '1'));
+    return 1;
+}
+
 int ai_mission_key(SoapEditor *ed, void (*fn)(SoapEditor *))
 {
     AiSession *ai = ed->ai;
@@ -211,6 +312,11 @@ int ai_mission_key(SoapEditor *ed, void (*fn)(SoapEditor *))
         return 0;
     const Buffer *b = ai->mission;
     size_t from, len, line;
+    int row = squad_row(ai, buffer_line(b, b->cur.row));
+    if (row >= 0) {
+        focus_on(ed, (size_t)row);
+        return 1;
+    }
     if (target(buffer_line(b, b->cur.row), &from, &len, &line) < 0) {
         editor_msg(ed, "Enter on a file shows it in the Spotlight");
         return 1;

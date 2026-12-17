@@ -67,6 +67,8 @@ void ai_mission_trail(SoapEditor *ed, char kind, const char *text, size_t len, s
 int ai_ui_mission(SoapEditor *ed);           /* its text, if it changed: then 1 */
 int ai_mission_key(SoapEditor *ed, void (*fn)(SoapEditor *)); /* 1 if the key was used */
 int ai_spot_key(SoapEditor *ed, void (*fn)(SoapEditor *));
+/* 1-6 in the Mission: that agent in focus. Before counts; 1 if it was. */
+int ai_squad_key(SoapEditor *ed, int key);
 int ai_ui_on_screen(const SoapEditor *ed);   /* is it the active workspace? */
 int ai_ui_busy(const SoapEditor *ed);        /* is a turn going on? */
 void ai_ui_focus_prompt(SoapEditor *ed);     /* when it is on screen */

@@ -106,6 +106,23 @@ commands it ran (T), the newest first.
     e              edit the Brief
     f              follow the AI again in the Spotlight, or stop
 
+With several agents, the Squad comes first: a line for each, with what
+it does and the tokens since its launch, and the Mission below it is the
+one in focus. The Transcript, the Spotlight, the diff and the Prompt are
+that agent's too; the status bar names it ([AI #2 search:RUN ...]).
+
+    SQUAD (2 at work)   16.0k
+    ▸1 lead       · idle
+     2 search     8.4k  ▶ at work, step 2/3
+     3 audit      ○ waits for search
+     4 builder4   ? asks to run a command
+
+    ▶ at work   ? asks to run a command   ○ waits   ✓ done
+    ✗ failed or stopped   · idle
+
+    1-6            in the Mission: that agent in focus
+    Enter          on its line: the same
+
 ## The Spotlight
 
 When the model reads, outlines, edits or writes a file, the Spotlight
@@ -406,7 +423,8 @@ and budget; they share the Prompt, which goes to the agent in focus.
                    same files are refused unless --compete
 
 An agent that is not in focus and asks to run a command waits for you
-and says so, while the others go on: answer it when it is in focus.
+and says so, while the others go on: put it in focus (1-6 in the
+Mission) and answer it.
 Ctrl+c stops the agent in focus. A soap that is killed takes every
 agent's command with it.
 

@@ -254,7 +254,7 @@ static void dispatch(SoapEditor *ed, int key)
         give_char(ed, key);
         return;
     }
-    if (take_count(ed, key))
+    if (ai_squad_key(ed, key) || take_count(ed, key))
         return;
     if (ed->op && ed->npending == 0 && (key == 'i' || key == 'a')) {
         operator_object(ed, key); /* diw, ca( ... */

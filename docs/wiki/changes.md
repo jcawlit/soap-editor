@@ -25,6 +25,9 @@ you change something you can see or use (:wiki wiki shows how).
 - Several agents can work at once: /spawn starts one on a goal, with its
   own conversation, worktree and commands; one that waits for an answer
   does not stop the others. See :wiki ai
+- With several agents the left side lists the Squad: what each does,
+  its tokens, whether it waits or asks; 1-6 puts one in focus, with its
+  Transcript, Spotlight and diff. See :wiki ai
 - Mission & Map shows the Brief at a glance and the files and commands
   the AI has been at; Enter shows one in the Spotlight, e edits the
   Brief. See :wiki ai
