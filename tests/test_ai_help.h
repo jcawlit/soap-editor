@@ -23,6 +23,7 @@ void send_prompt(SoapEditor *ed);                          /* Enter in the Promp
 const char *transcript(const SoapEditor *ed);
 int spin_until(SoapEditor *ed, const char *shown);  /* until the Transcript has it */
 void finish(SoapEditor *ed);
+SoapEditor *repo_agent_editor(void); /* agent_editor(), in the repository of repo_editor() */
 /* The Flight Deck's windows, found by what they show. */
 size_t pane_with(const SoapEditor *ed, const Buffer *b); /* SIZE_MAX: none */
 void focus(SoapEditor *ed, const Buffer *b);

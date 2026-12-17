@@ -298,6 +298,8 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     } else {
         ai_agent_result(ed, b, &r);
     }
+    if (!r.cmd)
+        ai_spot_tool(ed, b, r.failed);
     if (r.edited)
         ai_review_edited(ed);
     if (r.briefed)

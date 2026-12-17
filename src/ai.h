@@ -54,6 +54,11 @@ typedef struct AiSession {
     AiRun run;           /* the command for run_cmd */
     AiBrief brief;       /* the Mission Brief: what runs without asking */
     AiStrBuf steer;      /* what the user sent while the AI worked: the next request takes it */
+    AiStrBuf spot_path;  /* the Spotlight: a file, below the project; "" = none yet */
+    AiStrBuf spot_intent; /* ...why the AI looked there, in its words */
+    size_t spot_line;    /* ...where, from 1 */
+    int spot_paused;     /* ...it does not follow the AI: the user looks around */
+    Pos spot_at;         /* ...where it put the cursor: elsewhere, the user moved */
     int launched;        /* the Brief was launched: its budget counts */
     char model_pick[AI_NAME_MAX]; /* /model NAME: this one in every mode; "" = as configured */
     long mission_steps;  /* requests since the launch */

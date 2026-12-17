@@ -174,12 +174,15 @@ static int restore(SoapEditor *ed)
 int ai_ui_open(SoapEditor *ed)
 {
     size_t at = ai_ui_ws(ed);
+    int away = at != ed->layout.active;
     if (at == SIZE_MAX && build(ed) < 0)
         return -1;
     while (at != SIZE_MAX && ed->layout.active != at)
         layout_cycle_ws(&ed->layout, 1);
     if (restore(ed) < 0)
         return -1;
+    if (away && ed->ai->spot_path.len && !ai_spot_paused(ed))
+        ai_ui_place(ed, ed->ai->spot); /* what it did meanwhile */
     layout_focus_pane(&ed->layout, ai_ui_pane_of(layout_ws(&ed->layout), ed->ai->prompt));
     editor_set_mode(ed, MODE_NORMAL);
     return 0;
@@ -253,4 +256,34 @@ int ai_ui_show(SoapEditor *ed, Buffer *b)
     if (ai_ui_tool_window(ed) < 0)
         return -1;
     return layout_show_buffer(L, b);
+}
+
+/* May b take this window without asking? */
+static int replaceable(const SoapEditor *ed, const View *v)
+{
+    const Buffer *b = v->buf;
+    if (v->term)
+        return 0;
+    if (!b)
+        return 1;
+    if (b->kind == BUF_FILE)
+        return !b->dirty;
+    return b != ed->ai->diff && b != ed->ai->brief_buf;
+}
+
+void ai_ui_place(SoapEditor *ed, Buffer *b)
+{
+    Layout *L = &ed->layout;
+    Workspace *w = layout_ws(L);
+    if (!ai_ui_on_screen(ed) || ai_ui_pane_of(w, b) != SIZE_MAX)
+        return;
+    size_t was = w->active;
+    for (size_t i = 0; i < w->npanes; i++) {
+        if (i == was || !is_viewer(ed, w, i) || !replaceable(ed, &w->panes[i].view))
+            continue;
+        layout_focus_pane(L, i);
+        layout_show_buffer(L, b);
+        layout_focus_pane(L, was);
+        return;
+    }
 }

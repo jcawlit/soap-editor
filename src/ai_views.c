@@ -129,6 +129,8 @@ int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
     }
     if (!ai || !b || ed->mode != MODE_NORMAL)
         return 0;
+    if (b == ai->spot)
+        return ai_spot_key(ed, fn);
     if (b == ai->brief_buf && fn == act_close_tool) {
         editor_close_view(ed, 1); /* the session keeps the text */
         return 1;

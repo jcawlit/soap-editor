@@ -208,7 +208,7 @@ void ask(SoapEditor *ed, const char *text)
     send_prompt(ed);
 }
 
-SoapEditor *agent_editor(void)
+static void fresh_steps(void)
 {
     unlink(tmp_path("ai/n"));
     for (int i = 1; i < 10; i++) { /* not another test's */
@@ -216,7 +216,18 @@ SoapEditor *agent_editor(void)
         snprintf(name, sizeof name, "ai/body%d", i);
         unlink(tmp_path(name));
     }
+}
+
+SoapEditor *agent_editor(void)
+{
+    fresh_steps();
     return ai_editor(STEPS);
+}
+
+SoapEditor *repo_agent_editor(void)
+{
+    fresh_steps();
+    return repo_editor(STEPS);
 }
 
 int has(const char *s, const char *want) { return strstr(s, want) != NULL; }

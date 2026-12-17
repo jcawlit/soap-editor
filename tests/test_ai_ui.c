@@ -17,6 +17,7 @@
 #include "editor_alert.h"
 #include "editor_refresh.h"
 #include "keymap.h"
+#include "linediff.h"
 #include "render.h"
 #include "syntax.h"
 #include "term.h"
@@ -536,6 +537,54 @@ static void test_ai_deck(void)
     finish(ed);
 }
 
+/* The Spotlight follows the AI's file tools, with its reason in the title
+ * and the difference to the user's file in the gutter; moving in it pauses
+ * that, f follows again. It does not cover the diff. */
+static void test_ai_spotlight(void)
+{
+    SoapEditor *ed = repo_agent_editor();
+    Buffer *s = ed->ai->spot;
+    const Workspace *w = layout_ws(&ed->layout);
+    answer(1, CALL(0, "r1", "read_file",
+                   "{\\\"path\\\":\\\"other.c\\\",\\\"start_line\\\":2,\\\"intent\\\":\\\"look at y\\\"}"));
+    ask(ed, "look");
+    for (long long end = now_ms() + 5000; !ed->ai->spot_path.len && now_ms() < end;)
+        spin_once(ed);                                  /* until the call has run */
+    CHECK(w->panes[viewer(ed)].view.buf == s);
+    CHECK(has(s->path, "other.c") && s->cur.row == 1 && !s->base && ed->ai->spot_line == 2);
+    CHECK(drawn(ed, "Follow: ON · look at y") && editor_buf(ed) == ed->ai->prompt);
+    answer(2, CALL(0, "e1", "edit_file", "{\\\"path\\\":\\\"code.c\\\",\\\"old_str\\\":\\\"9\\\\n\\\","
+                                         "\\\"new_str\\\":\\\"nine\\\\n\\\",\\\"intent\\\":\\\"name it\\\"}"));
+    answer(3, DELTA("done"));
+    CHECK(spin(ed) && !ed->ai->failed && ed->ai->work.kind == AI_WT_GIT);
+    CHECK(has(s->path, "code.c") && s->cur.row == 8 && !strcmp(s->lines[8].s, "nine"));
+    CHECK(s->base && drawn(ed, "name it") && s->nmarks == s->nlines && s->marks[8] == LINE_CHANGED);
+    CHECK(s->readonly && !s->dirty && read_file(IN_REPO("code.c"))[16] == '9'); /* still TEN */
+
+    focus(ed, s);                                       /* the user looks around */
+    type(ed, "gg");
+    CHECK(ai_spot_paused(ed) && drawn(ed, "Follow: PAUSED") && s->cur.row == 0);
+    answer(4, CALL(0, "r2", "read_file", "{\\\"path\\\":\\\"sub/in.c\\\"}"));
+    answer(5, DELTA("ok"));
+    ask(ed, "more");
+    CHECK(spin(ed) && has(s->path, "code.c") && s->cur.row == 0);
+    focus(ed, s);
+    type(ed, "f");                                      /* follow again: where it is now */
+    CHECK(!ed->ai->spot_paused && has(s->path, "sub/in.c") && !strcmp(s->lines[0].s, "in"));
+    command(ed, "ai follow");
+    CHECK(ed->ai->spot_paused);
+    command(ed, "ai follow");
+
+    command(ed, "ai diff");                             /* the diff stays */
+    focus(ed, ed->ai->prompt);
+    answer(6, CALL(0, "r3", "read_file", "{\\\"path\\\":\\\"other.c\\\"}"));
+    answer(7, DELTA("ok"));
+    ask(ed, "again");
+    CHECK(spin(ed) && pane_with(ed, ed->ai->diff) != SIZE_MAX && has(s->path, "other.c"));
+    finish(ed);
+    rm_rf(tmp_path("repo"));                            /* the tests after count the files */
+}
+
 static void test_ai_look(void)
 {
     SoapEditor *ed = ai_editor(TAKE_BODY "cat \"$d/sse\"\nsleep 60");
@@ -866,6 +915,7 @@ void run_ai_ui_tests(void)
     RUN(test_ai_mirror);
     RUN(test_ai_lazy_column);
     RUN(test_ai_deck);
+    RUN(test_ai_spotlight);
     RUN(test_ai_look);
     RUN(test_ai_alert);
     RUN(test_ai_follow);

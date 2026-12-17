@@ -91,6 +91,20 @@ Below 120 columns the sidebar and Mission & Map are hidden: the viewer
 and the conversation have the whole width, and gm brings the Mission
 back.
 
+## The Spotlight
+
+When the model reads, outlines, edits or writes a file, the Spotlight
+shows that file at that line, as the model has it in its copy of the
+project, with its reason in the title bar ("Follow: ON · name it"). In a
+git repository the gutter marks the lines that differ from your own
+file: what landing would change. The Spotlight takes the viewer, but not
+from the window you are in, the diff, the Brief, a terminal or a file
+with unsaved edits.
+
+    move in it     it stops following: "Follow: PAUSED"
+    f              in the Spotlight: follow the AI again, or stop
+    :ai follow     the same from anywhere
+
 The Transcript is read-only: search it with /, copy with v
 and y. Each turn starts with a line: "── you ──" or "── ai · model ──".
 Its title bar says "streaming" while an answer comes in. While its

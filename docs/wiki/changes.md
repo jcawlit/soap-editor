@@ -13,6 +13,9 @@ you change something you can see or use (:wiki wiki shows how).
 - The AI workspace is a Flight Deck: Mission & Map on the left, a viewer
   over the Transcript and the Prompt on the right. Below 120 columns the
   left side is hidden; gm shows or hides it. See :wiki ai
+- The Spotlight shows the file the AI reads or edits, at that line, with
+  its reason and what differs from your file; move in it to stop it
+  following, f to follow again. See :wiki ai
 
 ## 2026-12-17 — AI mode: missions and a scoped shell
 

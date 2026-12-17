@@ -79,6 +79,8 @@ static void move_all(SoapEditor *ed, Buffer *b, Pos to)
     move_cursors(ed, b, all, to);
 }
 
+void ai_ui_move_to(SoapEditor *ed, Buffer *b, Pos to) { move_all(ed, b, to); }
+
 /* ---- text ------------------------------------------------------------------------------------ */
 
 static Pos end_of(const Buffer *b)

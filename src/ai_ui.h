@@ -39,6 +39,20 @@ size_t ai_ui_ws(const SoapEditor *ed);       /* the AI workspace's index, or SIZ
  * column; gm shows or hides it. */
 int ai_ui_open(SoapEditor *ed);              /* go there, or build it; 0, or -1 + message */
 int ai_ui_toggle_mission(SoapEditor *ed);    /* gm; 0, or -1 + message */
+/* Show b in a viewer of the AI workspace, if it is on screen, without
+ * moving the focus. Not over the focused window, the diff, the Brief, a
+ * terminal or a file with unsaved edits: then it waits. */
+void ai_ui_place(SoapEditor *ed, Buffer *b);
+
+/* ai_spotlight.c: the Spotlight follows the AI's read_file, file_outline,
+ * edit_file and write_file in its own copy of the project, until the user
+ * moves in it; f follows again. */
+void ai_spot_tool(SoapEditor *ed, const AiBlock *call, int failed); /* a call has run */
+int ai_spot_show(SoapEditor *ed, const char *path, size_t len, size_t line); /* 0 or -1 */
+int ai_spot_follow(SoapEditor *ed);          /* f, :ai follow: on, or off again */
+int ai_spot_paused(const SoapEditor *ed);    /* off, or the user has moved in it */
+/* A key in the Spotlight's window: f is ai_spot_follow(). 1 if it was. */
+int ai_spot_key(SoapEditor *ed, void (*fn)(SoapEditor *));
 int ai_ui_on_screen(const SoapEditor *ed);   /* is it the active workspace? */
 int ai_ui_busy(const SoapEditor *ed);        /* is a turn going on? */
 void ai_ui_focus_prompt(SoapEditor *ed);     /* when it is on screen */
@@ -55,6 +69,7 @@ int ai_ui_show(SoapEditor *ed, Buffer *b);   /* one of the session's, as a tool 
 void ai_ui_append(SoapEditor *ed, Buffer *b, const char *text, size_t len);
 void ai_ui_set_text(SoapEditor *ed, Buffer *b, const char *text, size_t len); /* no undo */
 int ai_ui_replace(SoapEditor *ed, Buffer *b, const char *text, size_t len); /* u undoes it */
+void ai_ui_move_to(SoapEditor *ed, Buffer *b, Pos to); /* every window's cursor */
 /* A call with all of its output goes to the log; the oldest go if it is full. */
 void ai_ui_log(SoapEditor *ed, const AiBlock *call, const AiStrBuf *result);
 void ai_ui_add_block(SoapEditor *ed);        /* the chat's newest block */

@@ -96,6 +96,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_brief_tool.c` | `update_brief` as a tool: changes `AiToolEnv.mission`, tells the model how far it is | The window |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace's buffers, finding it and its windows, the mark | Processes |
+| `ai_spotlight.c` | The Spotlight: after `read_file`, `file_outline`, `edit_file` and `write_file`, the file from the worktree at that line, the intent in the title, `Buffer.base` = the user's file for the gutter; paused once its cursor moved (`spot_at`), `f` follows again | Choosing windows (`ai_ui_place()` in `ai_deck.c`) |
 | `ai_deck.c` | The Flight Deck: Mission & Map on the left, the viewer over the Transcript and the Prompt; the narrow layout and `gm`; where files and tools go | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
 | `ai_bars.c` | AI mode's part of the title bars (keys, streaming) and of the status bar. Read-only | Mutating state |
