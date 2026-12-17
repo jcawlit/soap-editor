@@ -35,7 +35,9 @@ int ai_session_start(SoapEditor *ed)
     ai->root = root;
     ai->conf = conf;
     ai->curl = "curl";
+    ai->mode = AI_STAGE;
     if (ai_ui_make_buffers(ai) == 0) {
+        ai_review_refresh(ed);
         ai->plan_edits = ai->plan->edits;
         return 0;
     }
@@ -52,6 +54,7 @@ void ai_free(SoapEditor *ed)
     ai_transport_free(&ai->net);
     ai_chat_free(&ai->chat);
     ai_context_free(&ai->pins);
+    ai_overlay_free(&ai->overlay);
     ai_strbuf_free(&ai->error);
     ai_strbuf_free(&ai->plan_due);
     ai_strbuf_free(&ai->allowed);
@@ -86,8 +89,8 @@ static int build(SoapEditor *ed, AiStrBuf *out)
     int rc = ai_context_text(ed, &context);
     if (rc == 0) {
         if (ai->conf.tools)
-            ai_tools_json(&tools);
-        AiExtras x = { .tools = tools.s, .context = context.s };
+            ai_tools_json(&tools, ai->mode == AI_STAGE);
+        AiExtras x = { .tools = tools.s, .context = context.s, .stage = ai->mode == AI_STAGE };
         rc = tools.oom || context.oom ? -1
              : ai_request_build(&ai->mw, &ai->conf, &ai->chat, &x, out, err, sizeof err);
         if (rc < 0)
@@ -246,6 +249,11 @@ int ai_clear(SoapEditor *ed)
         editor_error(ed, "The AI is still answering (Ctrl+c stops it)");
         return -1;
     }
+    if (ai->hunks) {
+        editor_error(ed, "%zu edit%s still to review (:ai diff, :ai apply), or :ai! clear to "
+                         "drop them too", ai->hunks, ai->hunks == 1 ? " is" : "s are");
+        return -1;
+    }
     ai_chat_free(&ai->chat);
     ai->failed = 0;
     ai->used = 0;
@@ -260,9 +268,9 @@ size_t ai_sent_bytes(const AiSession *ai)
 {
     AiStrBuf tools = { 0 }; /* freed below */
     if (ai->conf.tools)
-        ai_tools_json(&tools);
-    size_t n = strlen(ai_chat_system(ai->conf.tools)) + tools.len + ai_chat_bytes(&ai->chat) +
-               ai_context_bytes(&ai->pins);
+        ai_tools_json(&tools, ai->mode == AI_STAGE);
+    size_t n = strlen(ai_chat_system(ai->conf.tools, ai->mode == AI_STAGE)) + tools.len +
+               ai_chat_bytes(&ai->chat) + ai_context_bytes(&ai->pins);
     ai_strbuf_free(&tools);
     return n;
 }

@@ -1,5 +1,5 @@
 /* ai_bars.c — what AI mode writes into the title bars and the status bar:
- * the Prompt's keys, whether an answer is coming, the model. Only reads the
+ * the keys of the Prompt and the diff, whether an answer is coming, the model. Only reads the
  * state. See ai_ui.h. */
 #include <stdio.h>
 
@@ -40,6 +40,9 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
         if (!first[0])
             key_hint(ed, "ai_send", "send", first, sizeof first);
         key_hint(ed, "quit_hint", "stop", more, sizeof more);
+    } else if (ai && b && b == ai->diff && ai->hunks) {
+        key_hint(ed, "append", "accept", first, sizeof first);
+        key_hint(ed, "delete_char", "reject", more, sizeof more);
     }
     int need = 1 + utf8_columns(first); /* whole parts only: no "Enter:se" */
     if (!first[0] || need > room)
@@ -67,6 +70,9 @@ void ai_ui_status(const SoapEditor *ed, char *out, size_t cap)
     char pins[32] = "";
     if (ai->pins.n)
         snprintf(pins, sizeof pins, " · %zuctx", ai->pins.n);
-    snprintf(out, cap, "[AI:PLAN %s%s%s%s · ~%s tok] ", doing, doing[0] ? " " : "",
-             ai_config_model_name(&ai->conf), pins, count);
+    char hunks[32] = "";
+    if (ai->hunks)
+        snprintf(hunks, sizeof hunks, " · %zuhunk%s", ai->hunks, ai->hunks == 1 ? "" : "s");
+    snprintf(out, cap, "[AI:%s %s%s%s%s · ~%s tok%s] ", ai->mode == AI_PLAN ? "PLAN" : "STAGE",
+             doing, doing[0] ? " " : "", ai_config_model_name(&ai->conf), pins, count, hunks);
 }

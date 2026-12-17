@@ -105,6 +105,8 @@ static const struct {
     { "context", ai_toggle_drawer },
     { "log",     ai_show_log },
     { "stage",   ai_show_stage },
+    { "diff",    ai_review_show },
+    { "apply",   ai_review_apply },
 };
 #define NSUBS (sizeof subs / sizeof subs[0])
 
@@ -120,12 +122,15 @@ int cmd_ai(SoapEditor *ed, const CmdArgs *a)
     for (size_t i = 0; i < NSUBS; i++) {
         if (strlen(subs[i].name) != n || strncmp(subs[i].name, a->args, n) != 0)
             continue;
+        if (ed->ai && a->bang && subs[i].fn == ai_clear && ed->ai->state == AI_IDLE)
+            ai_review_discard(ed);
         if (ed->ai)
             return subs[i].fn(ed);
         editor_error(ed, ":ai opens AI mode; then :ai %s", subs[i].name);
         return -1;
     }
-    editor_error(ed, "Unknown :ai %.*s  ·  try :ai, or :ai send, plan, context, log, inspect, clear", (int)n, a->args);
+    editor_error(ed, "Unknown :ai %.*s  ·  try send, plan, stage, diff, apply, context, log, "
+                     "inspect, clear", (int)n, a->args);
     return -1;
 }
 

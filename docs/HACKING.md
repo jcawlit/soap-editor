@@ -19,7 +19,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    ├─► editor_changes.c ─► linediff.c, runner.c (background job)     editor_alert.c
    ├─► render*.c ─► editor.c, syntax.c, wrap.c, fuzzy.c, vterm.c;  paint.c (what changed on screen)
    ├─► ai.c ─► ai_ui.c, ai_text.c, ai_files.c, ai_chat.c, ai_transport.c ─► ai_proc.c (curl), ai_sse.c ─► ai_json.c
-   │     └─► ai_agent.c ─► ai_tools.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c
+   │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c ─► ai_fs.c, ai_walk.c ─► ai_policy.c ─► ai_ignore.c
+   │     └─► ai_review.c ─► ai_accept.c ─► layout.c;  ai_overlay.c, ai_diff.c ─► linediff.c
    ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
    └─► term.c
 ```
@@ -40,7 +41,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `editor_git.c` | Runs git: `git status` as a background job, stage / unstage, diffs, the sidebar's list of changes (`ed->git`) and its keys `c s v` | Parsing, drawing |
 | `editor_refresh.c` | When to look at the disk again (`ed->refresh`): reloads clean buffers that changed, warns about dirty ones, rescans the tree, starts `git status` | Key decoding, drawing |
 | `tree.c` | Directory scanning, the collapsible tree, the flattened `visible` list, rescanning (keeping open folders open) and revealing a path | Editing, terminal |
-| `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns. `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
+| `layout.c` | Workspaces → panes (windows), each showing one `View`: a ref-counted `Buffer` with its own cursor, or a `TermPane` it owns; and parked Buffers (below). `editor_files.c` decides where things open (never over unsaved changes or a live terminal) | ANSI, drawing |
 | `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
 | `editor.c` | Editor lifecycle, messages, geometry, scrolling | Key decoding |
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
@@ -70,8 +71,11 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai.c` | The AI session (`ed->ai`, NULL until `:ai`): its states, sending, stopping, and the hooks for `main.c` | Windows, the wire format |
 | `ai_agent.c` | What comes back: text and tool calls; runs one call per loop of `main.c`, sends the results, until an answer has none | Files, windows |
 | `ai_mention.c` | Pins: looks up `@mentions`, copies selections and terminals, reads pinned files for each request | Policy |
+| `ai_review.c` | The diff window: draws the overlay, finds the hunk under the cursor by reading the diff's own text, the keys `a A x r gf ]c`, `:ai diff`, `:ai apply` | Changing a file's Buffer |
+| `ai_accept.c` | Hunks → the live Buffer, as one undo step; refuses if its text is not exactly what the AI read; parks a file that is not open | Windows, drawing |
+| `ai_overlay.c`, `ai_diff.c` | Staged files as two texts, `base` and `staged`; exact, unique replacement; hunks, unified diff text and its parser, applying and reversing hunks. All pure | Files, editor state |
 | `ai_views.c` | The Plan, the context drawer, the log, `za`, and keys that differ there (`ai_view_action()`, asked by `keymap.c`) | Processes |
-| `ai_tools.c` | The model's tools, a table. An error is a result too | Opening files itself |
+| `ai_tools.c`, `ai_search.c`, `ai_edit.c` | The model's tools: a table with their arguments and modes, `read_file`; `search_grep` and `list_files`; `edit_file`, which only changes the overlay. A file is read from the overlay, else an edited open Buffer, else the disk. An error is a result too | Opening files itself, changing Buffers |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace: building and finding its windows, where files and tools go in it, the mark | Processes |
 | `ai_text.c` | What the Transcript and the Prompt hold, and which cursors follow a growing answer (those on its last screen row) | Processes, windows |
@@ -218,6 +222,17 @@ milliseconds: until output pauses, until the program shows its cursor again,
 or until it ends its own `?2026` update, each with a limit. Output from a
 terminal that is not on screen never causes a frame, unless its title or its
 alert mark changed.
+
+## Parked buffers
+
+Normally a `Buffer` lives as long as a window shows it. Edits accepted from the AI can
+be in a file that no window shows, so `Layout` can also own a Buffer by itself:
+`layout_park()`. A Buffer is parked only while it is in no window:
+`layout_show_buffer()` gives it to the window and drops the parked reference, so the
+checks for unsaved edits (`refs == 1`) keep working. Code that must see every file
+(`:wa`, `:qa`, `:rename`, checking the disk) loops with `layout_next_buffer()`, not over
+panes. `editor_close_view()` does not close the last window while a parked file is
+unsaved, not even with `!`.
 
 ## Read-only tool windows
 

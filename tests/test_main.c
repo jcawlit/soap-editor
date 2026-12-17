@@ -2548,7 +2548,9 @@ int main(void)
     run_ai_tests();
     run_ai_tools_tests();
     run_ai_ui_tests();
+    run_ai_diff_tests();
     run_ai_agent_tests();
+    run_ai_review_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

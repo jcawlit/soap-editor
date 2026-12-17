@@ -1,4 +1,5 @@
-/* ai_tools.c — read_file, search_grep, list_files. See ai_tools.h. */
+/* ai_tools.c — the table of tools, their arguments, and read_file. See
+ * ai_tools.h. */
 #include "ai_tools.h"
 
 #include <stdlib.h>
@@ -8,9 +9,6 @@
 
 #define READ_LINES 400
 #define READ_BYTES (32u << 10)
-#define GREP_HITS 200
-#define GREP_LINE 300
-#define LIST_PATHS 1000
 #define LINE_MAX_ARG 100000000 /* a line number above this is a mistake */
 
 /* One running call. */
@@ -45,15 +43,23 @@ static int arg(Call *c, const char *key, int optional, AiStrBuf *out)
     return 0;
 }
 
+int ai_tool_memory(const AiToolEnv *env, const char *rel, const char *full, AiStrBuf *out)
+{
+    const AiStaged *s = env->overlay ? ai_overlay_find(env->overlay, rel) : NULL;
+    size_t len = 0;
+    char *live = !s && env->live ? env->live(env->ctx, full, &len) : NULL; /* freed below */
+    if (s)
+        ai_strbuf_add(out, ai_strbuf_str(&s->staged), s->staged.len);
+    else if (live)
+        ai_strbuf_add(out, live, len);
+    free(live);
+    return s || live;
+}
+
 int ai_tool_file(const AiToolEnv *env, const AiPath *p, AiStrBuf *out, AiStrBuf *why)
 {
-    size_t len = 0;
-    char *live = env->live && !p->is_dir ? env->live(env->ctx, p->full, &len) : NULL;
-    if (live) {
-        ai_strbuf_add(out, live, len);
-        free(live);
+    if (!p->is_dir && ai_tool_memory(env, p->rel, p->full, out))
         return 0;
-    }
     if (!p->exists || p->is_dir) {
         ai_strbuf_puts(why, p->is_dir ? "it is a folder (list_files shows what is in it)"
                                       : "there is no such file");
@@ -116,7 +122,9 @@ static void read_file(Call *c)
         ai_strbuf_printf(&r->brief, "%ld lines in all", total);
         goto done;
     }
-    ai_strbuf_printf(&r->text, "[%s, lines %ld-%ld of %ld]\n", p.rel, from, last, total);
+    int staged = c->env->overlay && ai_overlay_find(c->env->overlay, p.rel);
+    ai_strbuf_printf(&r->text, "[%s, lines %ld-%ld of %ld%s]\n", p.rel, from, last, total,
+                     staged ? ", with your edits that the user has not accepted yet" : "");
     ai_strbuf_add(&r->text, ai_strbuf_str(&lines), lines.len);
     ai_strbuf_printf(&r->title, ":%ld-%ld", from, last);
     ai_strbuf_printf(&r->brief, "%ld line%s", last - from + 1, last == from ? "" : "s");
@@ -128,115 +136,18 @@ done:
     ai_strbuf_free(&lines);
 }
 
-/* ---- search_grep, list_files ---------------------------------------------------------------- */
-
-typedef struct {
-    const AiToolEnv *env;
-    const char *glob, *pat;
-    size_t plen, hits, files;
-    int full;
-    AiStrBuf *out;
-} Search;
-
-/* Where pat is in s[0..n), or NULL. */
-static const char *find(const char *s, size_t n, const char *pat, size_t plen)
-{
-    while (n >= plen) {
-        const char *p = memchr(s, pat[0], n - plen + 1);
-        if (!p)
-            return NULL;
-        if (memcmp(p, pat, plen) == 0)
-            return p;
-        n -= (size_t)(p + 1 - s);
-        s = p + 1;
-    }
-    return NULL;
-}
-
-static void grep_text(Search *s, const char *rel, const AiStrBuf *text)
-{
-    size_t row = 1, counted = 0;
-    for (size_t i = 0; i < text->len;) {
-        const char *hit = find(text->s + i, text->len - i, s->pat, s->plen);
-        if (!hit)
-            return;
-        if (s->hits == GREP_HITS) {
-            s->full = 1;
-            return;
-        }
-        size_t at = (size_t)(hit - text->s), from = at;
-        for (; counted < at; counted++)
-            row += text->s[counted] == '\n';
-        while (from && text->s[from - 1] != '\n')
-            from--;
-        const char *nl = memchr(hit, '\n', text->len - at);
-        size_t end = nl ? (size_t)(nl - text->s) : text->len, show = end - from;
-        ai_strbuf_printf(s->out, "%s:%zu: ", rel, row);
-        if (show > GREP_LINE) { /* a very long line: around the match */
-            from = at - from > GREP_LINE / 2 ? at - GREP_LINE / 2 : from;
-            show = end - from > GREP_LINE ? GREP_LINE : end - from;
-        }
-        ai_strbuf_add(s->out, text->s + from, show);
-        ai_strbuf_add(s->out, "\n", 1);
-        s->hits++;
-        i = end + 1; /* one result per line */
-    }
-}
-
-static AiWalk grep_file(void *ctx, const char *rel, int dir, const char *name)
-{
-    Search *s = ctx;
-    if (!ai_glob_path(s->glob, rel))
-        return AI_WALK_UNUSED;
-    AiStrBuf full = { 0 }, text = { 0 }; /* both freed below */
-    size_t len = 0, before = s->hits;
-    ai_strbuf_printf(&full, "%s/%s", strcmp(s->env->root, "/") == 0 ? "" : s->env->root, rel);
-    char *live = s->env->live && !full.oom ? s->env->live(s->env->ctx, full.s, &len) : NULL;
-    if (live)
-        ai_strbuf_add(&text, live, len);
-    if (live || ai_fs_read_at(dir, name, &text) == 0)
-        grep_text(s, rel, &text);
-    free(live);
-    ai_strbuf_free(&full);
-    ai_strbuf_free(&text);
-    s->files += s->hits > before;
-    return s->full ? AI_WALK_STOP : s->hits > before ? AI_WALK_USED : AI_WALK_UNUSED;
-}
-
-static AiWalk list_file(void *ctx, const char *rel, int dir, const char *name)
-{
-    Search *s = ctx;
-    (void)dir;
-    (void)name;
-    if (!ai_glob_path(s->glob, rel))
-        return AI_WALK_UNUSED;
-    if (s->files == LIST_PATHS) {
-        s->full = 1;
-        return AI_WALK_STOP;
-    }
-    ai_strbuf_printf(s->out, "%s\n", rel);
-    s->files++;
-    return AI_WALK_USED;
-}
+/* ---- the other tools --------------------------------------------------------------------- */
 
 static void search_grep(Call *c)
 {
     AiStrBuf pat = { 0 }, glob = { 0 }; /* both freed below */
     AiToolResult *r = c->r;
-    if (arg(c, "pattern", 0, &pat) < 0 || arg(c, "glob", 1, &glob) < 0) {
+    if (arg(c, "pattern", 0, &pat) < 0 || arg(c, "glob", 1, &glob) < 0)
         ; /* the result says so */
-    } else if (!pat.len || memchr(pat.s, '\n', pat.len)) {
+    else if (!pat.len || memchr(pat.s, '\n', pat.len))
         fail(r, pat.len ? "the pattern must be on one line" : "the pattern is empty");
-    } else {
-        Search s = { .env = c->env, .glob = ai_strbuf_str(&glob), .pat = pat.s, .plen = pat.len,
-                     .out = &r->text };
-        int early = ai_fs_walk(&c->fs, grep_file, &s) || s.full;
-        ai_strbuf_printf(&r->text, "[%zu match%s in %zu file%s%s]", s.hits,
-                         s.hits == 1 ? "" : "es", s.files, s.files == 1 ? "" : "s",
-                         early ? "; stopped early: use a narrower pattern or glob" : "");
-        ai_strbuf_printf(&r->brief, "%zu match%s%s", s.hits, s.hits == 1 ? "" : "es",
-                         early ? ", stopped early" : "");
-    }
+    else
+        ai_search_grep(c->env, &c->fs, &pat, ai_strbuf_str(&glob), r);
     ai_strbuf_printf(&r->title, "\"%s\"%s%s", ai_strbuf_str(&pat), glob.len ? " " : "",
                      ai_strbuf_str(&glob));
     ai_strbuf_free(&pat);
@@ -246,17 +157,27 @@ static void search_grep(Call *c)
 static void list_files(Call *c)
 {
     AiStrBuf glob = { 0 }; /* freed below */
-    AiToolResult *r = c->r;
-    if (arg(c, "glob", 1, &glob) == 0) {
-        Search s = { .env = c->env, .glob = ai_strbuf_str(&glob), .out = &r->text };
-        int early = ai_fs_walk(&c->fs, list_file, &s) || s.full;
-        ai_strbuf_printf(&r->text, "[%zu file%s%s]", s.files, s.files == 1 ? "" : "s",
-                         early ? "; stopped early: use a narrower glob" : "");
-        ai_strbuf_printf(&r->brief, "%zu file%s%s", s.files, s.files == 1 ? "" : "s",
-                         early ? ", stopped early" : "");
-    }
-    ai_strbuf_add(&r->title, ai_strbuf_str(&glob), glob.len);
+    if (arg(c, "glob", 1, &glob) == 0)
+        ai_search_files(c->env, &c->fs, ai_strbuf_str(&glob), c->r);
+    ai_strbuf_add(&c->r->title, ai_strbuf_str(&glob), glob.len);
     ai_strbuf_free(&glob);
+}
+
+static void edit_file(Call *c)
+{
+    AiStrBuf path = { 0 }, old = { 0 }, fresh = { 0 }, why = { 0 }; /* all freed below */
+    AiPath p;
+    int rc = arg(c, "path", 0, &path);
+    ai_strbuf_add(&c->r->title, ai_strbuf_str(&path), path.len);
+    if (rc == 0 && arg(c, "old_str", 0, &old) == 0 && arg(c, "new_str", 0, &fresh) == 0 &&
+        (path.oom || old.oom || fresh.oom ||
+         ai_fs_find(&c->fs, ai_strbuf_str(&path), &p, &why) < 0 ||
+         ai_edit_file(c->env, &p, &old, &fresh, c->r, &why) < 0))
+        fail(c->r, why.len ? why.s : "out of memory");
+    ai_strbuf_free(&path);
+    ai_strbuf_free(&old);
+    ai_strbuf_free(&fresh);
+    ai_strbuf_free(&why);
 }
 
 /* ---- the table ----------------------------------------------------------------------------------- */
@@ -266,11 +187,12 @@ static void list_files(Call *c)
 
 static const struct {
     const char *name;
+    int stage;          /* in STAGE mode only */
     void (*run)(Call *c);
     const char *help;   /* help and args go into JSON as they are: escape " and \ */
     const char *args;
 } tools[] = {
-    { "read_file", read_file,
+    { "read_file", 0, read_file,
       "Read a text file of the project, with the user's unsaved edits. At most 400 lines or "
       "32 KiB at a time; the first line of the result says which lines it has, and of how many.",
       "{\"type\":\"object\",\"properties\":{"
@@ -278,27 +200,56 @@ static const struct {
       "\"start_line\":{\"type\":\"integer\",\"description\":\"From 1; default 1\"},"
       "\"end_line\":{\"type\":\"integer\",\"description\":\"Included\"}},"
       "\"required\":[\"path\"]}" },
-    { "search_grep", search_grep,
+    { "search_grep", 0, search_grep,
       "Find lines that contain a text, in all files of the project that are not ignored. The "
       "text is literal, not a regular expression, and upper and lower case differ.",
       "{\"type\":\"object\",\"properties\":{"
       "\"pattern\":{\"type\":\"string\",\"description\":\"Literal text, one line\"},"
       "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}},"
       "\"required\":[\"pattern\"]}" },
-    { "list_files", list_files,
+    { "list_files", 0, list_files,
       "List the files of the project that are not ignored.",
       "{\"type\":\"object\",\"properties\":{"
       "\"glob\":{\"type\":\"string\",\"description\":\"" GLOB_HELP "\"}}}" },
+    { "edit_file", 1, edit_file,
+      "Replace old_str with new_str in a text file of the project. old_str must be in the file "
+      "exactly once, blanks included: copy it from read_file, with enough lines around it. An "
+      "empty old_str makes a new file. The edit waits for the user's review: files on disk do "
+      "not change, but read_file shows it.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"path\":{\"type\":\"string\",\"description\":\"Relative to the project\"},"
+      "\"old_str\":{\"type\":\"string\",\"description\":\"The text to replace\"},"
+      "\"new_str\":{\"type\":\"string\",\"description\":\"What comes in its place\"}},"
+      "\"required\":[\"path\",\"old_str\",\"new_str\"]}" },
 };
 #define NTOOLS (sizeof tools / sizeof tools[0])
 
-void ai_tools_json(AiStrBuf *out)
+void ai_tools_json(AiStrBuf *out, int stage)
 {
-    for (size_t i = 0; i < NTOOLS; i++)
+    const char *sep = "[";
+    for (size_t i = 0; i < NTOOLS; i++) {
+        if (tools[i].stage && !stage)
+            continue;
         ai_strbuf_printf(out, "%s{\"type\":\"function\",\"function\":{\"name\":\"%s\","
                               "\"description\":\"%s\",\"parameters\":%s}}",
-                         i ? "," : "[", tools[i].name, tools[i].help, tools[i].args);
+                         sep, tools[i].name, tools[i].help, tools[i].args);
+        sep = ",";
+    }
     ai_strbuf_puts(out, "]");
+}
+
+static void no_such_tool(AiToolResult *r, int stage)
+{
+    AiStrBuf why = { 0 }; /* freed below */
+    ai_strbuf_printf(&why, "there is no such tool in %s mode, only", stage ? "STAGE" : "PLAN");
+    const char *sep = " ";
+    for (size_t i = 0; i < NTOOLS; i++)
+        if (stage || !tools[i].stage) {
+            ai_strbuf_printf(&why, "%s%s", sep, tools[i].name);
+            sep = ", ";
+        }
+    fail(r, ai_strbuf_str(&why));
+    ai_strbuf_free(&why);
 }
 
 void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_t len,
@@ -310,8 +261,8 @@ void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_
     *r = (AiToolResult){ 0 };
     while (i < NTOOLS && strcmp(tools[i].name, name) != 0)
         i++;
-    if (i == NTOOLS)
-        fail(r, "there is no such tool in PLAN mode, only read_file, search_grep, list_files");
+    if (i == NTOOLS || (tools[i].stage && !env->stage))
+        no_such_tool(r, env->stage);
     else if (ai_json_parse(&c.args, len ? args : "{}", len ? len : 2) < 0 ||
              !ai_json_is(&c.args, 0, AI_JSON_OBJECT))
         fail(r, "the arguments are not a complete JSON object");

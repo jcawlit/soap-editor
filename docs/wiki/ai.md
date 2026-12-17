@@ -3,8 +3,9 @@
 `:ai` opens a chat with a model from any server that speaks the OpenAI
 "chat completions" format: OpenRouter, or a local llama.cpp, Ollama or
 vLLM. The answer streams in while you go on editing. The model can look
-things up in your project and write you a plan (PLAN mode). It cannot
-change files or run commands.
+things up in your project and propose edits, which you accept or reject
+one by one (STAGE mode), or only read and write you a plan (PLAN mode).
+It never writes a file itself, and it cannot run commands.
 
 ## Set it up
 
@@ -33,8 +34,12 @@ For a local server that needs no key:
     Ctrl+c         stop the answer; then say how to go on
     gas, :ai send  send it too, from any window of the AI workspace
     :ai inspect    show exactly what would be sent now, and its size
-    :ai clear      forget the conversation (the Prompt and pins stay)
-    gam, :ai plan  show the Plan
+    :ai clear      forget the conversation (the Prompt and pins stay);
+                   :ai! clear also drops edits you have not reviewed
+    :ai diff       review the edits it proposes
+    :ai apply      accept all of them
+    gam            switch between STAGE and PLAN mode; :ai stage and
+                   :ai plan go to one of them
     gac, :ai context  show or hide what is pinned
     za             in the Transcript: open or close a tool call
     :ai log        every tool call with all of its output
@@ -51,7 +56,7 @@ The right side shows the file you were in when you typed :ai. It is the
 same file, not a copy: edits and u work in both windows. Without a file
 the conversation has the whole width until you open one. Files opened
 from the conversation appear on the right; :wiki, :make, K, :grep and
-the AI's own windows (Plan, log, :ai inspect) share one window there,
+the AI's own windows (Plan, diff, log, :ai inspect) share one window there,
 below the file. q closes it.
 
 After an error, Enter in the empty Prompt goes on from there. u in the
@@ -59,8 +64,9 @@ Prompt brings back the text you sent.
 
 ## What the model looks up
 
-It has three tools: read_file, search_grep and list_files. It sees your
-unsaved edits. Each use is one line in the Transcript:
+It has three tools for this: read_file, search_grep and list_files. It
+sees your unsaved edits, and its own that still wait for you. Each use
+is one line in the Transcript:
 
     ▸ read_file src/main.c:1-80 (80 lines)
 
@@ -86,12 +92,46 @@ Text in `backquotes` is never looked up.
 `gac` brings back the window that was there. The status bar counts them:
 3ctx. Of each item at most 64 KiB are sent, its start and its end.
 
+## Review its edits
+
+In STAGE mode (how soap starts) the model has a fourth tool, edit_file.
+What it edits is only staged: your files, the open ones too, stay as
+they are until you say so. The status bar counts what is waiting
+(4hunks). `:ai diff` shows it:
+
+    ]c  [c         next, previous hunk
+    a              accept this hunk
+    A              accept the whole file
+    x              reject this hunk
+    r              reject it, and say why: the place is written into the
+                   Prompt and you go on typing there
+    gf, Enter      open the file at this line; :ai diff comes back
+    q              close the window; nothing is lost
+
+An accepted hunk is an edit like yours: it is in the open file, not on
+disk. u in that file undoes it (A is one step), :w saves it. It does not
+need to be open: then soap keeps it in memory, `:e` shows it, `:wa`
+saves it, and soap does not quit without asking (:qa! discards it).
+
+Did the file change since the model read it, because you typed in it or
+another program wrote it? Then a, A and :ai apply refuse: they compare
+the whole text, so nothing of yours is overwritten. Undo your change, or
+reject with x or r and let the model look again. This also happens if
+you undo one accepted hunk while others of that file are waiting.
+
+␍ at the end of a line is a Windows line end. The model cannot delete,
+rename or make folders, and not edit .gitignore, .aiignore or
+.soap-ai.conf. Staged edits are lost when soap closes, like the
+conversation.
+
 ## The Plan
 
-The last answer of each turn also goes into the Plan window (gam). Edit
-it like any text: the model gets your version with the next message.
-Its next answer replaces it; u brings yours back. The Plan is not a
-file; to keep it, copy it into one.
+In PLAN mode (gam) the model cannot propose edits. The last answer of
+each turn goes into the Plan window. Edit it like any text: the model
+gets your version with the next message.
+Its next answer replaces it; u brings yours back. Then gam and "do it":
+in STAGE mode the Plan goes with every message, until you empty it. The
+Plan is not a file; to keep it, copy it into one.
 
 ## What the model cannot see
 
@@ -114,10 +154,11 @@ from a terminal. Global git ignore files and .git/info/exclude are not
 read.
 
 You can close the windows or work in another workspace meanwhile. The
-status bar shows [AI:PLAN model · 3ctx · ~12k tok] with a moving sign while text
-arrives; the number is about how long the conversation is. The top bar
-marks the workspace: ✓ the answer is complete, ! it failed. Nothing is
-saved: the conversation is gone when soap closes.
+status bar shows [AI:STAGE model · 3ctx · ~12k tok · 4hunks] with a
+moving sign while text arrives; the tokens are about how long the
+conversation is. The top bar marks the workspace: ✓ the answer is
+complete, ! it failed. Nothing is saved: the conversation is gone when
+soap closes.
 
 ## Settings — ~/.config/soap/ai.conf
 
@@ -165,6 +206,11 @@ an error, so a project you downloaded cannot redirect your messages.
 - A new tool: a function and a row in tools[] in src/ai_tools.c. Reach
   files only through src/ai_fs.h, which enforces the rules above, and
   add a test to tests/test_ai_tools.c.
+- The keys in the review: keys[] at the end of ai_review_action() in
+  src/ai_review.c. They follow your own keys: if you move append from a
+  to another key, that one accepts.
+- How a hunk gets into a file, and when it is refused: src/ai_accept.c.
+  Lines around a change: AI_DIFF_CONTEXT in src/ai_diff.h.
 - The built-in list of secret files: secrets[] in src/ai_policy.c.
 - Limits: the top of src/ai_tools.c, AI_STEPS_MAX in src/ai.h,
   AI_PIN_BYTES in src/ai_context.h.

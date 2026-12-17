@@ -17,54 +17,12 @@
 #include "test.h"
 #include "test_ai_help.h"
 
-/* Request n gets sse<n>, and is kept as body<n>. */
-#define STEPS "n=$(cat \"$d/n\" 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > \"$d/n\"\n" \
-              "cat > \"$d/body$n\"\ncat \"$d/sse$n\"" OK_STATUS
-#define CALL(i, id, name, args) \
-    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":" #i ",\"id\":\"" id "\"," \
-    "\"function\":{\"name\":\"" name "\",\"arguments\":\"" args "\"}}]}}]}\n\n"
-
-static void answer(int n, const char *sse)
-{
-    char name[32];
-    snprintf(name, sizeof name, "ai/sse%d", n);
-    write_file(tmp_path(name), sse);
-}
-
-static const char *body(int n)
-{
-    char name[32];
-    snprintf(name, sizeof name, "ai/body%d", n);
-    return read_file(tmp_path(name));
-}
-
-static void ask(SoapEditor *ed, const char *text)
-{
-    if (ed->mode != MODE_INSERT)
-        ai_ui_focus_prompt(ed);
-    type(ed, "i");
-    type(ed, text);
-    send_prompt(ed);
-}
-
-static SoapEditor *agent_editor(void)
-{
-    unlink(tmp_path("ai/n"));
-    for (int i = 1; i < 10; i++) { /* not another test's */
-        char name[32];
-        snprintf(name, sizeof name, "ai/body%d", i);
-        unlink(tmp_path(name));
-    }
-    return ai_editor(STEPS);
-}
-
-static int has(const char *s, const char *want) { return strstr(s, want) != NULL; }
-
 /* ---- the loop ------------------------------------------------------------------------------ */
 
 static void test_ai_agent_loop(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     answer(1, DELTA("Let me look.") CALL(0, "c1", "read_file", "{\\\"path\\\":\\\"code.c\\\"}")
               CALL(1, "c2", "edit_file", "{\\\"path\\\":\\\"code.c\\\"}"));
     answer(2, CALL(0, "c3", "search_grep", "{\\\"pattern\\\":\\\"int b\\\",\\\"glob\\\":\\\"code.c\\\"}"));
@@ -104,6 +62,7 @@ static void test_ai_agent_loop(void)
 static void test_ai_agent_results(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     AiStrBuf big = { 0 };
     for (int i = 0; i < 400; i++)
         ai_strbuf_printf(&big, "row %03d %060d\n", i, i);
@@ -133,6 +92,7 @@ static void test_ai_agent_results(void)
 static void test_ai_agent_fails(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     answer(1, CALL(0, "a", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}"));
     answer(2, DELTA("half") CALL(0, "b", "list_files", "{}") "data: {\"error\":{\"message\":\"boom\"}}\n\n");
     answer(3, DELTA("fine"));
@@ -178,6 +138,7 @@ static void test_ai_agent_interrupt(void)
     static const char sse[] = DELTA("hm") CALL(0, "a", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}")
                               CALL(1, "b", "read_file", "{\\\"path\\\":\\\"code.c\\\"}");
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     AiSession *ai = ed->ai;
     for (size_t cut = 0; cut <= sizeof sse + 2; cut += cut < sizeof sse - 1 ? 13 : 1) {
         size_t tools = cut < sizeof sse ? 0 : cut - sizeof sse;
@@ -214,6 +175,7 @@ static void test_ai_agent_interrupt(void)
 static void test_ai_fold_keys(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     answer(1, CALL(0, "a", "read_file", "{\\\"path\\\":\\\"code.c\\\"}")
               CALL(1, "b", "list_files", "{\\\"glob\\\":\\\"code.c\\\"}"));
     answer(2, DELTA("end"));
@@ -262,6 +224,7 @@ static void test_ai_fold_keys(void)
 static void test_ai_plan(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     Buffer *p = ed->ai->plan;
     for (int i = 1; i <= 4; i++)
         answer(i, i == 1 ? DELTA("# One") : i == 2 ? DELTA("# Two") : i == 3 ? DELTA("# Three")
@@ -269,7 +232,10 @@ static void test_ai_plan(void)
     ask(ed, "q");
     CHECK(spin(ed) && !has(body(1), "The plan"));
     type(ed, "gam");
-    CHECK(editor_buf(ed) == p && drawn(ed, "# One") && has(ed->msg, "PLAN"));
+    CHECK(editor_buf(ed) == ed->ai->diff && drawn(ed, "[AI:STAGE ") && has(ed->msg, "STAGE"));
+    type(ed, "gam");
+    CHECK(editor_buf(ed) == p && drawn(ed, "# One") && has(ed->msg, "PLAN") &&
+          drawn(ed, "[AI:PLAN "));
     CHECK(layout_ws(&ed->layout)->panes[layout_ws(&ed->layout)->active].col == 1);
     type(ed, "A, mine");
     keymap_handle(ed, KEY_ESC);
@@ -300,8 +266,13 @@ static void test_ai_plan(void)
     type(ed, "u");
     CHECK_STR(text_of(p), "x# Two");
 
+    type(ed, "q");
     command(ed, "ai stage");
-    CHECK(ed->msg_error && has(ed->msg, "later"));
+    CHECK(ed->ai->mode == AI_STAGE && editor_buf(ed) == ed->ai->diff);
+    answer(4, DELTA("Done."));
+    ask(ed, "go");                                      /* what it staged is no plan */
+    CHECK(spin(ed) && has(body(4), "x# Two") && has(body(4), "STAGE mode"));
+    CHECK_STR(text_of(p), "x# Two");
     command(ed, "qa");                                  /* a Plan is no unsaved file */
     CHECK(ed->quit);
     finish(ed);
@@ -312,6 +283,7 @@ static void test_ai_plan(void)
 static void test_ai_drawer(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     const Workspace *w = layout_ws(&ed->layout);
     write_file(tmp_path("second.txt"), "2nd\n");
     for (int i = 1; i <= 3; i++)
@@ -372,6 +344,7 @@ static void refuses(SoapEditor *ed, const char *text, const char *why)
 static void test_ai_mention_rules(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     mkdir(tmp_path("hid"), 0700);
     write_file(tmp_path(".env"), "TOP SECRET\n");
     write_file(tmp_path("hid/x.txt"), "TOP SECRET\n");
@@ -414,6 +387,7 @@ static void test_ai_mention_rules(void)
 static void test_ai_mention_tools(void)
 {
     SoapEditor *ed = agent_editor();
+    ed->ai->mode = AI_PLAN;
     for (int i = 1; i <= 3; i++)
         answer(i, DELTA("ok"));
     command(ed, "ws 1");

@@ -43,7 +43,7 @@ static void test_ai_turn(void)
     CHECK(spin(ed));
     CHECK_STR(transcript(ed), YOU "say \"hi\"\n\n" AI "Hello\n" AI_UTF8_BAD "[31m");
     check_in_step(ed);
-    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI:PLAN tiny · ~5.0k tok]"));
+    CHECK(ai_tokens(ed->ai) == 5034 && drawn(ed, "[AI:STAGE tiny · ~5.0k tok]"));
     CHECK(!ed->ai->failed && ed->ai->transcript->cur.row == ed->ai->transcript->nlines - 1);
 
     const char *body = read_file(tmp_path("ai/body"));
@@ -161,7 +161,7 @@ static void test_ai_inspect(void)
 
 /* ---- what can go wrong ---------------------------------------------------------------------------- */
 
-static void ask(SoapEditor *ed, const char *script)
+static void ask_at(SoapEditor *ed, const char *script)
 {
     ed->ai->curl = fake_curl(script);
     layout_focus_pane(&ed->layout, 1);
@@ -177,7 +177,7 @@ static void ask(SoapEditor *ed, const char *script)
 static void test_ai_errors(void)
 {
     SoapEditor *ed = ai_editor("");
-    ask(ed, TAKE_BODY "echo '{\"error\":{\"message\":\"No auth\",\"code\":401}}'\n"
+    ask_at(ed, TAKE_BODY "echo '{\"error\":{\"message\":\"No auth\",\"code\":401}}'\n"
             "printf 'htt' >&2; sleep 0.05; printf 'p 401\\n' >&2");   /* split status */
     CHECK(ed->ai->failed && strstr(transcript(ed), "> Error: HTTP 401: No auth"));
     CHECK(ed->msg_error && strstr(ed->msg, "No auth"));
@@ -191,16 +191,16 @@ static void test_ai_errors(void)
     type(ed, "gas");
     CHECK(ed->msg_error && strstr(ed->msg, "The Prompt is empty"));
 
-    ask(ed, TAKE_BODY "echo 'curl: (6) Could not resolve host: x' >&2\n"
+    ask_at(ed, TAKE_BODY "echo 'curl: (6) Could not resolve host: x' >&2\n"
             "echo 'http 000' >&2\nexit 6");
     CHECK(strstr(transcript(ed), "> Error: curl: (6) Could not resolve host: x") != NULL);
-    ask(ed, TAKE_BODY "echo '<html>hello</html>'" OK_STATUS);
+    ask_at(ed, TAKE_BODY "echo '<html>hello</html>'" OK_STATUS);
     CHECK(strstr(transcript(ed), "did not stream an answer: <html>hello</html>") != NULL);
     canned(DELTA("par") "data: {\"error\":{\"message\":\"Overloaded\"}}\n\n" DELTA("no"));
-    ask(ed, TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
+    ask_at(ed, TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
     CHECK(strstr(transcript(ed), "par\n\n> Error: Overloaded") != NULL);
     canned(DELTA("long") "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n");
-    ask(ed, TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
+    ask_at(ed, TAKE_BODY "cat \"$d/sse\"" OK_STATUS);
     CHECK(!ed->ai->failed && strstr(transcript(ed), "long\n\n> Cut off") != NULL);
 
     type(ed, "iq");                                     /* no curl at all */
@@ -340,10 +340,10 @@ static void test_ai_stop_at_once(void)
     type(ed, "iq");
     send_prompt(ed);
     command(ed, "ws 1");
-    CHECK(drawn(ed, "[AI:PLAN "));                           /* shown while it works */
+    CHECK(drawn(ed, "[AI:STAGE "));                           /* shown while it works */
     keymap_handle(ed, CTRL_KEY('c'));
     CHECK(ed->layout.active == 0 && strstr(ed->msg, "interrupted") != NULL);
-    CHECK(spin(ed) && !drawn(ed, "[AI:PLAN "));
+    CHECK(spin(ed) && !drawn(ed, "[AI:STAGE "));
     finish(ed);
 }
 
@@ -737,9 +737,9 @@ static void test_ai_keys(void)
     keymap_handle(ed, ':');
     type(ed, "ai ");
     keymap_handle(ed, KEY_TAB);
-    CHECK_STR(ed->prompt, "ai clear");
+    CHECK_STR(ed->prompt, "ai apply");
     keymap_handle(ed, KEY_TAB);
-    CHECK_STR(ed->prompt, "ai context");
+    CHECK_STR(ed->prompt, "ai clear");
     keymap_handle(ed, KEY_ESC);
     finish(ed);
 }

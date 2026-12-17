@@ -32,17 +32,22 @@ int ai_ui_plan(SoapEditor *ed)
 
 int ai_show_plan(SoapEditor *ed)
 {
+    ed->ai->mode = AI_PLAN;
     if (ai_ui_show(ed, ed->ai->plan) < 0)
         return -1;
     editor_set_mode(ed, MODE_NORMAL);
-    editor_msg(ed, "PLAN: the AI only reads, the plan is yours to edit  ·  q closes it");
+    editor_msg(ed, "PLAN: the AI only reads, the plan is yours to edit  ·  gam: STAGE");
     return 0;
 }
 
 int ai_show_stage(SoapEditor *ed)
 {
-    editor_error(ed, "STAGE mode (edits you review) comes later: so far there is only PLAN");
-    return -1;
+    ed->ai->mode = AI_STAGE;
+    if (ai_review_show(ed) < 0)
+        return -1;
+    if (!ed->ai->hunks)
+        editor_msg(ed, "STAGE: the AI can propose edits, you review them here  ·  q closes");
+    return 0;
 }
 
 /* ---- the log --------------------------------------------------------------------------------- */
@@ -146,6 +151,8 @@ int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
         editor_close_view(ed, 1); /* the session keeps the text */
         return 1;
     }
+    if (b == ai->diff)
+        return ai_review_action(ed, fn);
     if (b != ai->drawer)
         return 0;
     if (fn == act_close_tool) {
@@ -170,7 +177,11 @@ static int no_session(SoapEditor *ed)
 
 void act_ai_mode(SoapEditor *ed)
 {
-    if (!no_session(ed))
+    if (no_session(ed))
+        return;
+    if (ed->ai->mode == AI_PLAN)
+        ai_show_stage(ed);
+    else
         ai_show_plan(ed);
 }
 

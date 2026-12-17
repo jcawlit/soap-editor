@@ -105,24 +105,22 @@ int cmd_create(SoapEditor *ed, const CmdArgs *a)
     return 0;
 }
 
-/* After a rename, open windows follow the file (or every file in a folder). */
+/* After a rename, open windows and parked buffers follow the file (or every file in a folder). */
 static void rename_buffers(SoapEditor *ed, const char *from, const char *to)
 {
     size_t flen = strlen(from);
-    for (size_t w = 0; w < ed->layout.nws; w++) {
-        for (size_t p = 0; p < ed->layout.ws[w].npanes; p++) {
-            Buffer *b = ed->layout.ws[w].panes[p].view.buf;
-            if (!b || b->kind != BUF_FILE || strncmp(b->path, from, flen) != 0 ||
-                (b->path[flen] != '\0' && b->path[flen] != '/'))
-                continue;
-            size_t n = strlen(to) + strlen(b->path + flen) + 1;
-            char *np = malloc(n);
-            if (np) {
-                snprintf(np, n, "%s%s", to, b->path + flen);
-                buffer_set_path(b, np);
-            }
-            free(np);
+    size_t it = 0;
+    for (Buffer *b; (b = layout_next_buffer(&ed->layout, &it));) {
+        if (b->kind != BUF_FILE || strncmp(b->path, from, flen) != 0 ||
+            (b->path[flen] != '\0' && b->path[flen] != '/'))
+            continue;
+        size_t n = strlen(to) + strlen(b->path + flen) + 1;
+        char *np = malloc(n);
+        if (np) {
+            snprintf(np, n, "%s%s", to, b->path + flen);
+            buffer_set_path(b, np);
         }
+        free(np);
     }
 }
 
@@ -199,10 +197,13 @@ int cmd_delete(SoapEditor *ed, const CmdArgs *a)
     char *full = layout_normalize_path(path); /* owned here */
     Buffer *open_buf = full ? layout_find_buffer(&ed->layout, full) : NULL;
     free(full);
+    const char *kept = !open_buf ? "" : layout_is_parked(&ed->layout, open_buf)
+                           ? "  ·  accepted edits are kept: :wa writes it again, :e then :q! drops them"
+                           : "  ·  still open: :q! closes it";
     if (open_buf)
-        open_buf->dirty = open_buf->disk_warned = 1; /* still in a window: :w would bring it back */
+        open_buf->dirty = open_buf->disk_warned = 1; /* :w would bring it back */
     refresh_tree(ed, NULL);
-    editor_msg(ed, "Deleted %s%s", editor_display_path(ed, path), open_buf ? "  ·  still open: :q! closes it" : "");
+    editor_msg(ed, "Deleted %s%s", editor_display_path(ed, path), kept);
     return 0;
 }
 

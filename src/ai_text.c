@@ -250,7 +250,7 @@ int ai_ui_add_to_prompt(SoapEditor *ed, const char *text, size_t len)
 {
     Buffer *b = ed->ai->prompt;
     Pos end = end_of(b);
-    int space = end.col && !strchr(" \t", buffer_line(b, end.row)->s[end.col - 1]);
+    int space = end.col && text[0] != '\n' && !strchr(" \t", buffer_line(b, end.row)->s[end.col - 1]);
     if (buffer_snapshot(b) < 0 ||
         (space && buffer_insert_text(b, end, " ", 1, &end) < 0) ||
         buffer_insert_text(b, end, text, len, &end) < 0)

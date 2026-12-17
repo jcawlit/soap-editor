@@ -1,14 +1,15 @@
 /* ai_tools.h — what the model can do: the tools, and their results.
  *
  * A tool gets its arguments as JSON from the model and answers with text. It
- * can only read, and only through ai_fs.h. An error is a result too: the
- * model reads it and goes on. To add a tool: a function and a row in tools[]
- * in ai_tools.c.
+ * reads only through ai_fs.h, and nothing here writes a file: edit_file puts
+ * its edits into the overlay. An error is a result too: the model reads it
+ * and goes on. To add a tool: a function and a row in tools[] in ai_tools.c.
  */
 #ifndef SOAP_AI_TOOLS_H
 #define SOAP_AI_TOOLS_H
 
 #include "ai_fs.h"
+#include "ai_overlay.h"
 
 #define AI_RESULT_MAX (16u << 10) /* bytes of a result that are sent */
 
@@ -18,6 +19,8 @@ typedef struct {
      * malloc'd, or NULL if it is not open. Unsaved edits count. */
     char *(*live)(void *ctx, const char *full, size_t *len);
     void *ctx;
+    AiOverlay *overlay; /* edits waiting for review; may be NULL without `stage` */
+    int stage;          /* STAGE mode: edit_file is there too */
 } AiToolEnv;
 
 typedef struct {
@@ -26,15 +29,28 @@ typedef struct {
     AiStrBuf brief;   /* how it went: "80 lines", "blocked by .env*" */
     AiStrBuf secrets; /* as in AiFs */
     int failed;
+    int edited;       /* the overlay has changed */
 } AiToolResult;
 
 /* Run a call. Always fills in a result; free it. */
 void ai_tool_run(const AiToolEnv *env, const char *name, const char *args, size_t len,
                  AiToolResult *r);
 void ai_tool_result_free(AiToolResult *r);
-void ai_tools_json(AiStrBuf *out); /* the request's "tools": a JSON array */
+void ai_tools_json(AiStrBuf *out, int stage); /* the request's "tools": a JSON array */
 
-/* A whole file that was found, from the editor or the disk. 0 or -1. */
+/* A whole file that was found, as the model is to see it: with its own edits
+ * (the overlay), else as open in the editor, else from the disk. 0 or -1. */
 int ai_tool_file(const AiToolEnv *env, const AiPath *p, AiStrBuf *out, AiStrBuf *why);
+/* The first two of these. 1, or 0 = only the disk has it. */
+int ai_tool_memory(const AiToolEnv *env, const char *rel, const char *full, AiStrBuf *out);
+
+/* ---- ai_search.c, ai_edit.c: what the tools do; ai_tools.c reads their arguments ---- */
+
+void ai_search_grep(const AiToolEnv *env, AiFs *fs, const AiStrBuf *pat, const char *glob,
+                    AiToolResult *r);
+void ai_search_files(const AiToolEnv *env, AiFs *fs, const char *glob, AiToolResult *r);
+/* Stage an edit, or with an empty `old` a new file. 0, or -1 + why. */
+int ai_edit_file(const AiToolEnv *env, const AiPath *p, const AiStrBuf *old,
+                 const AiStrBuf *fresh, AiToolResult *r, AiStrBuf *why);
 
 #endif

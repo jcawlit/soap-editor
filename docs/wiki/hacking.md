@@ -115,7 +115,12 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_cmd.c          :ai and its keys; ai_files.c reads ai.conf
     ai_transport.c    one request through curl; AiMiddleware
     ai_proc.c         a child with three pipes, its own group
-    ai_tools.c        read_file, search_grep, list_files
+    ai_tools.c        the table of tools, read_file; ai_search.c has
+                      search_grep and list_files, ai_edit.c edit_file
+    ai_overlay.c      edits that wait for review (pure)
+    ai_diff.c         hunks, the diff's text, reading it back (pure)
+    ai_review.c       the diff window and its keys
+    ai_accept.c       a hunk goes into the live file, or is refused
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
     ai_policy.c ai_ignore.c   which files are hidden; .gitignore syntax
     ai_chat.c         the conversation; ai_chat_text.c shows it,
@@ -139,7 +144,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     editor_files.c    where files and tools open, save, :q, :qa
     editor_term.c     where terminals open, TERM mode on focus
     editor_term_copy.c  NORMAL on a terminal (its text as a buffer)
-    layout.c          workspaces -> windows -> one View each
+    layout.c          workspaces -> windows -> one View each; parked
+                      files, which are edited but in no window
     layout_tile.c     columns, sizes, moves, rectangles (pure)
     buffer.c buffer_cursor.c undo.c   text, cursor, undo (pure)
     motion.c          moves on a Buffer, incl. e % f t (pure)
@@ -165,7 +171,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test_ai_tools.c  what the AI may read, tools, pins
     tests/test_ai_ui.c  AI mode in the editor, with a fake curl
     tests/test_ai_agent.c  turns with tools, za, Plan, drawer
-    tests/test_ai_help.c   what those two share
+    tests/test_ai_diff.c   the overlay, edit_file, hunks, the diff
+    tests/test_ai_review.c  accept, reject, conflicts, parked files
+    tests/test_ai_help.c   what the AI tests share
     tests/test_git.c  git, background jobs, files changing on disk
 
 ## How a key press flows

@@ -5,8 +5,8 @@
  *   | Transcript | a file           |
  *   |            |                  |
  *   |            +------------------+
- *   +------------+ a tool: the Plan |
- *   | Prompt     | :wiki, gac, ...  |
+ *   +------------+ a tool: the Plan,|
+ *   | Prompt     | the diff, gac... |
  *   +------------+------------------+
  *
  * The right column starts with the file that had the focus when :ai was
@@ -59,14 +59,14 @@ int ai_ui_add_to_prompt(SoapEditor *ed, const char *text, size_t len); /* 0 or -
 int ai_ui_plan(SoapEditor *ed);              /* plan_due into the Plan; 0 = not now */
 void ai_ui_drawer_refresh(SoapEditor *ed);   /* the pins have changed */
 int ai_show_plan(SoapEditor *ed);            /* :ai plan ...; 0, or -1 + message */
-int ai_show_stage(SoapEditor *ed);
+int ai_show_stage(SoapEditor *ed);           /* both switch the mode too */
 int ai_show_log(SoapEditor *ed);
 int ai_toggle_drawer(SoapEditor *ed);
 /* Some keys do something else in these windows: dd in the drawer, q in it
- * and in the Plan. 1 if this was one of them. */
+ * and in the Plan, a x r in the diff (ai_review.c). 1 if this was one of them. */
 int ai_view_action(SoapEditor *ed, void (*fn)(SoapEditor *ed));
 
-/* ai_bars.c: "[AI:PLAN model · 3ctx · ~12k tok] ", or "" when there is nothing to show. */
+/* ai_bars.c: "[AI:STAGE model · 3ctx · ~12k tok · 4hunks] ", or "" when there is nothing to show. */
 void ai_ui_status(const SoapEditor *ed, char *out, size_t cap);
 /* What goes after a window's name in its title bar, in at most `room`
  * columns: the Prompt's keys, "streaming" on the Transcript, else "". */

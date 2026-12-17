@@ -80,12 +80,10 @@ static int check_buffer(SoapEditor *ed, Buffer *b)
 int editor_check_disk(SoapEditor *ed)
 {
     int redraw = 0;
-    for (size_t w = 0; w < ed->layout.nws; w++)
-        for (size_t p = 0; p < ed->layout.ws[w].npanes; p++) {
-            Buffer *b = ed->layout.ws[w].panes[p].view.buf;
-            if (b && b->kind == BUF_FILE)
-                redraw |= check_buffer(ed, b);
-        }
+    size_t it = 0;
+    for (Buffer *b; (b = layout_next_buffer(&ed->layout, &it));)
+        if (b->kind == BUF_FILE)
+            redraw |= check_buffer(ed, b);
     return redraw;
 }
 

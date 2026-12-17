@@ -131,3 +131,45 @@ void check_in_step(const SoapEditor *ed)
     CHECK_STR(transcript(ed), ai_strbuf_str(&want));
     ai_strbuf_free(&want);
 }
+
+/* ---- turns of several requests ---- */
+
+/* Request n gets sse<n>, and is kept as body<n>. */
+#define STEPS "n=$(cat \"$d/n\" 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > \"$d/n\"\n" \
+              "cat > \"$d/body$n\"\ncat \"$d/sse$n\"" OK_STATUS
+
+void answer(int n, const char *sse)
+{
+    char name[32];
+    snprintf(name, sizeof name, "ai/sse%d", n);
+    write_file(tmp_path(name), sse);
+}
+
+const char *body(int n)
+{
+    char name[32];
+    snprintf(name, sizeof name, "ai/body%d", n);
+    return read_file(tmp_path(name));
+}
+
+void ask(SoapEditor *ed, const char *text)
+{
+    if (ed->mode != MODE_INSERT)
+        ai_ui_focus_prompt(ed);
+    type(ed, "i");
+    type(ed, text);
+    send_prompt(ed);
+}
+
+SoapEditor *agent_editor(void)
+{
+    unlink(tmp_path("ai/n"));
+    for (int i = 1; i < 10; i++) { /* not another test's */
+        char name[32];
+        snprintf(name, sizeof name, "ai/body%d", i);
+        unlink(tmp_path(name));
+    }
+    return ai_editor(STEPS);
+}
+
+int has(const char *s, const char *want) { return strstr(s, want) != NULL; }

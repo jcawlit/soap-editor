@@ -26,4 +26,14 @@ void finish(SoapEditor *ed);                        /* free it; no process may b
 int drawn(SoapEditor *ed, const char *s);           /* is it on the screen? */
 void check_in_step(const SoapEditor *ed);           /* the Transcript says what the chat says */
 
+/* Turns of several requests: request n gets what answer(n, ...) was given. */
+#define CALL(i, id, name, args) \
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":" #i ",\"id\":\"" id "\"," \
+    "\"function\":{\"name\":\"" name "\",\"arguments\":\"" args "\"}}]}}]}\n\n"
+void answer(int n, const char *sse);
+const char *body(int n);                            /* what request n sent */
+SoapEditor *agent_editor(void);                     /* as ai_editor(), for these */
+void ask(SoapEditor *ed, const char *text);         /* write it in the Prompt and send it */
+int has(const char *s, const char *want);
+
 #endif

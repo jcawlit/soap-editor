@@ -55,5 +55,7 @@ void run_ai_tests(void);                         /* test_ai.c */
 void run_ai_ui_tests(void);                      /* test_ai_ui.c */
 void run_ai_agent_tests(void);                   /* test_ai_agent.c */
 void run_ai_tools_tests(void);                   /* test_ai_tools.c */
+void run_ai_diff_tests(void);                    /* test_ai_diff.c */
+void run_ai_review_tests(void);                  /* test_ai_review.c */
 
 #endif

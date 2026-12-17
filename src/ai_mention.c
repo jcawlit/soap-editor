@@ -14,30 +14,40 @@
 
 /* ---- open files --------------------------------------------------------------------------- */
 
+void ai_buffer_text(const Buffer *b, AiStrBuf *out)
+{
+    if (b->nlines == 1 && !b->lines[0].len)
+        return;
+    for (size_t i = 0; i < b->nlines; i++) {
+        ai_strbuf_add(out, b->lines[i].s, b->lines[i].len);
+        ai_strbuf_add(out, "\n", 1);
+    }
+}
+
 /* AiToolEnv.live: a file with unsaved edits. What has none is read from the
  * disk, where another program may have changed it. */
 static char *live_text(void *ctx, const char *full, size_t *len)
 {
     const SoapEditor *ed = ctx;
     const Buffer *b = layout_find_buffer(&ed->layout, full);
+    AiStrBuf text = { 0 }; /* the caller gets it */
     if (!b || !b->dirty || b->kind != BUF_FILE)
         return NULL;
-    char *s = buffer_get_range(b, (Pos){ 0, 0 },
-                               (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, len);
-    char *p = s ? realloc(s, *len + 2) : NULL;
-    if (!p) {
-        free(s);
+    ai_buffer_text(b, &text);
+    ai_strbuf_add(&text, "", 0);
+    if (text.oom || ai_strbuf_reserve(&text, 1) < 0) {
+        ai_strbuf_free(&text);
         return NULL;
     }
-    if (*len && p[*len - 1] != '\n') /* as :w would write it */
-        p[(*len)++] = '\n';
-    p[*len] = '\0';
-    return p;
+    *len = text.len;
+    return text.s;
 }
 
 AiToolEnv ai_tool_env(SoapEditor *ed)
 {
-    return (AiToolEnv){ .root = ed->ai->root, .live = live_text, .ctx = ed };
+    AiSession *ai = ed->ai;
+    return (AiToolEnv){ .root = ai->root, .live = live_text, .ctx = ed, .overlay = &ai->overlay,
+                        .stage = ai->mode == AI_STAGE };
 }
 
 /* ---- pinning ---------------------------------------------------------------------------------- */
@@ -236,17 +246,19 @@ static void put_file(SoapEditor *ed, AiFs *fs, AiPin *p, AiStrBuf *out)
     ai_strbuf_free(&cut);
 }
 
-/* The Plan, if the user changed it since the model wrote it. */
+/* The Plan: in STAGE mode always, as that is what it is for; in PLAN only if
+ * the user changed it, since the model knows what it wrote. */
 static void put_plan(const AiSession *ai, AiStrBuf *out)
 {
     const Buffer *b = ai->plan;
     size_t len;
-    if (b->edits == ai->plan_edits || (b->nlines == 1 && !b->lines[0].len))
+    int edited = b->edits != ai->plan_edits;
+    if ((!edited && ai->mode == AI_PLAN) || (b->nlines == 1 && !b->lines[0].len))
         return;
     char *s = buffer_get_range(b, (Pos){ 0, 0 },
                                (Pos){ b->nlines - 1, b->lines[b->nlines - 1].len }, &len);
     if (s)
-        ai_context_put(out, "The plan, as the user edited it", s, len);
+        ai_context_put(out, edited ? "The plan, as the user edited it" : "The plan", s, len);
     out->oom |= !s;
     free(s);
 }

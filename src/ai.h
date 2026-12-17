@@ -9,7 +9,9 @@
  *                     |  `---- all have run ------------'|
  *                     `- Ctrl+c --> STOPPING --> IDLE <--' Ctrl+c
  *
- * The AI can only read so far (PLAN mode): no tool changes a file.
+ * In PLAN mode the AI only reads. In STAGE mode it can also propose edits:
+ * they wait in the overlay (ai_overlay.h) until the user accepts them in the
+ * review (ai_review.c). No tool changes a file or a Buffer.
  */
 #ifndef SOAP_AI_H
 #define SOAP_AI_H
@@ -25,21 +27,27 @@
 #define AI_POLL_FDS 3   /* curl's stdin, stdout, stderr */
 #define AI_STEPS_MAX 50 /* requests in one turn, then it asks the user */
 
+typedef enum { AI_PLAN, AI_STAGE } AiMode;
 typedef enum { AI_IDLE, AI_STREAMING, AI_TOOLS, AI_STOPPING } AiState;
 
 typedef struct AiSession {
     AiState state;
+    AiMode mode;
     char *root;          /* the project's real path, fixed at creation; owned */
     AiConfig conf;       /* as read for the last message */
     AiChat chat;         /* the truth; the Transcript shows it */
     AiTransport net;
     AiMiddleware mw;     /* zeroed: text passes unchanged */
     AiContext pins;      /* sent with every request; the drawer lists them */
+    AiOverlay overlay;   /* edits that wait for review */
+    size_t hunks;        /* how many places that are, as the diff shows them */
+    int staged;          /* there are new ones in this turn */
     Buffer *transcript, *prompt; /* one ref each: they outlive their windows */
     Buffer *payload;     /* :ai inspect */
     Buffer *log;         /* every tool call with all of its output */
     Buffer *plan;        /* the last answer; the user may edit it */
     Buffer *drawer;      /* the pins */
+    Buffer *diff;        /* the overlay as a diff */
     Buffer *under;       /* what the drawer's window showed before, or NULL */
     unsigned long plan_edits; /* plan->edits when the model's text went in */
     AiStrBuf plan_due;   /* a plan that waits until the user stops typing in it */
@@ -78,8 +86,19 @@ void ai_add_note(SoapEditor *ed, AiBlockKind kind, const char *text);
 void ai_allowed_secrets(SoapEditor *ed, const AiStrBuf *paths);
 void ai_tell_secrets(SoapEditor *ed);
 
-/* ---- ai_mention.c: pins ---- */
+/* ---- ai_review.c: the diff window, and what the user decides in it ---- */
+void ai_review_refresh(SoapEditor *ed); /* the overlay has changed */
+void ai_review_edited(SoapEditor *ed);  /* ...by a tool */
+void ai_review_discard(SoapEditor *ed); /* drop all edits */
+int ai_review_show(SoapEditor *ed);     /* :ai diff; 0, or -1 + message */
+int ai_review_apply(SoapEditor *ed);    /* :ai apply */
+/* The usual action of a key was meant for the diff: 1 if it did something else. */
+int ai_review_action(SoapEditor *ed, void (*fn)(SoapEditor *ed));
+
+/* ---- ai_mention.c: open files and pins ---- */
 AiToolEnv ai_tool_env(SoapEditor *ed);
+/* A Buffer's text as :w would write it, but "" for one empty line. */
+void ai_buffer_text(const Buffer *b, AiStrBuf *out);
 /* Pin every @mention in a message. *before gets the pins as they were: give
  * it to ai_unpin(), or free it. -1 + message = one failed, nothing pinned. */
 int ai_pin_mentions(SoapEditor *ed, const char *text, size_t len, AiContext *before);

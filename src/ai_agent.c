@@ -135,13 +135,28 @@ static void fail_turn(SoapEditor *ed, const char *why)
     ai_ui_notify(ed, 1);
 }
 
+/* At the end of a turn that staged something. */
+static void tell_staged(SoapEditor *ed)
+{
+    AiSession *ai = ed->ai;
+    AiStrBuf note = { 0 }; /* freed below */
+    if (ai->staged && ai->hunks) {
+        ai_strbuf_printf(&note, "%zu edit%s to review in %zu file%s: :ai diff shows them",
+                         ai->hunks, ai->hunks == 1 ? "" : "s", ai->overlay.n,
+                         ai->overlay.n == 1 ? "" : "s");
+        ai_add_note(ed, AI_NOTE, ai_strbuf_str(&note));
+    }
+    ai->staged = 0;
+    ai_strbuf_free(&note);
+}
+
 /* An answer without tool calls: the turn is over. */
 static void end_turn(SoapEditor *ed)
 {
     AiSession *ai = ed->ai;
     const AiBlock *last = ai_chat_last(&ai->chat);
     int answered = last && last->kind == AI_ASSISTANT && last->step == ai->chat.step;
-    if (answered) {
+    if (answered && ai->mode == AI_PLAN) {
         ai_strbuf_clear(&ai->plan_due);
         ai_strbuf_add(&ai->plan_due, ai_strbuf_str(&last->text), last->text.len);
         ai_ui_plan(ed);
@@ -150,6 +165,7 @@ static void end_turn(SoapEditor *ed)
         ai_add_note(ed, AI_NOTE, "Cut off: the answer reached max_tokens (see ai.conf)");
     else if (!answered)
         ai_add_note(ed, AI_NOTE, "The model answered with no text");
+    tell_staged(ed);
     ai_ui_notify(ed, 0);
 }
 
@@ -193,6 +209,8 @@ static void run_call(SoapEditor *ed, AiBlock *b)
     b->done = 1;
     ai_ui_log(ed, b, &r.text);
     ai_allowed_secrets(ed, &r.secrets);
+    if (r.edited)
+        ai_review_edited(ed);
     ai_tool_result_free(&r);
     ai_ui_update(ed, (size_t)(b - ed->ai->chat.blocks));
 }

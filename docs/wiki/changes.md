@@ -10,10 +10,20 @@ you change something you can see or use (:wiki wiki shows how).
   you edit; Enter in NORMAL sends, Ctrl+c stops it. See :wiki ai
 - The AI workspace shows the file you came from on the right; :wiki,
   :make and other tools open there too. See :wiki ai
-- The model can read and search your project (PLAN mode), never change
-  it. za opens a tool call in the Transcript, :ai log has the full
+- The model proposes edits (STAGE mode, the default) and you review
+  them: `:ai diff`, then a accepts a hunk, x rejects it, r also says why,
+  A takes the file, ]c [c move; `:ai apply` accepts all. Nothing is
+  written until you :w, and u undoes it. See :wiki ai
+- An edit that no longer fits, because the file changed meanwhile, is
+  refused. See :wiki ai
+- Edits accepted into a file that is not open are kept: :e shows them,
+  :wa saves them, and soap does not quit over them. See :wiki ai
+- gam switches between STAGE and PLAN (the model only reads). gf opens
+  the file of a line in a diff, also in git's. See :wiki ai
+- The model can read and search your project. za opens a tool call in the Transcript, :ai log has the full
   output. See :wiki ai
-- The last answer goes into a Plan you can edit: gam. See :wiki ai
+- In PLAN mode the last answer goes into a Plan you can edit. See
+  :wiki ai
 - @file, @output, @term in the Prompt, or :ai on a selection, pin things
   to every message; gac lists them, dd drops one. See :wiki ai
 - Files ignored by .gitignore or .aiignore, and ones like .env, stay

@@ -40,16 +40,19 @@ int ai_ui_make_buffers(AiSession *ai)
     ai->log = new_buffer(BUF_AI_LOG, "*ai:log*");
     ai->plan = new_buffer(BUF_AI_PLAN, "*ai:plan*");
     ai->drawer = new_buffer(BUF_AI_CONTEXT, "*ai:context*");
-    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->plan || !ai->drawer)
+    ai->diff = new_buffer(BUF_AI_DIFF, "*ai:diff*");
+    if (!ai->transcript || !ai->prompt || !ai->payload || !ai->log || !ai->plan || !ai->drawer ||
+        !ai->diff)
         return -1;
     ai->log->syntax = ai->drawer->syntax = NULL; /* any text: no Markdown */
+    ai->diff->syntax = syntax_named("diff");
     return 0;
 }
 
 void ai_ui_drop_buffers(AiSession *ai)
 {
     Buffer **all[] = { &ai->transcript, &ai->prompt, &ai->payload, &ai->log,
-                       &ai->plan, &ai->drawer, &ai->under };
+                       &ai->plan, &ai->drawer, &ai->diff, &ai->under };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
         if (*all[i] && --(*all[i])->refs <= 0)
             buffer_free(*all[i]);

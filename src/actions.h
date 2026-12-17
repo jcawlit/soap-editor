@@ -123,6 +123,7 @@ void act_ws_prev(SoapEditor *ed);
 void act_lookup_man(SoapEditor *ed);
 void act_goto_def(SoapEditor *ed);
 void act_follow(SoapEditor *ed);
+void act_goto_file(SoapEditor *ed);
 void act_close_tool(SoapEditor *ed);
 void act_term_leave(SoapEditor *ed);
 void act_open_terminal(SoapEditor *ed);

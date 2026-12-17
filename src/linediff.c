@@ -35,19 +35,6 @@ static Hash *hash_text(const char *s, size_t len, size_t *n)
     return h;
 }
 
-/* A run where `gone` old lines became `fresh` new ones, at new line `at`. */
-static void mark_run(unsigned char *marks, size_t nlines, size_t at, size_t gone, size_t fresh)
-{
-    for (size_t i = 0; i < fresh; i++)
-        marks[at + i] = i < gone ? LINE_CHANGED : LINE_ADDED;
-    if (gone && !fresh && nlines) {
-        if (at > 0 && marks[at - 1] == LINE_SAME)
-            marks[at - 1] = LINE_GONE_BELOW;
-        else if (at == 0 && marks[0] == LINE_SAME)
-            marks[0] = LINE_GONE_ABOVE;
-    }
-}
-
 /* Furthest x on diagonal k after d edits, given the row for d - 1; -1 if it
  * cannot be reached. *down: the edit adds a new line (else it drops an old
  * one). Rows hold x for k = -d..d at [k + d]. */
@@ -63,9 +50,10 @@ static long reach(const int *prev, int d, long k, long n, long m, int *down)
     return *down ? up : left < 0 ? -1 : left + 1;
 }
 
-/* From the end back to the start, marking each run of edits. */
-static void walk_back(int *const *trace, int d, long n, long m, size_t off, unsigned char *marks,
-                      size_t nlines)
+/* From the end back to the start, reporting each run of edits. `off` lines
+ * before both texts are the same. */
+static void walk_back(int *const *trace, int d, long n, long m, size_t off, LineRunFn fn,
+                      void *ctx)
 {
     long x = n, y = m;
     size_t gone = 0, fresh = 0;
@@ -73,7 +61,7 @@ static void walk_back(int *const *trace, int d, long n, long m, size_t off, unsi
         int down;
         long k = x - y, start = reach(trace[d - 1], d, k, n, m, &down);
         if (x > start) { /* equal lines here: the run after them is complete */
-            mark_run(marks, nlines, off + (size_t)y, gone, fresh);
+            fn(ctx, (LineRun){ off + (size_t)x, gone, off + (size_t)y, fresh });
             gone = fresh = 0;
         }
         gone += !down;
@@ -81,13 +69,13 @@ static void walk_back(int *const *trace, int d, long n, long m, size_t off, unsi
         x = down ? start : start - 1;
         y = start - k - (down ? 1 : 0);
     }
-    mark_run(marks, nlines, off + (size_t)y, gone, fresh);
+    fn(ctx, (LineRun){ off + (size_t)x, gone, off + (size_t)y, fresh });
 }
 
 /* Shortest edit script from a[0..n) to c[0..m). 0 if done, 1 if there are
  * too many edits, -1 on OOM. */
-static int myers(const Hash *a, long n, const Hash *c, long m, size_t off, unsigned char *marks,
-                 size_t nlines)
+static int myers(const Hash *a, long n, const Hash *c, long m, size_t off, LineRunFn fn,
+                 void *ctx)
 {
     int **trace = calloc(MAX_EDITS + 1, sizeof *trace), rc = 1; /* freed below */
     if (!trace)
@@ -103,7 +91,7 @@ static int myers(const Hash *a, long n, const Hash *c, long m, size_t off, unsig
                 x++;
             v[k + d] = (int)x;
             if (x == n && x - k == m) {
-                walk_back(trace, d, n, m, off, marks, nlines);
+                walk_back(trace, d, n, m, off, fn, ctx);
                 rc = 0;
                 break;
             }
@@ -115,27 +103,63 @@ static int myers(const Hash *a, long n, const Hash *c, long m, size_t off, unsig
     return rc;
 }
 
-int linediff(const char *old, size_t len, const Buffer *b, unsigned char *marks)
+/* The runs between two lists of lines; frees both. 0, or -1 (also if one is
+ * NULL). */
+static int runs(Hash *a, size_t n, Hash *c, size_t m, LineRunFn fn, void *ctx)
 {
-    size_t n, m = b->nlines, head = 0, tail = 0;
-    Hash *a = hash_text(old, len, &n), *c = malloc(m * sizeof *c); /* freed below */
-    memset(marks, LINE_SAME, m);
+    size_t head = 0, tail = 0;
     int rc = a && c ? 0 : -1;
-    for (size_t i = 0; rc == 0 && i < m; i++)
-        c[i] = hash_line(b->lines[i].s, b->lines[i].len);
     while (rc == 0 && head < n && head < m && a[head] == c[head])
         head++;
     while (rc == 0 && tail < n - head && tail < m - head && a[n - 1 - tail] == c[m - 1 - tail])
         tail++;
     if (rc == 0 && (n - head - tail || m - head - tail)) {
         rc = myers(a + head, (long)(n - head - tail), c + head, (long)(m - head - tail), head,
-                   marks, m);
+                   fn, ctx);
         if (rc == 1) { /* rewritten: no point in matching it up */
-            mark_run(marks, m, head, n - head - tail, m - head - tail);
+            fn(ctx, (LineRun){ head, n - head - tail, head, m - head - tail });
             rc = 0;
         }
     }
     free(a);
     free(c);
     return rc;
+}
+
+int linediff_runs(const char *old, size_t old_len, const char *new, size_t new_len, LineRunFn fn,
+                  void *ctx)
+{
+    size_t n, m;
+    Hash *a = hash_text(old, old_len, &n), *c = hash_text(new, new_len, &m); /* runs() frees */
+    return runs(a, old_len ? n : 0, c, new_len ? m : 0, fn, ctx);
+}
+
+typedef struct {
+    unsigned char *marks;
+    size_t n;
+} Marks;
+
+static void mark_run(void *ctx, LineRun r)
+{
+    const Marks *m = ctx;
+    size_t at = r.new_at;
+    for (size_t i = 0; i < r.fresh; i++)
+        m->marks[at + i] = i < r.gone ? LINE_CHANGED : LINE_ADDED;
+    if (r.gone && !r.fresh && m->n) {
+        if (at > 0 && m->marks[at - 1] == LINE_SAME)
+            m->marks[at - 1] = LINE_GONE_BELOW;
+        else if (at == 0 && m->marks[0] == LINE_SAME)
+            m->marks[0] = LINE_GONE_ABOVE;
+    }
+}
+
+int linediff(const char *old, size_t len, const Buffer *b, unsigned char *marks)
+{
+    size_t n;
+    Marks m = { marks, b->nlines };
+    Hash *a = hash_text(old, len, &n), *c = malloc(m.n * sizeof *c); /* runs() frees */
+    memset(marks, LINE_SAME, m.n);
+    for (size_t i = 0; c && i < m.n; i++)
+        c[i] = hash_line(b->lines[i].s, b->lines[i].len);
+    return runs(a, n, c, m.n, mark_run, &m);
 }

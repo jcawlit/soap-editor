@@ -182,6 +182,17 @@ void act_follow(SoapEditor *ed)
     }
 }
 
+/* gf: like Enter where a line names a file. The AI's diff never gets here:
+ * ai_review.c does it. */
+void act_goto_file(SoapEditor *ed)
+{
+    const Buffer *b = editor_buf(ed);
+    if (b && (b->kind == BUF_DIFF || b->kind == BUF_OUTPUT || b->kind == BUF_FUNCS))
+        act_follow(ed);
+    else
+        editor_msg(ed, "gf opens the file of a line in a diff or in :make output");
+}
+
 void act_close_tool(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);

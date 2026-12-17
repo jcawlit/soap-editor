@@ -35,6 +35,9 @@ void layout_free(Layout *L)
     for (size_t w = 0; w < L->nws; w++)
         for (size_t p = 0; p < L->ws[w].npanes; p++)
             release_view(&L->ws[w].panes[p].view);
+    for (size_t i = 0; i < L->nparked; i++)
+        release(L->parked[i]);
+    free(L->parked);
     memset(L, 0, sizeof *L);
 }
 
@@ -104,15 +107,63 @@ char *layout_normalize_path(const char *path)
     return out;
 }
 
+Buffer *layout_next_buffer(const Layout *L, size_t *it)
+{
+    size_t i = (*it)++, n = 0;
+    for (size_t w = 0; w < L->nws; w++) {
+        const Workspace *ws = &L->ws[w];
+        for (size_t p = 0; p < ws->npanes; p++)
+            if (ws->panes[p].view.buf && n++ == i)
+                return ws->panes[p].view.buf;
+    }
+    return i - n < L->nparked ? L->parked[i - n] : NULL;
+}
+
 Buffer *layout_find_buffer(const Layout *L, const char *path)
 {
-    for (size_t w = 0; w < L->nws; w++)
-        for (size_t p = 0; p < L->ws[w].npanes; p++) {
-            Buffer *b = L->ws[w].panes[p].view.buf;
-            if (b && strcmp(b->path, path) == 0)
-                return b;
-        }
+    size_t it = 0;
+    for (Buffer *b; (b = layout_next_buffer(L, &it));)
+        if (strcmp(b->path, path) == 0)
+            return b;
     return NULL;
+}
+
+/* ---- parked buffers ----------------------------------------------------------- */
+
+int layout_is_parked(const Layout *L, const Buffer *b)
+{
+    for (size_t i = 0; i < L->nparked; i++)
+        if (L->parked[i] == b)
+            return 1;
+    return 0;
+}
+
+int layout_park(Layout *L, Buffer *b)
+{
+    if (L->nparked == L->parked_cap) {
+        size_t cap = L->parked_cap ? L->parked_cap * 2 : 8;
+        Buffer **p = realloc(L->parked, cap * sizeof *p);
+        if (!p)
+            return -1;
+        L->parked = p;
+        L->parked_cap = cap;
+    }
+    L->parked[L->nparked++] = b;
+    b->refs++;
+    return 0;
+}
+
+/* A pane shows b now and owns it. Were the parked ref kept, refs would be 2
+ * and closing that pane would lose unsaved edits without a word. */
+static void unpark(Layout *L, Buffer *b)
+{
+    for (size_t i = 0; i < L->nparked; i++)
+        if (L->parked[i] == b) {
+            memmove(&L->parked[i], &L->parked[i + 1], (L->nparked - i - 1) * sizeof *L->parked);
+            L->nparked--;
+            release(b);
+            return;
+        }
 }
 
 int layout_show_buffer(Layout *L, Buffer *b)
@@ -126,6 +177,7 @@ int layout_show_buffer(Layout *L, Buffer *b)
     b->refs++;               /* before the release: b may be the only other ref */
     release_view(&p->view);
     p->view.buf = b;
+    unpark(L, b);
     p->view.cur = b->cur;    /* the same file elsewhere: start at its cursor */
     focus_in(L);
     return 0;

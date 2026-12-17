@@ -130,19 +130,17 @@ static int cmd_write(SoapEditor *ed, const CmdArgs *a)
 static int cmd_write_all(SoapEditor *ed, const CmdArgs *a)
 {
     size_t saved = 0, failed = 0;
-    for (size_t w = 0; w < ed->layout.nws; w++) {
-        for (size_t p = 0; p < ed->layout.ws[w].npanes; p++) {
-            Buffer *b = ed->layout.ws[w].panes[p].view.buf;
-            if (!b || b->kind != BUF_FILE || !b->dirty)
-                continue; /* also skips a buffer shown twice, once saved */
-            if (editor_write(ed, b, a->bang) < 0) {
-                failed++; /* the message says why */
-                continue;
-            }
-            saved++;
-            if (is_keys_file(b) && reload_keys(ed, b) < 0)
-                return -1;
+    size_t it = 0;
+    for (Buffer *b; (b = layout_next_buffer(&ed->layout, &it));) {
+        if (b->kind != BUF_FILE || !b->dirty)
+            continue; /* also skips a buffer shown twice, once saved */
+        if (editor_write(ed, b, a->bang) < 0) {
+            failed++; /* the message says why */
+            continue;
         }
+        saved++;
+        if (is_keys_file(b) && reload_keys(ed, b) < 0)
+            return -1;
     }
     if (failed)
         return -1;
@@ -281,7 +279,7 @@ static const Command commands[] = {
     { "run",    cmd_run,        "Run a program, output in a window",          0 },
     { "term",   cmd_term,       "Open a terminal ($SHELL) in a new window",   0 },
     { "tabterm", cmd_tabterm,   "Open a terminal in a new workspace",         0 },
-    { "ai",     cmd_ai,         "AI mode; :ai send, plan, context, log, inspect, clear",  0 },
+    { "ai",     cmd_ai,         "AI mode; :ai send, plan, stage, diff, apply, context, log, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };
