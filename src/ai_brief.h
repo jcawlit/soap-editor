@@ -30,6 +30,8 @@
 #define AI_BRIEF_LIST_MAX 32        /* entries of write, of run */
 #define AI_BRIEF_STEPS 25           /* the budget, if the Brief does not say */
 #define AI_BRIEF_TOKENS 80000L
+#define AI_BRIEF_AGENTS 6           /* [agent.NAME] sections */
+#define AI_BRIEF_NAME_MAX 24        /* of an agent's name */
 
 /* A step's state is the character between its brackets. */
 typedef enum {
@@ -47,6 +49,13 @@ typedef struct {
     AiStrBuf summary;
 } AiMapEntry;
 
+/* What an agent of a Brief with [agent.NAME] sections does. A builder edits
+ * in a worktree of its own; a reviewer and a scout only read. */
+typedef enum { AI_AGENT_BUILDER, AI_AGENT_REVIEWER, AI_AGENT_SCOUT } AiAgentRole;
+
+/* Which keys an [agent.NAME] section gave itself; the others are the Brief's. */
+enum { AI_SET_WRITE = 1, AI_SET_RUN = 2, AI_SET_BUDGET = 4 };
+
 typedef struct AiBrief {
     AiStrBuf title;
     AiStrBuf model;     /* a [model.NAME] of ai.conf; "" = the builder's */
@@ -59,6 +68,16 @@ typedef struct AiBrief {
     size_t nsteps;
     AiMapEntry map[AI_BRIEF_MAP_MAX];
     size_t nmap;
+    /* Several agents: each [agent.NAME] section is a Brief of its own, with
+     * the title, model, base, write, run and budget of this one unless it
+     * gives its own; its steps are `steps = a, b`. */
+    struct AiBrief *agents; /* owned; NULL with none */
+    size_t nagents;
+    AiStrBuf name;      /* in a section: NAME, letters, digits, - and _ */
+    AiAgentRole role;
+    AiStrBuf after;     /* names of agents to wait for, one a line */
+    int compete;        /* mode = compete: its write may overlap another's */
+    int set;            /* AI_SET_*: what the section said itself */
 } AiBrief;
 
 typedef struct {
@@ -86,6 +105,21 @@ void ai_brief_list(const AiStrBuf *list, AiStrBuf *out);
  * 0, or -1 + err (line 0). */
 int ai_brief_set(AiBrief *b, const char *key, const char *value, AiBriefError *err);
 int ai_brief_add(AiBrief *b, const char *line, AiBriefError *err);
+
+/* ---- ai_brief_agents.c: [agent.NAME] sections ---- */
+
+/* Inside ai_brief.c's reading: a new section; one of its own keys (role,
+ * after, mode, steps); all read: what they inherit, and whether `after`
+ * names agents there are. 0, or -1 + err. */
+int ai_brief_agent_begin(AiBrief *b, const char *s, const char *end, int line, AiBriefError *err);
+int ai_brief_agent_key(AiBrief *a, const char *key, size_t k, const char *v, const char *end,
+                       int line, AiBriefError *err);
+int ai_brief_agents_end(AiBrief *b, AiBriefError *err);
+void ai_brief_agents_text(const AiBrief *b, AiStrBuf *out); /* the sections, for ai_brief_text() */
+const AiBrief *ai_brief_agent(const AiBrief *b, const char *name, size_t n); /* NULL: none */
+/* Do two builders that do not compete share a place to write? Then 1, and
+ * why names them and their patterns. */
+int ai_brief_overlap(const AiBrief *b, char *why, size_t cap);
 
 /* ---- ai_brief_update.c: the update_brief tool ---- */
 

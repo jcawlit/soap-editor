@@ -10,7 +10,7 @@
 #include "ai_ignore.h"
 #include "ai_policy.h"
 
-typedef enum { HEAD, STEPS, MAP } Section;
+typedef enum { HEAD, STEPS, MAP, AGENT } Section;
 
 void ai_brief_init(AiBrief *b)
 {
@@ -30,6 +30,11 @@ void ai_brief_free(AiBrief *b)
         ai_strbuf_free(&b->map[i].path);
         ai_strbuf_free(&b->map[i].summary);
     }
+    for (size_t i = 0; i < b->nagents; i++)
+        ai_brief_free(&b->agents[i]);
+    free(b->agents);
+    ai_strbuf_free(&b->name);
+    ai_strbuf_free(&b->after);
     ai_brief_init(b);
 }
 
@@ -112,7 +117,8 @@ static int put_budget(AiBrief *b, const char *s, const char *end)
 
 /* ---- reading -------------------------------------------------------------------------- */
 
-static int header(AiBrief *b, const char *s, const char *end, int line, AiBriefError *err)
+static int header(AiBrief *b, const char *s, const char *end, int line, AiBriefError *err,
+                  int agent)
 {
     const char *eq = memchr(s, '=', (size_t)(end - s));
     if (!eq)
@@ -130,6 +136,7 @@ static int header(AiBrief *b, const char *s, const char *end, int line, AiBriefE
     if (KEY("write") || KEY("run")) {
         if (put_list(KEY("write") ? &b->write : &b->run, v, end, KEY("write"), &why) < 0)
             return fail(err, line, why);
+        b->set |= KEY("write") ? AI_SET_WRITE : AI_SET_RUN;
     } else if (KEY("model") || KEY("base")) {
         AiStrBuf *to = KEY("model") ? &b->model : &b->base;
         ai_strbuf_clear(to);
@@ -139,8 +146,11 @@ static int header(AiBrief *b, const char *s, const char *end, int line, AiBriefE
     } else if (KEY("budget")) {
         if (put_budget(b, v, end) < 0)
             return fail(err, line, "budget is like: 20 steps, 60k tok");
+        b->set |= AI_SET_BUDGET;
     } else if (KEY("role") || KEY("after") || KEY("mode") || KEY("steps")) {
-        return fail(err, line, "this key is for several agents, which come later");
+        if (!agent)
+            return fail(err, line, "role, after, mode and steps go in an [agent.NAME] section");
+        return ai_brief_agent_key(b, s, k, v, end, line, err);
     } else {
         return fail(err, line, "unknown key: model, base, write, run or budget");
     }
@@ -227,12 +237,18 @@ static int one_line(AiBrief *b, Section *in, const char *s, const char *end, int
     end = trim_end(s, end);
     if (s == end)
         return 0;
+    if (*in == AGENT && end - s >= 2 && s[0] == '#' && s[1] == '#')
+        return fail(err, line, "## Steps and ## Codebase Map go before the [agent.NAME] sections");
     if (end - s >= 2 && s[0] == '#' && s[1] == '#')
         return section(s, end, in) < 0 ? fail(err, line, "sections are ## Steps and ## Codebase Map") : 0;
-    if (*s == '[' && end - s > 7 && !strncmp(s, "[agent.", 7))
-        return fail(err, line, "[agent.*] is for several agents, which come later");
+    if (*s == '[' && end - s > 7 && !strncmp(s, "[agent.", 7)) {
+        *in = AGENT;
+        return ai_brief_agent_begin(b, s, end, line, err);
+    }
+    if (*in == AGENT)
+        return *s == '#' ? 0 : header(&b->agents[b->nagents - 1], s, end, line, err, 1);
     if (*in == HEAD)
-        return *s == '#' ? title(b, s, end) : header(b, s, end, line, err);
+        return *s == '#' ? title(b, s, end) : header(b, s, end, line, err, 0);
     return *in == STEPS ? step(b, s, end, line, err) : map_entry(b, s, end, line, err);
 }
 
@@ -259,6 +275,8 @@ int ai_brief_parse(AiBrief *b, const char *text, size_t len, AiBriefError *err)
         oom |= b->map[i].path.oom || b->map[i].summary.oom;
     if (rc == 0 && oom)
         rc = fail(err, 0, "out of memory");
+    if (rc == 0)
+        rc = ai_brief_agents_end(b, err);
     if (rc < 0)
         ai_brief_free(b);
     return rc;
@@ -271,7 +289,7 @@ int ai_brief_set(AiBrief *b, const char *key, const char *value, AiBriefError *e
     if (strchr(value, '\n') || strchr(key, '=') ||
         (size_t)snprintf(line, sizeof line, "%s = %s", key, value) >= sizeof line)
         return fail(err, 0, "a value is one line, and not that long");
-    return header(b, line, line + strlen(line), 0, err);
+    return header(b, line, line + strlen(line), 0, err, 0);
 }
 
 int ai_brief_add(AiBrief *b, const char *line, AiBriefError *err)
@@ -332,4 +350,5 @@ void ai_brief_text(const AiBrief *b, AiStrBuf *out)
             ai_strbuf_printf(out, "  %s", m->summary.s);
         ai_strbuf_puts(out, "\n");
     }
+    ai_brief_agents_text(b, out);
 }

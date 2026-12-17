@@ -357,6 +357,31 @@ tool update_brief, and the Brief window (:ai brief) shows it:
     model    a [model.NAME] of ai.conf for RUN mode; else [roles] builder
     base     accepted, used by later versions
 
+A Brief can split the work between agents, each in a section after the
+map:
+
+    [agent.search]
+    role   = builder
+    write  = src/ai_search.c, tests/test_ai_tools.c
+    steps  = Add POSIX regex, Add tests
+
+    [agent.audit]
+    role   = reviewer
+    after  = search
+
+    role     builder (edits, in a worktree of its own), reviewer or
+             scout (both only read)
+    steps    its steps, separated by commas
+    after    agents it waits for
+    mode     compete: its write may overlap another builder's, for two
+             approaches to the same task
+    model, write, run, budget
+             its own; else the Brief's
+
+Builders write in places of their own: Go refuses two that share a file,
+a folder or a pattern, and names them, unless one says mode = compete.
+At most 6 agents.
+
 Edit it like any text, with all of Vim: what you write counts from the
 next request on. If a line has an error, soap says which, and the last
 Brief without errors counts until you fix it. The model gets your version

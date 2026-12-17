@@ -143,6 +143,11 @@ int ai_go(SoapEditor *ed)
                          "/run TASK");
         return -1;
     }
+    char why[200];
+    if (ai_brief_overlap(&ai->brief, why, sizeof why)) {
+        editor_error(ed, "%s", why);
+        return -1;
+    }
     static const char go[] = "Carry out the Mission Brief.";
     if (launch(ed, go, sizeof go - 1) < 0)
         return -1;

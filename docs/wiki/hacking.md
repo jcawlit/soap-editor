@@ -145,7 +145,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     ai_replace.c      exact, unique replacement (pure)
     ai_brief.c        the Mission Brief: its text; ai_brief_scope.c
                       its scope, ai_brief_update.c update_brief (pure);
-                      ai_brief_tool.c is the tool
+                      ai_brief_tool.c is the tool; ai_brief_agents.c
+                      the [agent.NAME] sections, whether builders overlap
     ai_fs.c ai_walk.c   the only way to the disk: stays in the project
     ai_policy.c ai_ignore.c   which files are hidden; .gitignore
                       syntax (pure)

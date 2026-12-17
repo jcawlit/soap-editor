@@ -74,8 +74,13 @@ static void test_brief_parse(void)
         { "just words\n", "line 1: expected key = value" },
         { "budget = lots\n", "line 1: budget is like" },
         { "base = main\n", "line 1: base is HEAD or auto" },
-        { "role = builder\n", "line 1: this key is for several agents" },
-        { "# M\n[agent.x]\n", "line 2: [agent.*] is for several agents" },
+        { "role = builder\n", "line 1: role, after, mode and steps go in an [agent.NAME] section" },
+        { "# M\n[agent.x y]\n", "line 2: an agent's name has letters" },
+        { "# M\n[agent.x]\nrole = boss\n", "line 3: role is builder" },
+        { "# M\n[agent.x]\n[agent.x]\n", "line 3: there is an agent of that name" },
+        { "# M\n[agent.x]\n## Steps\n", "line 3: ## Steps and ## Codebase Map go before" },
+        { "# M\n[agent.x]\nafter = y\n", "line 0: [agent.x] waits for y: there is no such agent" },
+        { "# M\n[agent.x]\nafter = y\n[agent.y]\nafter = x\n", "line 0: [agent.x] waits for itself" },
         { "## Steps\nsomething\n", "line 2: a step starts with" },
         { "## Steps\n[ ] 3.\n", "line 2: the step says nothing" },
         { "## Plan\n", "line 1: sections are" },
@@ -94,6 +99,77 @@ static int may_write(const char *brief, const char *path)
     int yes = ai_brief_may_write(&b, path);
     ai_brief_free(&b);
     return yes;
+}
+
+#define SPLIT "# Mission: Two at once\n" \
+              "write  = src/\n" \
+              "run    = make\n" \
+              "budget = 40 steps, 120k tok\n" \
+              "\n## Steps\n" \
+              "\n## Codebase Map\n" \
+              "\n[agent.search]\n" \
+              "role   = builder\n" \
+              "model  = code\n" \
+              "write  = src/ai_search.c, tests/test_ai_tools.c\n" \
+              "steps  = [ ] Add regex, [x] Add tests\n" \
+              "\n[agent.spot]\n" \
+              "role   = builder\n" \
+              "write  = src/ai_spot*.c\n" \
+              "budget = 10 steps, 5000 tok\n" \
+              "\n[agent.audit]\n" \
+              "role   = reviewer\n" \
+              "after  = search, spot\n"
+
+/* [agent.NAME] sections: each a Brief of its own that has the rest from the
+ * Brief; builders that do not compete write in places of their own. */
+static void test_brief_agents(void)
+{
+    CHECK_STR(round_trip(SPLIT), SPLIT);
+    AiBrief b;
+    AiBriefError err;
+    CHECK(ai_brief_parse(&b, SPLIT, strlen(SPLIT), &err) == 0 && b.nagents == 3);
+    const AiBrief *search = ai_brief_agent(&b, "search", 6), *spot = ai_brief_agent(&b, "spot", 4);
+    const AiBrief *audit = ai_brief_agent(&b, "audit", 5);
+    CHECK(search && spot && audit && !ai_brief_agent(&b, "sea", 3));
+    CHECK_STR(ai_strbuf_str(&search->title), "Two at once");          /* from the Brief */
+    CHECK_STR(ai_strbuf_str(&search->model), "code");
+    CHECK(search->nsteps == 2 && search->steps[1].state == AI_STEP_DONE);
+    CHECK(search->steps_max == 40 && spot->steps_max == 10 && spot->tokens_max == 5000);
+    CHECK_STR(ai_strbuf_str(&audit->write), "src/\n");               /* not its own: the Brief's */
+    CHECK_STR(ai_strbuf_str(&audit->run), "make\n");
+    CHECK(audit->role == AI_AGENT_REVIEWER && !strcmp(audit->after.s, "search\nspot\n"));
+    CHECK(ai_brief_may_write(spot, "src/ai_spotlight.c") && !ai_brief_may_write(spot, "src/ai.c"));
+    char why[200];
+    CHECK(!ai_brief_overlap(&b, why, sizeof why));                     /* the reviewer only reads */
+    ai_brief_free(&b);
+
+    static const struct { const char *write_a, *write_b, *says; } cases[] = {
+        { "src/a.c", "src/a.c", "[agent.a] (src/a.c) and [agent.b] (src/a.c)" },
+        { "src/", "src/ai.c", "(src/) and [agent.b] (src/ai.c)" },
+        { "src/*.c", "src/ai.c", "(src/*.c) and [agent.b] (src/ai.c)" },
+        { "src/ai_*", "src/ai_s*", "may write the same files" },
+        { "src/a.c, tests/", "docs/, tests/x.c", "(tests/) and [agent.b] (tests/x.c)" },
+        { "src/a.c", "src/b.c", NULL },
+        { "src/*.c", "tests/*.c", NULL },
+        { "src/a*", "src/b*", NULL },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char text[300];
+        snprintf(text, sizeof text, "# M\n[agent.a]\nwrite = %s\n[agent.b]\nwrite = %s\n",
+                 cases[i].write_a, cases[i].write_b);
+        CHECK(ai_brief_parse(&b, text, strlen(text), &err) == 0);
+        int meet = ai_brief_overlap(&b, why, sizeof why);
+        CHECK(cases[i].says ? meet && has(why, cases[i].says) : !meet);
+        ai_brief_free(&b);
+    }
+    static const char anywhere[] = "# M\n[agent.a]\n[agent.b]\nwrite = x.c\n";
+    CHECK(ai_brief_parse(&b, anywhere, sizeof anywhere - 1, &err) == 0);
+    CHECK(ai_brief_overlap(&b, why, sizeof why) && has(why, "[agent.a] and [agent.b] may both write anywhere"));
+    ai_brief_free(&b);
+    static const char compete[] = "# M\nwrite = src/\n[agent.a]\nmode = compete\n[agent.b]\n";
+    CHECK(ai_brief_parse(&b, compete, sizeof compete - 1, &err) == 0);
+    CHECK(!ai_brief_overlap(&b, why, sizeof why));                     /* A/B: on purpose */
+    ai_brief_free(&b);
 }
 
 static void test_brief_scope(void)
@@ -282,6 +358,7 @@ static void test_brief_run_budget(void)
 void run_ai_brief_tests(void)
 {
     RUN(test_brief_parse);
+    RUN(test_brief_agents);
     RUN(test_brief_scope);
     RUN(test_brief_update);
     RUN(test_brief_go);

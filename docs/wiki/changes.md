@@ -16,6 +16,9 @@ you change something you can see or use (:wiki wiki shows how).
 - The Spotlight shows the file the AI reads or edits, at that line, with
   its reason and what differs from your file; move in it to stop it
   following, f to follow again. See :wiki ai
+- The Mission Brief can split the work between agents in [agent.NAME]
+  sections; Go refuses builders that would write the same files.
+  See :wiki ai
 - Mission & Map shows the Brief at a glance and the files and commands
   the AI has been at; Enter shows one in the Spotlight, e edits the
   Brief. See :wiki ai

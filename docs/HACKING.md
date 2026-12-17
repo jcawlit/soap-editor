@@ -93,6 +93,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_worktree.c`, `ai_manifest.c`, `ai_changes.c`, `ai_land.c`, `ai_snapshot.c` | The AI's git worktree: making and removing it; the `.ini` beside it, its lock, what was left; the difference to its base; bringing that into the user's tree or undoing it; the same without git | Editor state |
 | `ai_git.c` | One git command, waited for: no shell, hooks or prompts; stdin, and another index file | What it is for |
 | `ai_brief.c`, `ai_brief_update.c`, `ai_brief_scope.c` | The Mission Brief: its text, read and written; `update_brief`'s changes, which in RUN mode may only move steps and add to the map; whether a path is in `write` and a command in `run`. Pure | Files, editor state |
+| `ai_brief_agents.c` | `[agent.NAME]` sections: each an `AiBrief` in `agents[]` that takes from the Brief what it does not say; `after` checked for unknown names and cycles; `ai_brief_overlap()`, whether two builders that do not compete may write the same file (patterns compared by their fixed start). Pure | Launching them |
 | `ai_brief_tool.c` | `update_brief` as a tool: changes `AiToolEnv.mission`, tells the model how far it is | The window |
 | `ai_fs.c`, `ai_walk.c` | The only way to the disk for tools and mentions: `realpath()` jail, ignore files, no links, no FIFOs | What is blocked (`ai_policy.c` says) |
 | `ai_ui.c` | The AI workspace's buffers, finding it and its windows, the mark | Processes |
