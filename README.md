@@ -38,7 +38,9 @@ soap src/main.c # edit a file
 | `Ctrl+f`, `:find` | Find a file by a few letters of its name |
 | `.`, `:42` | Repeat the last change; go to line 42 |
 | `]c` `[c` | Next / previous line changed since the last commit |
-| `:grep text` | Search every file in the project; `Enter` on a result jumps |
+| `:grep text` | Search every file in the project (`:grep text -- *.c` only those); `n` / `p` in the list show the results, `Enter` opens one |
+| `gr` | Every use of the word under the cursor, in all files |
+| `Alt+n` / `Alt+p` | Next / previous result of `:grep`, `gr` or `:make`, from any window |
 | `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
 | `Ctrl+h j k l` | Move between windows (sidebar included, works in terminals) |

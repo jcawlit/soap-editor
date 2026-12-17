@@ -9,7 +9,7 @@
 static void draw_title(const SoapEditor *ed, ABuf *ab, int w)
 {
     char title[128];
-    snprintf(title, sizeof title, " Find a file   %zu of %zu   ", ed->find.total, ed->find.nfiles);
+    snprintf(title, sizeof title, " Find a file   %zu of %zu   ", ed->find.total, ed->find.files.n);
     ab_puts(ab, ed->theme->tab_active);
     int used = ab_put_clipped(ab, title, w);
     used += ab_put_clipped(ab, "Enter open  Ctrl+v right  Ctrl+s below  Esc cancel", w - used);
@@ -31,7 +31,7 @@ void render_find_row(const SoapEditor *ed, ABuf *ab, int r, int rows, int w)
         ab_put_field(ab, th->sidebar, r == 1 ? "   No file matches" : "", w);
         return;
     }
-    const char *path = f->files[f->hits[i].file];
+    const char *path = f->files.path[f->hits[i].file];
     const char *color = i == f->sel ? th->tree_sel : th->sidebar;
     const char *lit = i == f->sel ? th->find_match_sel : th->find_match;
     size_t len = strlen(path);

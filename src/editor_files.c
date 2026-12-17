@@ -142,6 +142,10 @@ Buffer *editor_scratch(SoapEditor *ed, BufKind kind, const char *name, const cha
     }
     free(b->link);
     b->link = link_copy;
+    free(b->query); /* what a list shown here before was about */
+    b->query = NULL;
+    b->result_row = 0;
+    b->syntax = NULL;
     b->kind = kind;
     b->readonly = 1;
     b->hl_valid = 0;

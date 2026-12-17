@@ -10,6 +10,7 @@
 #include "commands.h"
 #include "complete.h"
 #include "editor.h"
+#include "editor_grep.h"
 #include "editor_find.h"
 #include "editor_git.h"
 #include "editor_refresh.h"
@@ -98,7 +99,7 @@ void act_prompt_key(SoapEditor *ed, int key)
 
 void act_quit_hint(SoapEditor *ed)
 {
-    if (ai_interrupt(ed))
+    if (ai_interrupt(ed) || grep_stop(ed))
         return;
     editor_msg(ed, "Type :q to close a window, :qa to quit soap (add ! to discard changes)");
 }

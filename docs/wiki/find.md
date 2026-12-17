@@ -1,8 +1,10 @@
-# Find — open files by name, search in a file, search the project
+# Find — open files by name, search in a file or in the whole project
 
     Ctrl+f     find a file by a few letters of its name (also :find)
     /text      search in this file; n next, N previous
-    :grep text search every file in the project (:wiki commands)
+    :grep text search every file in the project
+    gr         every use of the word under the cursor, in all files
+    Alt+n      next result of :grep, gr or :make; Alt+p the previous
     :42        go to line 42 (:$ the last line)
 
 ## Ctrl+f — the file finder
@@ -38,6 +40,43 @@ were.
 The search is plain text, not a regex. It works in terminal windows
 too (Ctrl+\ first). :s always matches exactly.
 
+## :grep and gr — search the whole project
+
+`:grep needle` looks for text (`:grep needle -- *.c` only in those
+files, see :wiki commands). gr looks for the word under the cursor: the
+whole word, in exactly this case, in any language. The results:
+
+    uses of needle
+    src/a.c  (2)
+         1  int needle;
+         3    needle();
+    [2 matches in 1 file]
+
+In the list:
+
+    n  p       show the next / previous result in the code window; you
+               stay in the list. 5n goes five on
+    Enter      go there (on a file's name: to its first result)
+    Ctrl+o     back to where you were
+    q          close the list
+
+In any window, also in the code:
+
+    Alt+n      go to the next result
+    Alt+p      go to the previous one
+
+These work for the errors of :make and :run too. ▸ marks the result you
+are at. After a / search in the list, n and N belong to that search
+until Esc. The list belongs to its workspace; a new search replaces it.
+
+Where it looks: the same files as Ctrl+f, so nothing .gitignore names.
+Files that are open are searched as you see them, saved or not. Left
+out are binary files, links and files over 4 MiB; the last line says so
+if there was a big one. It stops at 5000 matches and 100000 files.
+
+You can go on working while it searches a big project: results appear
+as they are found, and Ctrl+c stops it.
+
 ## Change it yourself
 
 - Other keys: `:keys`, find_file, search, search_next, search_prev and
@@ -45,7 +84,11 @@ too (Ctrl+\ first). :s always matches exactly.
   fixed: find_keys[] in src/keymap.c.
 - What ranks first: the enum at the top of src/fuzzy.c (a run of
   letters, the start of a word, a match in the file's name).
-- Folders skipped without git: skip_dir() in src/editor_find.c.
+- Folders skipped without git: skip_dir() in src/project.c.
+- Keys for results: find_uses, result_next and result_prev in `:keys`;
+  what n and p do in the list: results_view_action() in src/results.c.
+- Limits of :grep: the top of src/editor_grep.c; how a result looks:
+  add_row() in src/grep.c, results_line() in src/syntax.c.
 - How many rows it shows: LIST_ROWS in src/editor_find.c; how a row
   looks: src/render_find.c.
 - Colours: search and find_match in src/theme.h.

@@ -15,6 +15,7 @@
 #include "jumps.h"
 #include "editor_term.h"
 #include "lookup.h"
+#include "results.h"
 #include "runner.h"
 #include "wiki.h"
 
@@ -24,24 +25,6 @@ static int word_under_cursor(SoapEditor *ed, char *word, size_t cap)
     if (b && lookup_word_at(buffer_line(b, b->cur.row), b->cur.col, word, cap))
         return 1;
     editor_error(ed, "No identifier under the cursor");
-    return 0;
-}
-
-/* Open `path` (relative to `base` unless absolute) at 1-based line/col. */
-static int jump_to(SoapEditor *ed, const char *base, const char *path, size_t line, size_t col)
-{
-    char full[4200];
-    jumps_record(ed); /* Ctrl+o comes back here */
-    if (path[0] != '/' && base)
-        snprintf(full, sizeof full, "%s/%s", base, path);
-    else
-        snprintf(full, sizeof full, "%s", path);
-    if (editor_open(ed, full, 0) < 0)
-        return -1;
-    Buffer *b = editor_buf(ed);
-    b->cur = (Pos){ line ? line - 1 : 0, col ? col - 1 : 0 };
-    buffer_clamp(b, 0);
-    editor_set_mode(ed, MODE_NORMAL);
     return 0;
 }
 
@@ -76,7 +59,7 @@ void act_goto_def(SoapEditor *ed)
         editor_error(ed, "No definition found for %s", word);
         return;
     }
-    if (jump_to(ed, NULL, path, row + 1, col + 1) == 0)
+    if (jumps_go_to(ed, NULL, path, row + 1, col + 1) == 0)
         editor_msg(ed, "%s:%zu: %s", editor_display_path(ed, path), row + 1, word);
     free(path);
 }
@@ -102,20 +85,12 @@ static void focus_code_pane(SoapEditor *ed)
         layout_focus_pane(&ed->layout, other);
 }
 
-static void follow_output(SoapEditor *ed, const Buffer *b)
+static void follow_term(SoapEditor *ed, const Diagnostic *d)
 {
-    const Line *l = buffer_line(b, b->cur.row);
-    Diagnostic d;
-    if (!parse_diagnostic_line(l->s, l->len, &d)) {
-        editor_error(ed, "Not a file:line diagnostic");
-        return;
-    }
     char dir[4096];
-    const char *from = b->link ? b->link : window_dir(ed, dir, sizeof dir) ? dir : NULL;
-    char *base = from ? strdup(from) : NULL; /* b may be reused by the jump */
+    const char *base = window_dir(ed, dir, sizeof dir) ? dir : NULL;
     focus_code_pane(ed);
-    jump_to(ed, base, d.path, d.line, d.col);
-    free(base);
+    jumps_go_to(ed, base, d->path, d->line, d->col);
 }
 
 static void follow_funcs(SoapEditor *ed, const Buffer *b)
@@ -126,7 +101,7 @@ static void follow_funcs(SoapEditor *ed, const Buffer *b)
     char *path = strdup(b->link);
     focus_code_pane(ed);
     if (path)
-        jump_to(ed, NULL, path, line, 1);
+        jumps_go_to(ed, NULL, path, line, 1);
     free(path);
 }
 
@@ -143,7 +118,7 @@ static void follow_diff(SoapEditor *ed, const Buffer *b)
         return;
     }
     focus_code_pane(ed);
-    jump_to(ed, NULL, path, line, 1);
+    jumps_go_to(ed, NULL, path, line, 1);
 }
 
 /* Enter on a wiki line with a link opens it; returns 0 if there is none. */
@@ -165,9 +140,10 @@ void act_follow(SoapEditor *ed)
         return;
     Diagnostic d;
     const Line *l = buffer_line(b, b->cur.row);
-    if (b->kind == BUF_OUTPUT ||
-        (b->kind == BUF_TERM && parse_diagnostic_line(l->s, l->len, &d)))
-        follow_output(ed, b); /* file:line:col: in :make output or a terminal */
+    if (b->kind == BUF_OUTPUT)
+        results_follow(ed); /* :grep, :make */
+    else if (b->kind == BUF_TERM && parse_diagnostic_line(l->s, l->len, &d))
+        follow_term(ed, &d); /* file:line:col: in a terminal */
     else if (b->kind == BUF_FUNCS)
         follow_funcs(ed, b);
     else if (b->kind == BUF_DIFF)

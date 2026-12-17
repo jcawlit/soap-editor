@@ -12,6 +12,7 @@
 #include "editor.h"
 #include "editor_alert.h"
 #include "editor_changes.h"
+#include "editor_grep.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
 #include "keymap.h"
@@ -200,6 +201,8 @@ static int sleep_ms(const SoapEditor *ed, const Redraw *d)
 {
     if (term_key_pending())
         return 0;
+    if (grep_timeout(ed) == 0)
+        return 0; /* it goes on between the keys */
     int ms = sooner(redraw_wait(ed, d, now_ms()), ai_timeout(ed));
     return sooner(ms, sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
 }
@@ -219,6 +222,7 @@ static void run(SoapEditor *ed)
         d.now |= editor_refresh_tick(ed);
         d.now |= editor_alert_tick(ed, now_ms());
         d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */
+        d.now |= grep_tick(ed);
         if (redraw_wait(ed, &d, now_ms()) == 0) {
             redraw_now(ed);
             d = (Redraw){ .cursor_was_hidden = focused_cursor_hidden(ed) };

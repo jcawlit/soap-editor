@@ -15,6 +15,7 @@
 #include "jumps.h"
 #include "editor_changes.h"
 #include "editor_find.h"
+#include "editor_grep.h"
 #include "editor_git.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
@@ -78,6 +79,7 @@ void editor_free(SoapEditor *ed)
     history_free(&ed->hist[1]);
     jumps_free(ed);
     find_close(ed);
+    grep_free(ed);
     editor_changes_free(ed);
     free(ed->repeat.keys);
     free(ed->repeat.rec);
@@ -232,6 +234,8 @@ int editor_gutter_width(const Buffer *b)
 {
     if (b->kind == BUF_AI_TRANSCRIPT || b->kind == BUF_AI_PROMPT)
         return 1; /* a conversation: only a little air, no line numbers */
+    if (b->query)
+        return 2; /* :grep results: their own numbers, and a mark at the current one */
     int digits = 1;
     for (size_t n = b->nlines; n >= 10; n /= 10)
         digits++;

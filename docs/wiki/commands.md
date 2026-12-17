@@ -48,19 +48,16 @@ the same, and is an error when nothing is selected.
 
 ## :grep — search the whole project
 
-    :grep needle
+    :grep needle             in every file under the sidebar's folder
+    :grep needle -- *.c      only in these files
+    :grep needle -- src/ *.h in this folder, or with this ending
 
-searches every file under the sidebar's top folder for the plain text
-"needle" (not a regex; case always matters). Results open in the output
-window as
+It looks for plain text, not a regex; quotes are not needed, and two
+words are searched as they are. Small letters match any case, a capital
+makes it exact, like /. `*.c` means names in any folder, `src/` all in
+it. If the text itself has " -- " in it, end with " --".
 
-    src/main.c:42:7: the line with needle
-
-Enter on a result opens that spot in the other window (the results stay
-put), Ctrl+o comes back, q closes the results. Skipped: dot folders
-(.git), build/, node_modules/, binary files and files over 4 MiB. At
-most 5000 results. Quotes are not needed: `:grep two words` searches for
-"two words".
+What comes up, and how to go through it with n p Enter: :wiki find.
 
 ## :wa — save everything
 

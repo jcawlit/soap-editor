@@ -11,6 +11,7 @@
 #include "git.h"
 #include "keyconf.h"
 #include "layout.h"
+#include "project.h"
 #include "runner.h"
 #include "theme.h"
 #include "tree.h"
@@ -81,8 +82,7 @@ typedef struct {
 } FindHit;
 
 typedef struct {
-    char **files;       /* malloc'd paths, relative to the sidebar's folder */
-    size_t nfiles, cap;
+    ProjectFiles files;
     FindHit hits[FIND_HITS_MAX]; /* the best matches, best first */
     size_t nhits, total;
     size_t sel;
@@ -174,6 +174,8 @@ typedef struct SoapEditor {
     size_t ins_undo_len;               /*   ...and the state to restore if it completes */
     int ins_dirty, ins_snap_pending;
 
+    struct GrepJob *grep;              /* :grep running (editor_grep.c), or NULL */
+    unsigned long grep_id;             /* the last search's number */
     struct AiSession *ai;              /* AI mode (ai.h); NULL until :ai */
     size_t alert_ws;                   /* the workspace on screen (editor_alert.c) */
     struct {                           /* "." (repeat.c): the keys of a change */

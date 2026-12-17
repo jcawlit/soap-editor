@@ -1,6 +1,7 @@
 /* jumps.c — the jump list. See jumps.h. */
 #include "jumps.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +49,23 @@ void jumps_record(SoapEditor *ed)
     }
     ed->jumps[ed->njumps++] = (Jump){ path, b->cur };
     ed->jump_idx = ed->njumps;
+}
+
+int jumps_go_to(SoapEditor *ed, const char *base, const char *path, size_t line, size_t col)
+{
+    char full[4200];
+    jumps_record(ed); /* Ctrl+o comes back here */
+    if (path[0] != '/' && base)
+        snprintf(full, sizeof full, "%s/%s", base, path);
+    else
+        snprintf(full, sizeof full, "%s", path);
+    if (editor_open(ed, full, 0) < 0)
+        return -1;
+    Buffer *b = editor_buf(ed);
+    b->cur = (Pos){ line ? line - 1 : 0, col ? col - 1 : 0 };
+    buffer_clamp(b, 0);
+    editor_set_mode(ed, MODE_NORMAL);
+    return 0;
 }
 
 /* Show jumps[i]: its file in this window, the cursor where it was. */

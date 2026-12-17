@@ -193,6 +193,7 @@ static int show_output(SoapEditor *ed, char *const argv[], const char *dir, cons
     if (!b)
         return -1;
     cursor_to_first_diagnostic(b);
+    ed->search_on = 0; /* n is the next error now (results.c) */
     layout_sync(&ed->layout);
     editor_set_mode(ed, MODE_NORMAL);
     return 0;

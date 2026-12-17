@@ -285,7 +285,7 @@ static void test_finder(void)
     ed->screen_rows = 24;
     ed->screen_cols = 100;
     command(ed, "find");
-    CHECK(ed->mode == MODE_FIND && ed->find.nfiles == 3 && ed->find.nhits == 3);
+    CHECK(ed->mode == MODE_FIND && ed->find.files.n == 3 && ed->find.nhits == 3);
     type(ed, "bet");
     CHECK(ed->find.nhits == 1);
     ABuf ab = { 0 };
@@ -300,14 +300,14 @@ static void test_finder(void)
     ed->mode = MODE_FIND;
     free(ab.data);
     keymap_handle(ed, KEY_ENTER);
-    CHECK(ed->mode == MODE_NORMAL && ed->find.nfiles == 0 && editor_buf(ed));
+    CHECK(ed->mode == MODE_NORMAL && ed->find.files.n == 0 && editor_buf(ed));
     CHECK_STR(now(ed), "beta");
     keymap_handle(ed, CTRL_KEY('f'));
     type(ed, "zzzz");
     keymap_handle(ed, KEY_ENTER);                /* nothing matches: stay */
     CHECK(ed->mode == MODE_FIND && ed->find.nhits == 0);
     keymap_handle(ed, KEY_ESC);
-    CHECK(ed->mode == MODE_NORMAL && !ed->find.files);
+    CHECK(ed->mode == MODE_NORMAL && !ed->find.files.n);
     command(ed, "find .c");
     size_t first = ed->find.hits[0].file;
     keymap_handle(ed, KEY_DOWN);

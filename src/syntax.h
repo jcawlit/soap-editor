@@ -45,7 +45,8 @@ typedef struct SyntaxDef {
     int rules;                    /* SYN_*: whole-line rules instead of the above */
 } SyntaxDef;
 
-enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4, SYN_MD_CHAT = 5 };
+enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4, SYN_MD_CHAT = 5,
+       SYN_RESULTS = 6 };
 #define SYNTAX_LANGS_MAX 14
 
 const SyntaxDef *syntax_for_path(const char *path);
@@ -56,7 +57,7 @@ long syntax_fence_language(const char *info, size_t len); /* ```js -> its index,
 /* Text to read, whose long lines wrap at words: Markdown and the wiki. */
 static inline int syntax_is_prose(const SyntaxDef *d)
 {
-    return d && d->rules && d->rules != SYN_DIFF;
+    return d && d->rules && d->rules != SYN_DIFF && d->rules != SYN_RESULTS;
 }
 
 /* syntax_md.c: one Markdown line. `state` is carried from line to line like

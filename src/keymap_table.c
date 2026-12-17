@@ -5,6 +5,8 @@
 #include "actions.h"
 #include "editor_changes.h"
 #include "editor_find.h"
+#include "editor_grep.h"
+#include "results.h"
 
 #define N KM_BIT(KM_NORMAL)
 #define V KM_BIT(KM_VISUAL)
@@ -74,6 +76,9 @@ static const KeyActionDef actions[] = {
     { "find_file",      act_find_file,          N | T | LATER, "C-f", "Find a file by a few letters of its name" },
     { "man_lookup",     act_lookup_man,         N,     "K",        "man page for the word under cursor" },
     { "goto_definition", act_goto_def,          N,     "gd",       "Go to C definition" },
+    { "find_uses",      act_find_uses,          N | LATER, "gr",   "Every use of the word under the cursor, in all files" },
+    { "result_next",    act_result_next,        N | T | LATER, "M-n", "Next :grep / gr / :make result (in the list: n)" },
+    { "result_prev",    act_result_prev,        N | T | LATER, "M-p", "Previous result (in the list: p)" },
     { "follow",         act_follow,             N,     "Enter",    "Jump from :funcs / *output* line; AI Prompt: send" },
     { "goto_file",      act_goto_file,          N | LATER, "gf",   "From a diff (git's or the AI's): the file, at this line" },
     { "close_tool",     act_close_tool,         N,     "q",        "Close a read-only window (wiki: go back)" },
@@ -98,7 +103,7 @@ static const KeyActionDef actions[] = {
     { "window_prev",    act_window_prev,        N | T, "",         "Previous window (no key by default)" },
     { "workspace_next", act_ws_next,            N | T, "Tab gt",   "Next workspace" },
     { "workspace_prev", act_ws_prev,            N | T, "S-Tab gT", "Previous workspace" },
-    { "quit_hint",      act_quit_hint,          N | T, "C-c",      "Stop the AI and its command; else: how to quit" },
+    { "quit_hint",      act_quit_hint,          N | T, "C-c",      "Stop the AI and its command, or :grep; else: how to quit" },
     { "ai_send",        act_ai_send,            N | LATER, "gas",  "AI: send the Prompt (Enter in it does too)" },
     { "ai_mode",        act_ai_mode,            N | LATER, "gam",  "AI: switch between STAGE (edits you review) and PLAN" },
     { "ai_context",     act_ai_context,         N | LATER, "gac",  "AI: what is pinned: dd drops one, q closes" },

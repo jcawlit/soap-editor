@@ -136,7 +136,10 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     commands.c        the : command table, :w :wa :q :e :vs :keys ...
     commands_tools.c  :funcs :make :run :term :tabterm :wiki
     commands_files.c  :create :rename :delete, sidebar a r d R
-    commands_grep.c   :grep (built in, no grep program needed)
+    editor_grep.c     :grep and gr: the search, run in short slices
+    grep.c            finding text, the lines of the list (pure)
+    results.c         n p Enter Alt+n Alt+p: going through results
+    project.c         the project's files, for Ctrl+f and :grep
     commands_text.c   :s and :42
     commands_ws.c     :ws / :workspace
     editor_git.c      git in the sidebar: runs status / add / reset /
@@ -169,7 +172,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     tests/test.h      CHECK, CHECK_STR, RUN and the helpers
     tests/test_main.c most tests, main()
     tests/test_editing.c  operators, motions, r R J P, history, jumps,
-                      :grep, :wa, file ops, paste, clipboard
+                      :wa, file ops, paste, clipboard
+    tests/test_grep.c :grep, gr, going through results
     tests/test_features.c  search, ".", blocks, finder, change marks,
                       paths, wrap, languages, alerts, paint
     tests/test_ai.c   the pure parts of AI mode

@@ -151,7 +151,9 @@ commands.
 
     /text Enter    find forward as you type; n next, N previous, Esc
                    stops the highlighting (:wiki find)
-    :grep text     search every file in the project (:wiki commands)
+    :grep text     search every file in the project (:wiki find)
+    gr             every use of the word under the cursor
+    Alt+n Alt+p    next / previous result of :grep, gr or :make
     :s/old/new/g   replace on this line
     v or V, then :s/old/new/g   replace in the selection only
     :%s/old/new/g  replace in the whole file (drop g: first match per line)

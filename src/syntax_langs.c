@@ -104,6 +104,8 @@ static const SyntaxDef languages[] = {
       .rules = SYN_MD_WIKI },
     { .name = "wiki-list", .match = none, .keywords = none, .types = none,
       .rules = SYN_MD_WIKI_LIST },
+    { .name = "results", .match = none, .keywords = none, .types = none,
+      .rules = SYN_RESULTS },
     { .name = "chat", .match = none, .keywords = none, .types = none,
       .rules = SYN_MD_CHAT },
 };

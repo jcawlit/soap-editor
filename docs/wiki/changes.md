@@ -3,6 +3,17 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-16 — a better :grep, gr, and keys to go through results
+
+- `:grep text` lists results by file. Small letters now match any case;
+  `:grep text -- *.c src/` searches only those files. See :wiki find
+- It skips what .gitignore names, finds edits that are not saved yet,
+  and searches big projects in the background (Ctrl+c stops it). See
+  :wiki find
+- gr lists every use of the word under the cursor. See :wiki find
+- n and p in the list show the next / previous result beside it; Alt+n
+  and Alt+p do it from any window, for :make errors too. See :wiki find
+
 ## 2026-12-16 — AI mode: chat with a model
 
 - `:ai` opens a workspace to talk to a language model (OpenRouter or any

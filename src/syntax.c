@@ -5,6 +5,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "grep.h"
+
 #define STATE_MULTI 2 /* line state: 0, 1 = in a block comment, 2 + k = in multi[k] */
 
 /* ---- tokenizer -------------------------------------------------------------------- */
@@ -77,6 +79,20 @@ static int diff_line(const char *s, size_t len, unsigned char *out)
     return 0;
 }
 
+/* A line of :grep's results (grep.c): a file's name, a numbered line, or
+ * the summary in [ ] at the end. */
+static int results_line(const char *s, size_t len, unsigned char *out)
+{
+    size_t line, text = grep_row(s, len, &line);
+    if (text != GREP_NONE) {
+        mark(out, 0, text, TOK_COMMENT);
+        mark(out, text, len, TOK_NORMAL);
+    } else {
+        mark(out, 0, len, len && s[0] == '[' && s[len - 1] == ']' ? TOK_COMMENT : TOK_HEADING);
+    }
+    return 0;
+}
+
 /* Which multi-line string starts at i? Its index in d->multi, or -1. */
 static int multi_at(const SyntaxDef *d, const char *s, size_t len, size_t i)
 {
@@ -116,6 +132,8 @@ int syntax_tokenize_line(const SyntaxDef *d, const char *s, size_t len, int in_c
 {
     if (d->rules == SYN_DIFF)
         return diff_line(s, len, out);
+    if (d->rules == SYN_RESULTS)
+        return results_line(s, len, out);
     if (d->rules)
         return syntax_md_line(d, s, len, in_comment, out);
     size_t i = 0;

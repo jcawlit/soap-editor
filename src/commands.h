@@ -30,7 +30,7 @@ int cmd_run(SoapEditor *ed, const CmdArgs *a);
 int cmd_term(SoapEditor *ed, const CmdArgs *a);
 int cmd_tabterm(SoapEditor *ed, const CmdArgs *a);
 int cmd_wiki(SoapEditor *ed, const CmdArgs *a);
-/* commands_files.c, commands_grep.c */
+/* commands_files.c, editor_grep.c */
 int cmd_create(SoapEditor *ed, const CmdArgs *a);
 int cmd_rename(SoapEditor *ed, const CmdArgs *a);
 int cmd_delete(SoapEditor *ed, const CmdArgs *a);

@@ -19,6 +19,7 @@
 #include "jumps.h"
 #include "operator.h"
 #include "repeat.h"
+#include "results.h"
 #include "term.h"
 
 /* The ':'/'/' prompt keys are fixed (not in keys.conf). */
@@ -273,7 +274,7 @@ static void dispatch(SoapEditor *ed, int key)
         ed->npending = 0;
         if (ed->op)
             operator_motion(ed, fn);
-        else if (!ai_view_action(ed, fn))
+        else if (!ai_view_action(ed, fn) && !results_view_action(ed, fn))
             keymap_run(ed, fn);
         return;
     }

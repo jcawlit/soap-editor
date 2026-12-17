@@ -2,6 +2,7 @@
 
     K          man page for the word under the cursor (e.g. on printf)
     gd         go to the C definition of the word under the cursor
+    gr         list every use of it in the project (:wiki find)
     :funcs     list the C functions in this file; Enter jumps to one
     =          (VISUAL) reindent the selected lines
     ==         reindent this line; 10== reindents 10 lines

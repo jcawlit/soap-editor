@@ -269,7 +269,7 @@ static const Command commands[] = {
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
     { "s",      cmd_substitute, "Replace on the line / selection; :%s whole file", 1 },
-    { "grep",   cmd_grep,       "Search all files: :grep text; Enter jumps",  0 },
+    { "grep",   cmd_grep,       "Search all files: :grep text, :grep text -- *.c",  0 },
     { "find",   cmd_find,       "Find a file by a few letters: :find [text]", 0 },
     { "create", cmd_create,     "New file (or folder/): :create path",        0 },
     { "rename", cmd_rename,     "Rename or move: :rename old new",            0 },

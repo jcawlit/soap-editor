@@ -10,4 +10,8 @@
 void jumps_record(SoapEditor *ed);  /* remember the cursor (files only) */
 void jumps_free(SoapEditor *ed);
 
+/* Open `path` (relative to `base` unless absolute) at a 1-based line and
+ * column, and remember where that started. 0, or -1 + message. */
+int jumps_go_to(SoapEditor *ed, const char *base, const char *path, size_t line, size_t col);
+
 #endif

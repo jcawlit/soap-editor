@@ -53,6 +53,7 @@ typedef enum { DISK_SAME, DISK_CHANGED, DISK_GONE } DiskState;
 /* Do we have the committed version of the file? */
 typedef enum { BASE_UNKNOWN, BASE_NONE, BASE_READY } BaseState;
 
+struct GrepQuery; /* grep.h */
 struct SyntaxDef; /* opaque here: only syntax.c and the renderer look inside */
 
 typedef struct Buffer {
@@ -71,6 +72,8 @@ typedef struct Buffer {
     BufKind kind;
     int readonly;
     char *link;       /* scratch buffers: the file/dir their lines refer to */
+    struct GrepQuery *query; /* a list of :grep results: what was searched, owned */
+    size_t result_row; /* BUF_OUTPUT: the row opened last + 1; 0 = none (results.c) */
     const struct SyntaxDef *syntax; /* NULL = no highlighting */
     size_t hl_valid;  /* lines[0..hl_valid) have a valid in_comment */
     char *base;       /* the file as last committed (editor_changes.c), owned */

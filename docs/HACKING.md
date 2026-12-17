@@ -49,7 +49,10 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
 | `commands_files.c` | `:create`, `:rename`, `:delete` and the sidebar keys `a r d R` that pre-fill them in the `:` prompt | Drawing |
 | `commands_text.c` | `:s` (line, selection or whole file), `:42`, skipping `'<,'>` | Key handling |
-| `commands_grep.c` | `:grep`: a built-in recursive literal search whose `path:line:col:` results go to the `*output*` window | Key handling |
+| `project.c` | The project's files: `git ls-files`, or a walk without git | Who asks (finder, `:grep`) |
+| `grep.c` | The query of `:grep` / `gr`, finding it (Horspool), writing and reading the lines of the results list. Pure | Files, windows |
+| `editor_grep.c` | The search job (`ed->grep`): reads open Buffers or the disk, a slice per turn of the event loop, adds results to its window | Moving through them |
+| `results.c` | Going through a `BUF_OUTPUT` list: `Enter`, `n p` in it, `Alt+n` / `Alt+p` from anywhere | Searching |
 | `keymap_table.c` | The remappable action table and the lockout `required[]` rules (the keys.conf "schema") | Dispatch |
 | `keymap.c`, `keymap_conf.c` | Dispatch: counts, INSERT/TERM sequences, operator-pending (`ed->op`), keys that wait for a character (`ed->await`), the jump list hook, the fixed prompt keys; `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
 | `operator.c` | `d c y` + a motion or text object, `D`, `C`, and `operator_apply()` used by visual `c` | Key lookup |
@@ -286,9 +289,15 @@ and call `run_tool()`.
   `i`/`a` right after an operator start a text object
   (`motion_text_object()` in `textobj.c`); in VISUAL they select one.
 - **Jumps.** `keymap_run()` records the start of `is_jump()` actions
-  (`gg G n N % /`) when the row really changed; `jump_to()` in
-  `actions_tools.c` (gd, Enter on `:grep` / `:make` lines) records before
-  opening. Entries are a path + position, so `Ctrl+o` reopens files.
+  (`gg G n N % /`) when the row really changed; `jumps_go_to()`
+  (gd, results of `:grep` / `:make`) records before opening. Entries are a path + position, so `Ctrl+o` reopens files.
+- **Searching.** `grep_start()` works for 80 ms, so a small project is done
+  before the command returns and a search without a match opens no window.
+  The rest runs in `grep_tick()`, 10 ms per turn of the loop (`sleep_ms()`
+  is 0 meanwhile). The results Buffer owns a copy of its `GrepQuery`
+  (`b->query`): its `id` tells the job whether the window still shows its
+  list, and the renderer marks the matches with it. Rows hold no column;
+  `results.c` finds it again in the line when it opens one.
 - **History.** `act_prompt_submit()` adds the line to `ed->hist[0]` (`:`)
   or `[1]` (`/`); `Up` / `Down` are fixed prompt keys (history.c).
 - **Clipboard and paste.** Yank paths call `editor_clip_register()`, which
@@ -418,7 +427,8 @@ Every `tests/*.c` file is compiled into one dependency-free test binary.
 `tests/test.h` has `CHECK(cond)`, `CHECK_STR(got, want)`, `RUN()` and the
 shared helpers; `tests/test_main.c` has `main()` and most tests;
 `tests/test_editing.c` covers operators, motions, editing keys, history,
-jumps, `:grep`, `:wa`, file operations, paste and the clipboard;
+jumps, `:wa`, file operations, paste and the clipboard;
+`tests/test_grep.c` covers `:grep`, `gr` and going through results;
 `tests/test_features.c` covers search, `.`, block moves, the finder, change
 marks, window paths, wrapping, languages, alerts and painting;
 `tests/test_git.c` covers git, background jobs and files changing on disk;

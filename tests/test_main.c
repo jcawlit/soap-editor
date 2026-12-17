@@ -2543,6 +2543,7 @@ int main(void)
     RUN(test_pty_keys_resize_hangup);
     RUN(test_term_tabs);
     run_editing_tests();
+    run_grep_tests();
     run_git_tests();
     run_feature_tests();
     run_ai_tests();

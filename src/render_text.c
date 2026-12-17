@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "grep.h"
 #include "linediff.h"
 #include "render.h"
 #include "search.h"
@@ -120,15 +121,19 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
         return;
     }
     char num[32];
-    if (at->start || gw < 3) /* the line goes on, or this window has no numbers */
+    if (b->query) /* the result in question, also while the focus is elsewhere */
+        snprintf(num, sizeof num, "%s", row == t->cur.row ? "▸" : " ");
+    else if (at->start || gw < 3) /* the line goes on, or this window has no numbers */
         snprintf(num, sizeof num, "%*s", gw, "");
     else
         snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);
     const Workspace *ws = layout_ws(&ed->layout);
     int focused = pane == ws->active && !editor_sidebar_focused(ed);
-    ab_puts(ab, focused && row == t->cur.row ? th->line_nr_cur : th->line_nr);
+    ab_puts(ab, (focused || b->kind == BUF_OUTPUT) && row == t->cur.row ? th->line_nr_cur : th->line_nr);
     int mark = row < b->nmarks ? b->marks[row] : LINE_SAME;
-    ab_put_clipped(ab, num, mark && gw > 1 ? gw - 1 : gw);
+    int put = ab_put_clipped(ab, num, mark && gw > 1 ? gw - 1 : gw);
+    if (b->query)
+        ab_pad(ab, gw - put);
     if (mark && gw > 1) { /* changed since the commit: in the gap before the text */
         ab_puts(ab, mark == LINE_ADDED ? th->syn_add : mark == LINE_CHANGED ? th->syn_changed
                                                                             : th->syn_del);
@@ -144,9 +149,12 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
     if (b->syntax && row < b->hl_valid && l->len && (toks = malloc(l->len)))
         syntax_tokenize_line(b->syntax, l->s, l->len, l->in_comment, toks);
     const char *pat = editor_search_pattern(ed);
-    unsigned char *hits = pat && l->len ? malloc(l->len) : NULL; /* 1 = matches; freed below */
-    if (hits)
+    /* 1 = matches; freed below */
+    unsigned char *hits = (pat || b->query) && l->len ? calloc(1, l->len) : NULL;
+    if (hits && pat)
         search_mark_line(l, pat, hits);
+    if (hits && b->query)
+        grep_mark_row(b->query, l->s, l->len, hits);
     int width = w - gw, wraps = editor_wraps(b);
     TextRow part = { .line = l, .row = row, .from = at->start, .to = l->len,
                      .coloff = t->coloff, .sel = has_sel ? &sel : NULL, .toks = toks,

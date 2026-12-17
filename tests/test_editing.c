@@ -307,11 +307,10 @@ static void test_grep_and_files(void)
     command(ed, "grep needle");
     Buffer *out = editor_buf(ed);
     CHECK(out && out->kind == BUF_OUTPUT);
-    CHECK_STR(out->lines[1].s, "notes.txt:2:5: hay needle hay");
-    CHECK_STR(out->lines[2].s, "src/a.c:1:5: int needle;");
-    CHECK_STR(out->lines[3].s, "src/a.c:3:3:   needle();");
-    CHECK(strstr(out->lines[4].s, "3 matches in 2 files") != NULL); /* .git skipped */
-    out->cur.row = 3;
+    CHECK_STR(text_of(out), "grep needle\nnotes.txt  (1)\n     2  hay needle hay\nsrc/a.c  (2)\n"
+                            "     1  int needle;\n     3    needle();\n"
+                            "[3 matches in 2 files]"); /* .git skipped */
+    out->cur.row = 5;
     keymap_handle(ed, KEY_ENTER);                       /* jumps into src/a.c */
     Buffer *a = editor_buf(ed);
     CHECK(a && strstr(a->path, "a.c") && a->cur.row == 2 && a->cur.col == 2);

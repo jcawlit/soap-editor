@@ -108,6 +108,7 @@ void buffer_free(Buffer *b)
     free(b->base);
     free(b->marks);
     free(b->link);
+    free(b->query);
     buffer_undo_clear(b);
     free(b);
 }
