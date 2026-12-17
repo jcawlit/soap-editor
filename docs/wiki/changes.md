@@ -8,6 +8,8 @@ you change something you can see or use (:wiki wiki shows how).
 - In the Prompt, Enter sends also while you type; \ Enter, Ctrl+j and
   Alt+Enter make a new line. /land, /drop, /compact, /model and /term
   join /go and /run. See :wiki ai
+- In the AI's diff, L lands all that is left and X drops it all (it
+  asks first). See :wiki ai
 
 ## 2026-12-17 — AI mode: missions and a scoped shell
 

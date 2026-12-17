@@ -153,8 +153,9 @@ bar counts what is waiting (4hunks). `:ai diff` shows it:
                    Prompt and you go on typing there
     gf, Enter      open your file at this line; :ai diff comes back
     q              close the window; nothing is lost
-    gal            accept everything: :ai land
-    gax, gax       drop everything: :ai drop
+    L, gal         land everything that is left: :ai land, /land
+    X X, gax gax   drop everything, asking first: :ai drop, /drop;
+                   :ai! drop does not ask
 
 What you accept is written into your files on disk, and open windows
 follow. It is not staged: look at it with `git diff`, or in the sidebar.

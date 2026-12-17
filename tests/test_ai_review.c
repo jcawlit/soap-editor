@@ -104,6 +104,45 @@ static void test_review_keys(void)
     finish(ed);
 }
 
+/* Guided review: L lands all that is left, after a hunk or two; X drops
+ * it all, asking first; :ai! drop does not ask. */
+static void test_review_land_drop(void)
+{
+    SoapEditor *ed = reviewing();
+    CHECK(drawn(ed, "L:land all") || has(ed->msg, "L land all"));
+    type(ed, "]c");
+    type(ed, "a");                                       /* one hunk, then the rest */
+    CHECK(ed->ai->hunks == 1 && has(read_file(IN_REPO("code.c")), "\n11\n"));
+    type(ed, "L");
+    CHECK(!ed->msg_error && ed->ai->hunks == 0 && ed->ai->changes.n == 0);
+    CHECK_STR(read_file(IN_REPO("code.c")), "1\ntwo\nmore\n3\n4\n5\n6\n7\n8\n9\n10\n12\n");
+    CHECK_STR(git_says(tmp_path("repo"), "status", "--porcelain", NULL), " M code.c");
+    finish(ed);
+
+    ed = reviewing();                                    /* all at once */
+    type(ed, "L");
+    CHECK(ed->ai->hunks == 0);
+    CHECK_STR(read_file(IN_REPO("code.c")), "1\ntwo\nmore\n3\n4\n5\n6\n7\n8\n9\n10\n12\n");
+    finish(ed);
+
+    ed = reviewing();
+    type(ed, "X");                                       /* it asks first */
+    CHECK(has(ed->msg, "once more") && ed->ai->hunks == 2);
+    type(ed, "X");
+    CHECK(has(ed->msg, "Dropped") && ed->ai->hunks == 0 && ed->ai->work.kind == AI_WT_NONE);
+    CHECK_STR(read_file(IN_REPO("code.c")), TEN);
+    layout_focus_pane(&ed->layout, 0);
+    type(ed, "L");                                       /* elsewhere: only a hint */
+    CHECK(has(ed->msg, "in its diff"));
+    finish(ed);
+
+    ed = reviewing();
+    command(ed, "ai! drop");                             /* without asking */
+    CHECK(has(ed->msg, "Dropped") && ed->ai->work.kind == AI_WT_NONE);
+    CHECK_STR(read_file(IN_REPO("code.c")), TEN);
+    finish(ed);
+}
+
 static void test_review_file_and_goto(void)
 {
     SoapEditor *ed = reviewing();
@@ -376,6 +415,7 @@ static void test_review_without_git(void)
 void run_ai_review_tests(void)
 {
     RUN(test_review_keys);
+    RUN(test_review_land_drop);
     RUN(test_review_file_and_goto);
     RUN(test_review_conflicts);
     RUN(test_review_new_and_odd_files);

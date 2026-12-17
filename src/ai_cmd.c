@@ -182,5 +182,26 @@ void act_ai_drop(SoapEditor *ed)
         editor_msg(ed, ":ai opens AI mode");
 }
 
+/* L and X: only in the diff window, where they are what gal and gax are. */
+static int in_review(SoapEditor *ed)
+{
+    if (ed->ai && layout_buf(&ed->layout) == ed->ai->diff)
+        return 1;
+    editor_msg(ed, "L and X land and drop the AI's edits in its diff (:ai diff)");
+    return 0;
+}
+
+void act_ai_review_land(SoapEditor *ed)
+{
+    if (in_review(ed))
+        ai_land(ed);
+}
+
+void act_ai_review_drop(SoapEditor *ed)
+{
+    if (in_review(ed))
+        ai_drop(ed, 0);
+}
+
 /* In NORMAL and the sidebar, Ctrl+c is act_quit_hint(), which stops it too. */
 void act_ai_stop(SoapEditor *ed) { ai_interrupt(ed); }

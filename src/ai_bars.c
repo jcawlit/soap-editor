@@ -2,6 +2,7 @@
  * the keys of the Prompt and the diff, whether an answer is coming, the model. Only reads the
  * state. See ai_ui.h. */
 #include <stdio.h>
+#include <string.h>
 
 #include "ai.h"
 #include "ai_ui.h"
@@ -47,6 +48,10 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
     } else if (ai && b && b == ai->diff && ai->hunks) {
         key_hint(ed, "append", "accept", first, sizeof first);
         key_hint(ed, "delete_char", "reject", more, sizeof more);
+        char land[32] = "";
+        key_hint(ed, "ai_review_land", "land all", land, sizeof land);
+        if (land[0] && strlen(more) + 3 + strlen(land) < sizeof more)
+            snprintf(more + strlen(more), sizeof more - strlen(more), " · %s", land);
     }
     int need = 1 + utf8_columns(first); /* whole parts only: no "Enter:se" */
     if (!first[0] || need > room)

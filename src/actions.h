@@ -154,6 +154,8 @@ void act_git_diff(SoapEditor *ed);
 /* AI mode (ai_cmd.c, ai_views.c) */
 void act_ai_land(SoapEditor *ed);
 void act_ai_drop(SoapEditor *ed);
+void act_ai_review_land(SoapEditor *ed); /* L, in the AI's diff */
+void act_ai_review_drop(SoapEditor *ed); /* X, in the AI's diff */
 void act_ai_send(SoapEditor *ed);           /* gas; Enter in the Prompt */
 void act_ai_stop(SoapEditor *ed);           /* Ctrl+c in INSERT */
 void act_ai_mode(SoapEditor *ed);           /* gam: SCOPE or RUN, and its window */

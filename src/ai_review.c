@@ -313,7 +313,7 @@ int ai_review_show(SoapEditor *ed)
     editor_set_mode(ed, MODE_NORMAL);
     if (ai->hunks)
         editor_msg(ed, "%zu to review  ·  a accept  x reject  r reject + say why  A whole file  "
-                       "]c next", ai->hunks);
+                       "]c next  ·  L land all  X drop all", ai->hunks);
     else
         editor_msg(ed, "No edits are waiting for your review  ·  q closes");
     return 0;
