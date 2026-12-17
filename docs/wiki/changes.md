@@ -7,6 +7,8 @@ you change something you can see or use (:wiki wiki shows how).
 
 - Black or dark text in a terminal is lightened until you can read it
   on the background. See :wiki terminal
+- soap started in a soap terminal opens with its sidebar hidden
+  (Ctrl+b shows it). See :wiki terminal
 
 ## 2026-12-17 — AI mode: the Flight Deck
 

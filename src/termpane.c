@@ -26,6 +26,10 @@ static void child(char *const argv[], const char *cwd)
     if (cwd && chdir(cwd) < 0)
         dprintf(STDERR_FILENO, "soap: cannot cd to %s: %s\r\n", cwd, strerror(errno));
     setenv("TERM", "xterm-256color", 1);
+    const char *lv = getenv("SOAP_LEVEL"); /* soap inside soap starts quieter */
+    char level[16];
+    snprintf(level, sizeof level, "%d", (lv ? atoi(lv) : 0) + 1);
+    setenv("SOAP_LEVEL", level, 1);
     unsetenv("COLUMNS");
     unsetenv("LINES");
     execvp(argv[0], argv);

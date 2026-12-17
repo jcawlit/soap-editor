@@ -1616,6 +1616,23 @@ static int pump_until_text(TermPane *tp, int row, const char *want)
     return strstr(vt_row(&tp->vt, row), want) != NULL;
 }
 
+/* A terminal's programs see SOAP_LEVEL, one more than soap's own. */
+static void test_pty_soap_level(void)
+{
+    char sh[] = "sh", c[] = "-c", script[] = "printf 'L%s.' \"$SOAP_LEVEL\"";
+    char *argv[] = { sh, c, script, NULL };
+    TermPane *tp = termpane_spawn(argv, g_tmp, 5, 30);
+    CHECK(tp != NULL);
+    if (!tp)
+        return;
+    const char *lv = getenv("SOAP_LEVEL");
+    char want[32];
+    snprintf(want, sizeof want, "L%d.", (lv ? atoi(lv) : 0) + 1);
+    CHECK(pump_until_text(tp, 0, want));
+    termpane_free(tp);
+    CHECK(no_children());
+}
+
 static void test_pty_spawn_exit(void)
 {
     char sh[] = "sh", c[] = "-c", script[] = "printf 'hi \\033[32mgreen\\033[0m'; exit 3";
@@ -2541,6 +2558,7 @@ int main(void)
     RUN(test_vterm_wrap_scroll);
     RUN(test_vterm_resize);
     RUN(test_pty_spawn_exit);
+    RUN(test_pty_soap_level);
     RUN(test_pty_keys_resize_hangup);
     RUN(test_term_tabs);
     run_editing_tests();

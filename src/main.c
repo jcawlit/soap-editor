@@ -288,6 +288,8 @@ int main(int argc, char **argv)
         return 1;
     }
     keymap_load_user_config(ed); /* on errors: built-in keys + status message */
+    if (getenv("SOAP_LEVEL"))   /* inside a soap terminal: the outer soap has a sidebar */
+        ed->sidebar_visible = 0;
     if (term_enable_raw() < 0) {
         fprintf(stderr, "soap: cannot set up the terminal: %s\n", strerror(errno));
         editor_free(ed);

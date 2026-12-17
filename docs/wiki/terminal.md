@@ -102,7 +102,9 @@ but costs no drawing.
 ## soap inside soap
 
 Running soap in a terminal window works and keeps its colours (the
-terminal passes 24-bit colour through). It is a full soap with its own
-sidebar; Ctrl+b hides that if the window is narrow. Keys go to the inner
+terminal passes 24-bit colour through). It is a full soap, but it starts
+with its sidebar hidden: the outer one already has one. Ctrl+b shows it.
+(Programs in a soap terminal see SOAP_LEVEL=1, or 2 one soap deeper.)
+Keys go to the inner
 soap, except the ones soap catches in a terminal (Ctrl+h/j/k/l, Alt+h/j/k/l,
 Ctrl+\): those act on the outer one.
