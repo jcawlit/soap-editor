@@ -25,14 +25,17 @@ background) just enough to read. The hue stays.
 
 ## Getting out (and back)
 
-    Ctrl+h/j/k/l      move to the window left / below / above / right
-    Alt+h/j/k/l       move the terminal window itself (:wiki windows)
+    Alt+h/j/k/l       go to the window left / below / above / right
+                      (Ctrl+h/j/k/l too)
+    Alt+o  Alt+1..9   the window before this one; a workspace
+    Alt+z             the terminal on the whole screen, and back
+    Alt+Shift+h/j/k/l move the terminal window itself (:wiki windows)
     Ctrl+\            stay on the terminal but switch to NORMAL
     i or a            (in NORMAL on a terminal) type into it again
     :q                close the terminal and end its shell
 
-Moving onto a terminal with Ctrl+h/j/k/l leaves you in NORMAL, so you
-can pass over it to another window. Press i to type into it.
+Coming back to a terminal you were typing into, you type into it again
+at once. If you left it in NORMAL (Ctrl+\), press i to type.
 When the program exits the window says so; q or :q closes it.
 
 To leave a terminal, use Ctrl+\ (or Ctrl+h/j/k/l). A letter sequence
@@ -111,5 +114,5 @@ terminal passes 24-bit colour through). It is a full soap, but it starts
 with its sidebar hidden: the outer one already has one. Ctrl+b shows it.
 (Programs in a soap terminal see SOAP_LEVEL=1, or 2 one soap deeper.)
 Keys go to the inner
-soap, except the ones soap catches in a terminal (Ctrl+h/j/k/l, Alt+h/j/k/l,
-Ctrl+\): those act on the outer one.
+soap, except the ones soap catches in a terminal (Ctrl+h/j/k/l, Alt+h/j/k/l, with Shift too,
+Alt+o, Alt+z, Alt+1..9, Ctrl+\): those act on the outer one.

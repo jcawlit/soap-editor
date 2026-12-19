@@ -61,7 +61,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `history.c`, `jumps.c` | `:` / `/` prompt history (Up/Down); the jump list (`Ctrl+o` / `Ctrl+p`) | Drawing |
 | `clipboard.c` | Copying yanks to the system clipboard: `wl-copy`, `xclip`, `xsel`, `clip.exe` via fork + execvp, else an OSC 52 escape | Editor state |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
-| `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_search.c`, `actions_block.c`, `actions_ui.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
+| `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_search.c`, `actions_block.c`, `actions_ui.c`, `actions_focus.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_focus.c`: windows, workspaces, zoom; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
 | `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |
 | `syntax.c`, `syntax_langs.c` | Highlighting: one `SyntaxDef` row per language (`syntax_langs.c`), a pure line tokenizer, and the per-line `in_comment` state | Drawing, files |
 | `wiki.c` | `:wiki` text: page index, pages (with live `{{keys}}` / `{{commands}}` tables), search, links. Pages are `docs/wiki/*.md`, compiled in by `tools/wikigen.c` | Editor state, I/O |
@@ -152,13 +152,15 @@ order. Sizes are weights: `Workspace.width[col]` per column and
 
 `layout_tile.c` is pure and does all the arranging: `tile_insert()` (where
 a new pane goes; `SPLIT_AUTO` = beside while there is one column, else
-below), `tile_move()` (Alt+h/j/k/l), `tile_resize()` (`< > + -`, one step
+below), `tile_move()` (Alt+Shift+h/j/k/l), `tile_resize()` (`< > + -`, one step
 = 1/20, nothing below 1/8), `tile_remove()` and `tile_rects()`.
 `editor_geometry()` turns the rectangles into `Geometry.pane_x/y/w/h`; the
 renderer draws row by row, and on each row every column shows the pane
 whose rectangle covers it, so a stacked pane's title bar is the divider.
-`focus_dir()` (Ctrl+h/j/k/l) only looks at rectangles, so it needs no
-knowledge of columns.
+`focus_dir()` (Alt or Ctrl + h/j/k/l) only looks at rectangles, so it needs no
+knowledge of columns. `Workspace.zoom` makes `editor_geometry()` give the
+active pane the whole screen and the others 0 x 0; any change of the
+arrangement clears it.
 
 Alt keys: `term.c` reports ESC+key as `KEY_ALT(key)` only when both bytes
 arrive together (a person typing Esc then a key leaves a gap). An Alt key
@@ -214,7 +216,9 @@ output, so the mark of a row is a few binary searches.
   `ed->keys` and the file I/O. Rows whose modes include `KM_OPERATOR`
   (`d c y`) may be a prefix of other bindings (`dd`): `check_conflicts()`
   skips them, because the operator itself handles the next key. `keymap_apply_text()` loads into a
-  temporary `KeyConf` and copies it into `ed->keys` only if validation passes.
+  temporary `KeyConf` and copies it into `ed->keys` only if validation passes. At startup `apply_good_lines()`
+  blanks a line that fails and tries again. A new row needs `KM_LATER`, so that its
+  default keys yield to keys an older file already uses.
 - `commands.c` implements `:keys` and `:keys reset`. After `:w`/`:wq` it also
   calls `reload_keys()` when the saved file is `keys.conf`.
   The `[commands]` reference section is generated from the `commands[]` table,
@@ -347,8 +351,9 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   `layout_free()` call `termpane_free()`, which sends SIGHUP to the session,
   closes the master and reaps the child, escalating to SIGKILL after ~1 s.
 - **Modes.** `editor_term_sync()` runs after every key and every pty event.
-  Moving focus onto a terminal stays in NORMAL (only a message says "i or a
-  types into it"), so `Ctrl+h/j/k/l` can pass over a terminal. A new
+  `actions_focus.c` wraps every move of the focus in `leave()` and
+  `arrive()`: `View.typing` remembers a window left in TERM or INSERT, and
+  the mode comes back with the focus. Other jumps (`gd`, results) end in NORMAL. A new
   terminal (`editor_term_open()`) starts in TERM. If the focused terminal's
   program exits, or focus leaves it, TERM drops back to NORMAL.
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
@@ -370,9 +375,9 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   `dispatch()` sends their printable keys to the pty at once and, if the
   sequence completes, sends one DEL per key to erase them
   (`term_untype_prefix()`). `term_leave` is a lockout requirement. `focus_left` /
-  `_down` / `_up` / `_right` (Ctrl+h/j/k/l) are bound in `[term]` too, so
+  `_down` / `_up` / `_right` (Ctrl+h/j/k/l) and `window_*` (Alt) are bound in `[term]` too, so
   focus can always leave a terminal.
-- **Window focus.** `focus_dir()` in `actions_ui.c` treats the sidebar and
+- **Window focus.** `focus_dir()` in `actions_focus.c` treats the sidebar and
   every pane as a screen rectangle (from `editor_geometry()`) and picks the
   nearest one wholly on that side that overlaps on the other axis, so it
   keeps working if panes ever stack vertically. The status bar

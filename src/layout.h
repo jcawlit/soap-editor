@@ -36,17 +36,20 @@ typedef struct {
     Pos cur;                 /* this view's cursor while it is not focused */
     size_t rowoff, coloff;   /* scroll offset (rows, display columns) */
     size_t partoff;          /* wrapped text: where the first row starts in its line */
+    int typing;              /* left in INSERT / TERM: typing resumes on return */
 } View;
 
 typedef struct {
     View view;               /* empty when both view.buf and view.term are NULL */
     int col;                 /* column in the workspace, 0 = leftmost */
     int weight;              /* share of the column's height */
+    unsigned long id;        /* stays with it when it moves (actions_focus.c); 0 = none yet */
 } Pane;
 
 typedef struct {
     Pane panes[LAYOUT_MAX_PANES];
     size_t npanes, active;
+    int zoom;                        /* only the active pane is shown, on the whole screen */
     int width[LAYOUT_MAX_COLS];      /* share of the width, per column */
     char name[LAYOUT_NAME_MAX];      /* "" = named after its file */
     int alert;                       /* ALERT_*: an AI turn ended here (editor_alert.h) */
@@ -101,6 +104,7 @@ int layout_tabnew(Layout *L);                   /* a workspace with one empty pa
 void layout_cycle_pane(Layout *L, int dir);
 void layout_cycle_ws(Layout *L, int dir);
 int layout_focus_pane(Layout *L, size_t idx);
+int layout_focus_at(Layout *L, size_t ws, size_t pane); /* 0, or -1: no such window */
 
 /* layout_tile.c: pure arrangement maths on one workspace. */
 void tile_init(Workspace *w);                      /* one full-size pane */

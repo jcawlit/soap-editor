@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "actions.h"
 #include "editor.h"
 #include "editor_paths.h"
 #include "editor_root.h"
@@ -77,20 +78,6 @@ static int ws_new(SoapEditor *ed, const char *name)
     return 0;
 }
 
-static int ws_goto(SoapEditor *ed, const char *num)
-{
-    Layout *L = &ed->layout;
-    size_t n = strtoul(num, NULL, 10);
-    if (n < 1 || n > L->nws) {
-        editor_error(ed, "No workspace %s (there are %zu)", num, L->nws);
-        return -1;
-    }
-    while (L->active != n - 1)
-        layout_cycle_ws(L, 1);
-    editor_set_mode(ed, MODE_NORMAL);
-    return 0;
-}
-
 /* Split "word rest" into the subcommand and its argument. */
 static void split_word(const char *args, char *word, size_t cap, const char **rest)
 {
@@ -126,7 +113,7 @@ int cmd_workspace(SoapEditor *ed, const CmdArgs *a)
     if (strcmp(sub, "close") == 0)
         return ws_close(ed);
     if (isdigit((unsigned char)sub[0]))
-        return ws_goto(ed, sub);
+        return focus_workspace(ed, strtoul(sub, NULL, 10));
     editor_error(ed, "Unknown :ws %s  ·  try rename NAME, new [NAME], N, close", sub);
     return -1;
 }

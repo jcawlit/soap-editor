@@ -86,10 +86,54 @@ char *conf_read_text(const char *path)
     return s;
 }
 
+/* Blank out line `line` of text, so that the rest can be used. A bad [section]
+ * takes its lines along: they must not land in the section above. Returns 0 if
+ * there was nothing to blank. */
+static int blank_line(char *text, int line)
+{
+    char *p = text;
+    for (int at = 1; at < line && p; at++)
+        p = (p = strchr(p, '\n')) ? p + 1 : NULL;
+    if (!p)
+        return 0;
+    int section = p[strspn(p, " \t")] == '[', any = 0;
+    do {
+        for (; *p && *p != '\n'; p++) {
+            any |= *p != ' ';
+            *p = ' ';
+        }
+        p += *p == '\n';
+    } while (section && *p && p[strspn(p, " \t")] != '[');
+    return any;
+}
+
+/* At startup there are no previous keys to keep: use every line that works
+ * and report the first that does not. */
+static int apply_good_lines(SoapEditor *ed, char *text)
+{
+    KeyConfError first = { 0 }, err;
+    int skipped = 0;
+    while (keymap_apply_text(ed, text, &err) < 0) {
+        if (!skipped++)
+            first = err;
+        if (err.line < 1 || !blank_line(text, err.line)) {
+            keymap_report_error(ed, &first); /* the built-in keys stay */
+            return -1;
+        }
+    }
+    if (!skipped)
+        return 0;
+    char more[32] = "";
+    if (skipped > 1)
+        snprintf(more, sizeof more, ", and %d more", skipped - 1);
+    editor_error(ed, "keys.conf line %d skipped: %s%s  ·  :keys to fix", first.line, first.msg,
+                 more);
+    return -1;
+}
+
 int keymap_load_user_config(SoapEditor *ed)
 {
     char path[1024];
-    KeyConfError err;
     if (keymap_config_path(path, sizeof path) < 0)
         return 0;
     char *text = conf_read_text(path);
@@ -99,10 +143,8 @@ int keymap_load_user_config(SoapEditor *ed)
         editor_error(ed, "Cannot read %s: %s", path, strerror(errno));
         return -1;
     }
-    int rc = keymap_apply_text(ed, text, &err);
+    int rc = apply_good_lines(ed, text);
     free(text);
-    if (rc < 0)
-        keymap_report_error(ed, &err);
     return rc;
 }
 

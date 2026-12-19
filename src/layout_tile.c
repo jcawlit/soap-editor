@@ -54,6 +54,7 @@ static void equal_widths(Workspace *w)
 
 void tile_equalize(Workspace *w)
 {
+    w->zoom = 0;
     equal_widths(w);
     for (int c = 0; c < tile_ncols(w); c++)
         equal_heights(w, c);
@@ -102,6 +103,7 @@ size_t tile_insert(Workspace *w, SplitDir dir)
 {
     if (w->npanes >= LAYOUT_MAX_PANES)
         return SIZE_MAX;
+    w->zoom = 0; /* a change of the arrangement shows all of it */
     int c = w->npanes ? w->panes[w->active].col : 0;
     if (dir == SPLIT_AUTO)
         dir = tile_ncols(w) < 2 ? SPLIT_RIGHT : SPLIT_BELOW;
@@ -124,6 +126,7 @@ void tile_remove(Workspace *w, size_t i)
     if (i >= w->npanes)
         return;
     int c = w->panes[i].col;
+    w->zoom = 0;
     unlink_pane(w, i);
     if (w->active > i)
         w->active--;
@@ -138,6 +141,7 @@ int tile_move(Workspace *w, int dx, int dy)
     size_t a = w->active, n;
     int c = w->panes[a].col, ncols = tile_ncols(w);
     size_t row = a - col_first(w, c, &n);
+    w->zoom = 0;
     if (dy) {
         if ((dy < 0 && row == 0) || (dy > 0 && row + 1 >= n))
             return -1;
@@ -193,6 +197,7 @@ int tile_resize(Workspace *w, int dx, int dy)
 {
     int *parts[LAYOUT_MAX_PANES];
     size_t n = 0, me = 0;
+    w->zoom = 0;
     int c = w->panes[w->active].col;
     if (dx) {
         for (int k = 0; k < tile_ncols(w); k++)

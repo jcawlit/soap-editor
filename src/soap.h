@@ -190,6 +190,8 @@ typedef struct SoapEditor {
         int off, replaying;
     } repeat;
     unsigned long block_edits;         /* buf->edits after J / K moved a block */
+    unsigned long win_ids;             /* the last Pane.id given out (actions_focus.c) */
+    unsigned long win_now, win_last;   /* Pane.id of the focused window, and the one before */
     const void *last_focus;            /* tab content focused last (see editor_term_sync) */
 
     /* NORMAL on a terminal: a read-only copy of its text (editor_term_copy.c) */

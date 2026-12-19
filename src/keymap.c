@@ -320,9 +320,11 @@ void keymap_handle(SoapEditor *ed, int key)
         ed->await = NULL;
         ed->npending = ed->count = 0;
     }
+    focus_track(ed);
     repeat_before_key(ed, key);
     dispatch(ed, key);
     repeat_after_key(ed);
+    focus_track(ed);
     editor_term_sync(ed); /* focus may have moved onto / off a terminal tab */
     editor_root_sync(ed); /* ...or to a workspace that works in another folder */
 }

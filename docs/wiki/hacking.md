@@ -93,7 +93,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     actions_edit.c    i a I A o O x dd yy p u, visual y d, INSERT keys
     actions_change.c  r R J P, visual c p, bracketed paste
     operator.c        d c y + motion / text object, D C (operator.h)
-    actions_ui.c      prompt, search, focus, windows, workspaces, sidebar
+    actions_ui.c      prompt, sidebar
+    actions_focus.c   going between windows and workspaces, zoom, resizing
     actions_tools.c   K gd Enter q, terminal keys
     actions_indent.c  = and == (indent.c is the pure part)
     history.c         Up / Down in the : and / prompts

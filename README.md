@@ -43,9 +43,10 @@ soap src/main.c # edit a file
 | `Alt+n` / `Alt+p` | Next / previous result of `:grep`, `gr` or `:make`, from any window |
 | `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
-| `Ctrl+h j k l` | Move between windows (sidebar included, works in terminals) |
+| `Alt+h j k l` (or `Ctrl+`) | Move between windows, from any mode (sidebar included); you go on typing where you were |
+| `Alt+o`, `Alt+1`..`9`, `Alt+z` | Previous window, workspace 1..9, zoom the window |
 | `Tab` / `S-Tab` (or `gt` / `gT`) | Next / previous workspace |
-| `:vs`, `:hs`, `Alt+h j k l` | Vertical / horizontal split (a file, or a terminal); move the focused window |
+| `:vs`, `:hs`, `Alt+Shift+h j k l` | Vertical / horizontal split (a file, or a terminal); move the focused window |
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |
 | `:ws rename NAME`, `:ws new` | Name workspaces (shown in the top bar), add more |
 | `:cd DIR`, `:cd`, `:tabterm DIR`, sidebar `C` `-` | Make this workspace work in another folder (sidebar, `Ctrl+f`, `:grep`, git, terminals); `:cd` alone takes the terminal's folder |
@@ -56,7 +57,7 @@ soap src/main.c # edit a file
 | Yank / `Ctrl+Shift+V` | Yanks go to the system clipboard; terminal paste arrives as text |
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |
-| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Ctrl+h`/`Ctrl+l` leave it, `i` types into it again, `:q` closes it |
+| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Alt+h`/`Alt+l` leave it and come back, `:q` closes it |
 | `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |

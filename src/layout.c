@@ -248,18 +248,19 @@ void layout_cycle_ws(Layout *L, int dir)
 {
     if (L->nws < 2)
         return;
-    layout_sync(L);
-    L->active = wrap(L->active, dir, L->nws);
-    focus_in(L);
+    size_t to = wrap(L->active, dir, L->nws);
+    layout_focus_at(L, to, L->ws[to].active);
 }
 
-int layout_focus_pane(Layout *L, size_t idx)
+int layout_focus_pane(Layout *L, size_t idx) { return layout_focus_at(L, L->active, idx); }
+
+int layout_focus_at(Layout *L, size_t ws, size_t pane)
 {
-    Workspace *w = layout_ws(L);
-    if (!w || idx >= w->npanes)
+    if (ws >= L->nws || pane >= L->ws[ws].npanes)
         return -1;
     layout_sync(L);
-    w->active = idx;
+    L->active = ws;
+    L->ws[ws].active = pane;
     focus_in(L);
     return 0;
 }

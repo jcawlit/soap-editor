@@ -3,6 +3,21 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-19 — windows with Alt, and keys.conf works again
+
+- Fixed: a keys.conf with `newline = Enter C-j` was rejected as a whole,
+  so that for example jj stopped working. Keys in your file now win over
+  every key added later. See :wiki keybindings
+- At startup a line of keys.conf that cannot be used is skipped, and the
+  others apply. See :wiki keybindings
+- Alt+h/j/k/l goes to the window on that side from every mode, also while
+  typing. Moving the window itself is now Alt+Shift+h/j/k/l.
+  See :wiki windows
+- Alt+o goes back to the window you were in before, Alt+1..9 to a
+  workspace, Alt+z shows one window on the whole screen. See :wiki windows
+- A window you left while typing is typed into again when you return: no
+  more i after going to a terminal. See :wiki windows
+
 ## 2026-12-17 — readable terminals, a sidebar per workspace
 
 - Black or dark text in a terminal is lightened until you can read it

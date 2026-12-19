@@ -183,14 +183,14 @@ static void pump_ai(SoapEditor *ed, const struct pollfd *fds, Redraw *d)
 }
 
 /* A key typed into a terminal changes nothing here until the program answers;
- * anything else is drawn at once. */
+ * anything else (Alt+key may have moved the window) is drawn at once. */
 static void take_key(SoapEditor *ed, int key, Redraw *d)
 {
     const void *focus = editor_term(ed);
     size_t ws = ed->layout.active;
     int plain = ed->mode == MODE_TERM && !ed->msg[0];
     handle_key(ed, key);
-    if (!plain || ed->mode != MODE_TERM || ed->msg[0] || editor_term(ed) != focus ||
+    if (!plain || KEY_IS_ALT(key) || ed->mode != MODE_TERM || ed->msg[0] || editor_term(ed) != focus ||
         ed->layout.active != ws)
         d->now = 1;
 }

@@ -119,6 +119,19 @@ void act_window_next(SoapEditor *ed);
 void act_window_prev(SoapEditor *ed);
 void act_ws_next(SoapEditor *ed);
 void act_ws_prev(SoapEditor *ed);
+void act_window_last(SoapEditor *ed);
+void act_zoom(SoapEditor *ed);
+void act_ws_1(SoapEditor *ed);
+void act_ws_2(SoapEditor *ed);
+void act_ws_3(SoapEditor *ed);
+void act_ws_4(SoapEditor *ed);
+void act_ws_5(SoapEditor *ed);
+void act_ws_6(SoapEditor *ed);
+void act_ws_7(SoapEditor *ed);
+void act_ws_8(SoapEditor *ed);
+void act_ws_9(SoapEditor *ed);
+int focus_workspace(SoapEditor *ed, size_t n); /* 1 = the first; -1 + message */
+void focus_track(SoapEditor *ed); /* around every key: which window was before this one? */
 
 /* C lookups and read-only tool tabs (actions_tools.c) */
 void act_lookup_man(SoapEditor *ed);

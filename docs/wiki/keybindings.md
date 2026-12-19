@@ -11,6 +11,9 @@ action (a few lines of C). `:wiki keys` lists every action and its keys.
 3. `:w`. The keys apply at once; a mistake is reported with its line
    number and the previous keys stay in force.
 
+When soap starts there are no previous keys: it skips a line it cannot
+use, says which, and applies all the others.
+
 One line per action, in the section for its mode:
 
     [normal]
@@ -46,12 +49,15 @@ only needs the lines you changed.
 ## Free a key for the shell
 
 In a terminal window, keys bound in [term] are caught by soap; all others go
-to the program. To let the shell have Ctrl+l (clear) again:
+to the program. Alt+h/j/k/l move between windows as well, so you can
+give all four Ctrl keys back (Ctrl+l clears, Ctrl+k deletes to the end of
+the line, and many agents use Ctrl+j for a new line):
 
     [term]
+    focus_left       =
+    focus_down       =
+    focus_up         =
     focus_right      =
-
-You can still leave with Ctrl+\ or Ctrl+h.
 
 ## Leave a terminal with jj (not recommended)
 
@@ -80,6 +86,10 @@ typed and take them back if the sequence completes.
 Ctrl+Shift+letter cannot be bound: most terminals send the same bytes as
 Ctrl+letter. Alt (M-) combinations are the reliable extra modifier.
 An Alt key that is not bound in a mode acts like Esc and then the key.
+
+A keys.conf with `move_left = M-h` (Alt+h moved windows until 2026-12-19)
+keeps that meaning in NORMAL and terminals. Change its four move_ lines to
+M-H M-J M-K M-L, or remove them, to go between windows with Alt+h/j/k/l.
 
 ## Operators (d c y)
 

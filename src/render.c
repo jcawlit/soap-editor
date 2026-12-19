@@ -119,7 +119,7 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
         const char *name = L->ws[i].name[0]       ? L->ws[i].name
                            : !view_empty(&p->view) ? tab_name(&p->view, tbuf, sizeof tbuf)
                                                    : "empty";
-        snprintf(label, sizeof label, " [%zu: %s] ", i + 1, name);
+        snprintf(label, sizeof label, " [%zu: %s%s] ", i + 1, name, L->ws[i].zoom ? " (zoom)" : "");
         int alert = editor_alert_of(&L->ws[i]);
         ab_puts(ab, i == L->active ? th->ws_active : th->header);
         if (alert && i != L->active) { /* " [2: claude !] " */

@@ -1,9 +1,9 @@
 # Start — modes, moving, editing, saving, quitting
 
 In short: soap is modal, like Vim. NORMAL moves and runs commands, i
-starts typing, Esc comes back, :w saves, :q closes the window. Ctrl+h
-reaches the file sidebar, Ctrl+f finds a file, Ctrl+t opens a terminal,
-and :wiki WORDS searches this help.
+starts typing, Esc comes back, :w saves, :q closes the window.
+Alt+h/j/k/l moves between windows and the file sidebar, Ctrl+f finds a
+file, Ctrl+t opens a terminal, and :wiki WORDS searches this help.
 
 Keys here are the defaults. `:wiki keys` shows the keys you have now.
 

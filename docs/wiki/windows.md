@@ -1,8 +1,8 @@
 # Windows — workspaces and windows: open, move, resize, close
 
 In short: the screen is a workspace (up to 9; Tab goes to the next)
-with up to 6 windows. :vs and :hs split, Ctrl+h/j/k/l moves between
-windows, :q closes one. Each workspace works in a folder: :cd DIR, or
+with up to 6 windows. :vs and :hs split, Alt+h/j/k/l moves between
+windows, Alt+1..9 between workspaces, :q closes a window. Each workspace works in a folder: :cd DIR, or
 :cd in a terminal to take its folder.
 
 ## The pieces
@@ -43,10 +43,25 @@ The same file in two windows is one buffer: edits show in both.
 Tools open in their own window: the wiki, K (man page), :funcs, and the
 output of :run / :make, git diffs. Each kind reuses its window; q closes it.
 
-## Move around: Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l
+## Move around: Alt
 
-Focus goes to the nearest window left / below / above / right, the same
-way h j k l move the cursor. This works from a terminal too.
+    Alt+h/j/k/l    the nearest window left / below / above / right
+    Alt+o          back to the window you were in before, also when it
+                   is in another workspace; again to return
+    Alt+1 .. 9     workspace 1 .. 9
+    Alt+z          zoom: this window alone on the whole screen; again
+                   for all of them
+
+These work in every mode: while you type, and in a terminal.
+Ctrl+h/j/k/l do the same as Alt+h/j/k/l, but not in INSERT.
+
+A window you leave while typing (INSERT, or a terminal you type into)
+is typed into again when you come back. One you left in NORMAL is in
+NORMAL. So Alt+l, a message to your agent, Alt+h and you are back in the
+file where you were.
+
+While zoomed, Alt+o swaps which window fills the screen; Alt+h/j/k/l,
+Ctrl+b or a new split show all of them again. The top bar says (zoom).
 
 The focused window is the one with the lit (amber) title bar, lit
 borders beside it, and the highlighted line number; the others are dim.
@@ -56,20 +71,21 @@ To change how strong that is, edit tab_active, tab_idle and
 border_active in src/theme.h and run make (:wiki hacking, "Recipe:
 change or add colours").
 
-## Move a window: Alt+h / Alt+j / Alt+k / Alt+l
+## Move a window: Alt+Shift+h / j / k / l
 
 The focused window moves and the others make room:
 
-    Alt+h / Alt+l  into the column to the left / right (at the same
+    Alt+H / Alt+L  into the column to the left / right (at the same
                    height), or into a new column at the edge
-    Alt+j / Alt+k  swap with the window below / above
+    Alt+J / Alt+K  swap with the window below / above
 
 Example, starting from 4 windows side by side and stacked: put the
-cursor in the window you want big and press Alt+h until it is alone
+cursor in the window you want big and press Alt+H until it is alone
 on the left; the rest stack up on the right.
 
-(Ctrl+Shift+h would be nicer, but most terminals send exactly the same
-bytes for Ctrl+Shift+h and Ctrl+h, so soap cannot tell them apart.)
+If an Alt key does nothing, your terminal program keeps it for itself
+(some use Alt+1..9 for their tabs): turn that off there, or choose other
+keys in :keys (window_left, window_last, zoom, workspace_1 ...).
 
 ## Resize (NORMAL)
 
@@ -98,7 +114,7 @@ terminal is resized. To resize a terminal window, press Ctrl+\ first
     :ws rn                 clear the name (the bar shows the file again)
     :ws new [NAME]         a new workspace (:tabnew does the same)
     Tab / S-Tab            the next / previous workspace (gt / gT too)
-    :ws 2                  go to workspace 2
+    :ws 2                  go to workspace 2 (Alt+2 does too)
     :ws close              close it and everything in it (refuses if
                            a file has unsaved changes)
     :tabterm [DIR]         a new workspace with a terminal (in DIR)

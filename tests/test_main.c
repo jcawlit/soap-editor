@@ -103,7 +103,7 @@ char *read_file(const char *path)
     FILE *f = fopen(path, "r");
     if (!f)
         return NULL;
-    static char buf[16384];
+    static char buf[65536];
     size_t n = fread(buf, 1, sizeof buf - 1, f);
     buf[n] = '\0';
     fclose(f);
@@ -2033,7 +2033,7 @@ static void test_alt_keys(void)
     snprintf(vs, sizeof vs, "vs %s", tmp_path("ind.c"));
     command(ed, vs);
     CHECK(layout_ws(&ed->layout)->active == 1);
-    keymap_handle(ed, KEY_ALT('h'));                     /* move the window left */
+    keymap_handle(ed, KEY_ALT('H'));                     /* move the window left */
     CHECK(layout_ws(&ed->layout)->active == 0 && tile_ncols(layout_ws(&ed->layout)) == 1);
     CHECK(layout_ws(&ed->layout)->npanes == 2);          /* now stacked */
     type(ed, "i");                                       /* unbound Alt = Esc + key */
@@ -2347,8 +2347,10 @@ static void test_focus_dirs(void)
     CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
     keymap_handle(ed, CTRL_KEY('h'));                            /* out of the terminal */
     CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
-    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: NORMAL */
-    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: types on */
+    CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('\\'));
+    CHECK(ed->mode == MODE_NORMAL);
     type(ed, "a");                                               /* a types into it */
     CHECK(ed->mode == MODE_TERM);
     editor_free(ed);
@@ -2563,6 +2565,7 @@ int main(void)
     RUN(test_term_tabs);
     run_editing_tests();
     run_grep_tests();
+    run_focus_tests();
     run_git_tests();
     run_feature_tests();
     run_ai_tests();

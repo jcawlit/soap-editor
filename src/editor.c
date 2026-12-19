@@ -211,17 +211,19 @@ void editor_geometry(const SoapEditor *ed, Geometry *g)
     if (g->body_rows < 1)
         g->body_rows = 1;
 
-    int x = 1, avail = ed->screen_cols;
-    if (ed->sidebar_visible) {
+    const Workspace *w = layout_ws(&ed->layout);
+    int x = 1, avail = ed->screen_cols, zoom = w && w->zoom;
+    if (ed->sidebar_visible && !zoom) {
         g->sidebar_w = avail >= 3 * SOAP_SIDEBAR_WIDTH ? SOAP_SIDEBAR_WIDTH : avail / 3;
         x += g->sidebar_w + 1;                     /* + border */
         avail -= g->sidebar_w + 1;
     }
-    const Workspace *w = layout_ws(&ed->layout);
     Rect r[LAYOUT_MAX_PANES] = { { x, g->body_top, avail, g->body_rows } };
     g->npanes = w ? (int)w->npanes : 1;
     if (w)
         tile_rects(w, r[0], r);
+    for (size_t i = 0; zoom && i < w->npanes; i++) /* the others are 0 x 0: not drawn */
+        r[i] = i == w->active ? (Rect){ x, g->body_top, avail, g->body_rows } : (Rect){ 0 };
     for (int i = 0; i < g->npanes; i++) {
         g->pane_x[i] = r[i].x;
         g->pane_y[i] = r[i].y;
@@ -288,8 +290,8 @@ void editor_scroll(SoapEditor *ed)
     for (size_t i = 0; w && i < w->npanes; i++) {
         Pane *p = &w->panes[i];
         size_t rows = g.pane_h[i] > 1 ? (size_t)g.pane_h[i] - 1 : 0;
-        if (view_empty(&p->view))
-            continue;
+        if (view_empty(&p->view) || (w->zoom && i != w->active))
+            continue; /* a terminal behind a zoomed window keeps its size */
         View *t = &p->view;
         if (t->term) { /* terminals follow their pane's size (TIOCSWINSZ) */
             termpane_resize(t->term, (int)rows, g.pane_w[i]);
