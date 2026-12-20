@@ -44,6 +44,8 @@ int commands_skip_range(SoapEditor *ed, const char **line);   /* commands_text.c
 int cmd_ai(SoapEditor *ed, const CmdArgs *a);           /* ai_cmd.c */
 const char *cmd_ai_name(size_t i);                      /* the i-th :ai subcommand, or NULL */
 /* commands_ws.c */
+int cmd_tips(SoapEditor *ed, const CmdArgs *a); /* tips.c */
+int cmd_vibe(SoapEditor *ed, const CmdArgs *a); /* vibe.c */
 int cmd_workspace(SoapEditor *ed, const CmdArgs *a);
 int cmd_cd(SoapEditor *ed, const CmdArgs *a);
 int wiki_show(SoapEditor *ed, const char *topic, size_t row, int push); /* "" = index */

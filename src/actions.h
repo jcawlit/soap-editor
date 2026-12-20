@@ -63,7 +63,10 @@ void act_change_to_end(SoapEditor *ed);     /* C */
 void act_replace_char(SoapEditor *ed);      /* r */
 void act_replace_mode(SoapEditor *ed);      /* R */
 void act_join(SoapEditor *ed);              /* J */
-void act_paste_before(SoapEditor *ed);      /* P */
+void act_paste_before(SoapEditor *ed);
+void act_paste_deleted(SoapEditor *ed);
+void act_review(SoapEditor *ed); /* review.c */
+void act_paste_deleted_before(SoapEditor *ed);      /* P */
 void act_visual_change(SoapEditor *ed);     /* VISUAL c */
 void act_visual_put(SoapEditor *ed);        /* VISUAL p */
 void act_paste_text(SoapEditor *ed, const char *text, size_t len); /* terminal paste */
@@ -131,6 +134,9 @@ void act_ws_7(SoapEditor *ed);
 void act_ws_8(SoapEditor *ed);
 void act_ws_9(SoapEditor *ed);
 int focus_workspace(SoapEditor *ed, size_t n); /* 1 = the first; -1 + message */
+void focus_leave(SoapEditor *ed);  /* before the focus goes to another window... */
+void focus_arrive(SoapEditor *ed); /* ...and after: typing goes on where it did */
+void focus_close(SoapEditor *ed);  /* close this window; back to the one before it */
 void focus_track(SoapEditor *ed); /* around every key: which window was before this one? */
 
 /* C lookups and read-only tool tabs (actions_tools.c) */
@@ -140,11 +146,14 @@ void act_follow(SoapEditor *ed);
 void act_goto_file(SoapEditor *ed);
 void act_close_tool(SoapEditor *ed);
 void act_term_leave(SoapEditor *ed);
+void act_stop_typing(SoapEditor *ed);
 void act_open_terminal(SoapEditor *ed);
 
 /* Reindenting (actions_indent.c) */
 void act_visual_reindent(SoapEditor *ed);
 void act_reindent_lines(SoapEditor *ed);
+void act_comment_lines(SoapEditor *ed);  /* actions_comment.c */
+void act_visual_comment(SoapEditor *ed);
 
 /* TREE (sidebar focused) */
 void act_tree_down(SoapEditor *ed);

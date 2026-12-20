@@ -41,6 +41,7 @@ int term_enable_raw(void);        /* raw mode + alternate screen; 0 or -1 */
 void term_restore(void);          /* idempotent; safe to call from atexit */
 int term_get_size(int *rows, int *cols);
 int term_take_resize(void);       /* 1 if SIGWINCH arrived since last call */
+int term_hung_up(void);           /* SIGHUP or SIGTERM came: finish; a second one kills */
 /* If a signal ends soap, these process groups end with it. */
 #define TERM_KILL_MAX 8
 void term_kill_with_us(const pid_t *groups, size_t n); /* n <= TERM_KILL_MAX */

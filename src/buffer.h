@@ -36,7 +36,7 @@ typedef struct {
 /* What a buffer holds. Only a BUF_FILE is ever written to disk; the `path` of
  * the others is a display name like "*man:printf*". All of those are
  * read-only but BUF_AI_PROMPT and BUF_AI_BRIEF (ai_ui.c). */
-typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF,
+typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF, BUF_REVIEW,
                BUF_TERM, BUF_AI_TRANSCRIPT, BUF_AI_PROMPT, BUF_AI_BRIEF, BUF_AI_CONTEXT,
                BUF_AI_LOG, BUF_AI_DIFF, BUF_AI_SPOTLIGHT, BUF_AI_ROSTER } BufKind;
 

@@ -49,6 +49,10 @@ void command(SoapEditor *ed, const char *line);  /* ':' line Enter */
 int no_children(void);                           /* 1 if every child was reaped */
 
 void run_editing_tests(void);                    /* test_editing.c */
+void run_trust_tests(void);                      /* test_trust.c */
+void run_review_tests(void);                     /* test_review.c */
+void run_vibe_tests(void);                       /* test_vibe.c */
+void run_tips_tests(void);                       /* test_tips.c */
 void run_focus_tests(void);                      /* test_focus.c */
 void run_grep_tests(void);                       /* test_grep.c */
 void run_git_tests(void);                        /* test_git.c */

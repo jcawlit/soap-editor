@@ -117,7 +117,7 @@ int runner_capture(char *const argv[], const char *cwd, char *const env[],
 
 /* ---- background jobs ------------------------------------------------------------ */
 
-int runner_start(RunnerJob *j, char *const argv[], const char *cwd)
+int runner_start(RunnerJob *j, char *const argv[], const char *cwd, char *const env[])
 {
     int fds[2];
     if (pipe(fds) < 0)
@@ -133,7 +133,7 @@ int runner_start(RunnerJob *j, char *const argv[], const char *cwd)
         return -1;
     }
     if (pid == 0)
-        child_exec(argv, cwd, NULL, fds[1], open("/dev/null", O_WRONLY));
+        child_exec(argv, cwd, env, fds[1], open("/dev/null", O_WRONLY));
     close(fds[1]);
     *j = (RunnerJob){ .pid = pid, .fd = fds[0] };
     return 0;

@@ -43,7 +43,7 @@ static const Buffer *unsaved_only_here(const Workspace *w)
     return NULL;
 }
 
-static int ws_close(SoapEditor *ed)
+static int ws_close(SoapEditor *ed, int force)
 {
     Layout *L = &ed->layout;
     const Buffer *b = unsaved_only_here(layout_ws(L));
@@ -56,6 +56,8 @@ static int ws_close(SoapEditor *ed)
                      editor_display_path(ed, b->path));
         return -1;
     }
+    if (!force && editor_busy_error(ed, layout_ws(L), ":ws! close") < 0)
+        return -1;
     size_t before = L->nws;
     while (L->nws == before)
         if (layout_close_view(L, 1) != CLOSE_OK)
@@ -111,7 +113,7 @@ int cmd_workspace(SoapEditor *ed, const CmdArgs *a)
     if (strcmp(sub, "new") == 0)
         return ws_new(ed, rest);
     if (strcmp(sub, "close") == 0)
-        return ws_close(ed);
+        return ws_close(ed, a->bang);
     if (isdigit((unsigned char)sub[0]))
         return focus_workspace(ed, strtoul(sub, NULL, 10));
     editor_error(ed, "Unknown :ws %s  ·  try rename NAME, new [NAME], N, close", sub);

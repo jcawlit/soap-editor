@@ -84,6 +84,7 @@ void vt_linefeed(VTerm *vt)
 static void put_char(VTerm *vt, const char *bytes, int n)
 {
     if (vt->wrap_pending) {
+        vt_at(vt, vt->cy, vt->cols - 1)->attr |= VT_WRAPPED;
         vt->cx = 0;
         vt->wrap_pending = 0;
         vt_linefeed(vt);

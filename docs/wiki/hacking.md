@@ -99,7 +99,8 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     actions_indent.c  = and == (indent.c is the pure part)
     history.c         Up / Down in the : and / prompts
     jumps.c           the jump list, Ctrl+o / Ctrl+p
-    clipboard.c       copy to the system clipboard (tools or OSC 52)
+    clipboard.c       copy to the system clipboard (tools or OSC 52),
+                      read it (tools only)
     actions_search.c  / n N, matches while you type
     actions_block.c   VISUAL J K H L: move / shift the selected lines
     repeat.c          "." : records the keys of a change, types them again
@@ -183,6 +184,16 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     complete.c        Tab completion in the : prompt
     editor.c          lifecycle, messages, geometry, scrolling
     editor_files.c    where files and tools open, save, :q, :qa
+    editor_register.c what p and gp paste; the yank that lights up
+    editor_rescue.c   unsaved text when soap is cut off, :recover
+    turn.c            what agents changed: baselines, accept, reject
+    turn_watch.c      when an agent starts and has finished
+    review.c          the review window and its keys
+    tips.c            :tips: the tips in docs/wiki/tips.md, the popup's keys
+    render_tips.c     the popup
+    actions_comment.c gcc / gc, and the comment signs per file name
+    vibe.c            :vibe: its three windows, the docs that follow the agent
+    render_fade.c     windows without focus in paler colours
     editor_term.c     where terminals open, TERM mode on focus
     editor_term_copy.c  NORMAL on a terminal (its text as a buffer)
     layout.c          workspaces -> windows -> one View each
@@ -280,7 +291,8 @@ for a terminal in another workspace.
     ed->find              the file finder's files and matches
     ed->replacing         INSERT came from R: typing overwrites
     ed->last_find         the last f t F T, for ; and ,
-    ed->clip_copy         hook to the system clipboard (NULL in tests)
+    ed->clip_copy         hook to the system clipboard (NULL in tests);
+                          ed->clip_read reads it
     ed->mode              MODE_NORMAL INSERT VISUAL VLINE TREE COMMAND
                           SEARCH FIND TERM; change it with editor_set_mode()
     Layout -> Workspace -> Pane -> View   (layout.h)
@@ -290,11 +302,13 @@ for a terminal in another workspace.
     Buffer (buffer.h)     lines[0..nlines), cur (row, byte col), dirty,
                           path, kind, readonly, link, undo / redo
     BufKind               BUF_FILE, and read-only BUF_MAN BUF_FUNCS
-                          BUF_OUTPUT BUF_WIKI BUF_DIFF BUF_TERM
+                          BUF_OUTPUT BUF_WIKI BUF_DIFF BUF_REVIEW
+                          BUF_TERM
     Pos                   { row, col }; col is a BYTE offset (UTF-8)
-    Register (ed->reg)    text, len, linewise: what y / d / p use
-                          (one unnamed register; yanks also go to
-                          the system clipboard)
+    Register              text, len, linewise: ed->reg is the last yank
+                          (p), ed->del the last delete (gp)
+    Turns (ed->turns)     per repository: the baseline, how many files
+                          changed, what can be undone (turn.h)
     GitPanel (ed->git)    git's last answer (st), the running job, the
                           list of changes and its selection
     KeyConf (ed->keys)    the live bindings, per mode section
@@ -370,7 +384,10 @@ Files and windows (editor.h, layout.h):
 Registers and selection:
 
     editor_set_register(ed, malloc'd_text, len, linewise)  takes it
-    editor_clip_register(ed)      copy the register to the clipboard
+    editor_yanked(ed, text, len, linewise, from, to)  a yank: also to the
+                                  clipboard, and it lights up
+    editor_deleted(ed, text, len, linewise)  a delete, for gp
+    editor_paste_source(ed, 0)    the Register p pastes (1: gp), or NULL
     editor_visual_bounds(ed, &start, &end)   1 in VISUAL / V-LINE
     editor_visual_range(ed, &from, &to)      the same as [from, to)
     act_count(ed)                 count typed before the key, or 1

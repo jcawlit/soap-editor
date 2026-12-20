@@ -106,9 +106,10 @@ void operator_apply(SoapEditor *ed, OpKind op, Pos from, Pos to, int linewise)
     char *text = buffer_get_range(b, from, to, &len); /* the register takes it */
     if (!text)
         return;
-    editor_set_register(ed, text, len, linewise);
-    if (op == OP_YANK) {
-        editor_clip_register(ed);
+    if (op != OP_YANK)
+        editor_deleted(ed, text, len, linewise);
+    else {
+        editor_yanked(ed, text, len, linewise, from, to);
         if (linewise)
             b->cur.row = from.row; /* yy, yj: the column stays */
         else

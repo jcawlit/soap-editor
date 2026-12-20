@@ -10,8 +10,11 @@
 
 #include "ai_ui.h"
 #include "editor_refresh.h"
+#include "editor_rescue.h"
 #include "syntax.h"
+#include "editor_term.h"
 #include "termpane.h"
+#include "turn.h"
 
 /* Would replacing the active view lose anything? Unsaved changes shown
  * nowhere else, or a running terminal, are kept unless `force` (files). */
@@ -80,12 +83,13 @@ int editor_open(SoapEditor *ed, const char *path, int force)
         return -1;
     }
     Buffer *b = editor_buf(ed);
-    if (open == b && refresh_open(ed, b, force && was_here) < 0)
+    if (refresh_open(ed, b, open == b && force && was_here) < 0)
         return -1;
     if (!b->syntax)
         b->syntax = syntax_for_path(b->path);
     tree_select_path(&ed->tree, b->path);
     editor_msg(ed, "\"%s\" %zu lines", editor_display_path(ed, b->path), b->nlines);
+    rescue_hint(ed);
     return 0;
 }
 
@@ -162,7 +166,10 @@ long editor_write(SoapEditor *ed, Buffer *b, int force)
         editor_error(ed, "%s changed on disk (:w! overwrites it, :e! loads it)", name);
         return -1;
     }
+    Turn *turn = turn_before_save(ed, b->path);
     long bytes = buffer_save(b);
+    if (turn && bytes >= 0)
+        turn_after_save(turn, b->path);
     if (bytes < 0)
         editor_error(ed, "Cannot write %s: %s", name, strerror(errno));
     else
@@ -189,8 +196,40 @@ int editor_save(SoapEditor *ed, int force)
     return 0;
 }
 
+/* Is a program (an agent, a build) running in this terminal, or only its shell? */
+static int busy(const TermPane *tp) { return tp && !tp->exited && !termpane_at_prompt(tp); }
+
+static void running_name(const TermPane *tp, char *out, size_t cap)
+{
+    termpane_program(tp, out, cap);
+    if (!out[0])
+        termpane_title(tp, out, cap);
+}
+
+int editor_busy_error(SoapEditor *ed, const Workspace *w, const char *how)
+{
+    for (size_t p = 0; p < w->npanes; p++) {
+        char name[64];
+        const TermPane *tp = w->panes[p].view.term;
+        if (!busy(tp))
+            continue;
+        running_name(tp, name, sizeof name);
+        editor_error(ed, "%s is still running in workspace %d (%s stops it)", name,
+                     (int)(w - ed->layout.ws) + 1, how);
+        return -1;
+    }
+    return 0;
+}
+
 int editor_close_view(SoapEditor *ed, int force)
 {
+    const TermPane *tp = editor_term(ed);
+    if (!force && busy(tp)) {
+        char name[64];
+        running_name(tp, name, sizeof name);
+        editor_error(ed, "%s is still running (:q! stops it)", name);
+        return -1;
+    }
     ed->term_copy_of = NULL; /* a closed terminal's address may be reused */
     switch (layout_close_view(&ed->layout, force)) {
     case CLOSE_DIRTY:
@@ -223,6 +262,9 @@ int editor_quit_all(SoapEditor *ed, int force)
                      editor_display_path(ed, first->path), unsaved > 1 ? " and others" : "");
         return -1;
     }
+    for (size_t w = 0; w < L->nws && !force; w++)
+        if (editor_busy_error(ed, &L->ws[w], ":qa!") < 0)
+            return -1;
     ed->quit = 1;
     return 0;
 }

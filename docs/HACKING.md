@@ -23,7 +23,9 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
    │     ├─► ai_agent.c ─► ai_tools.c ─► ai_search.c, ai_edit.c, ai_exec.c ─► ai_fs.c, ai_walk.c ─► ai_policy*.c ─► ai_shell.c, ai_brief.c, ai_ignore.c
    │     └─► ai_review.c, ai_work.c ─► ai_review_text.c ─► ai_diff.c ─► linediff.c
    │           └─► ai_worktree.c, ai_changes.c, ai_land.c, ai_snapshot.c, ai_manifest.c ─► ai_git.c ─► ai_proc.c;  ai_fs.c
-   ├─► clipboard.c (yanks), act_paste_text (bracketed paste)
+   ├─► turn_watch.c ─► turn.c ─► ai_git.c, runner.c (background job);  review.c ─► turn.c
+   ├─► editor_rescue.c (cut off);  editor_register.c (yanks, deletes)
+   ├─► clipboard.c (yanks, p), act_paste_text (bracketed paste)
    └─► term.c
 ```
 
@@ -48,6 +50,14 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `layout_tile.c` | How a workspace's panes tile: columns of stacks, weights, split / move / resize, pane rectangles. Pure | Buffers, screen |
 | `editor.c` | Editor lifecycle, messages, geometry, scrolling | Key decoding |
 | `editor_files.c` | Where files and tools open (`editor_open`, `editor_scratch`), save, `:q` / `:qa`. Never drops unsaved changes or a live terminal unless forced | Key decoding, drawing |
+| `editor_register.c` | The last yank and the last delete, which one `p` / `gp` paste, the yank that lights up | Running clipboard tools |
+| `editor_rescue.c` | Writing unsaved files to `~/.local/state/soap/rescue` when soap is cut off, `:recover` | Anything while soap runs: no swap files |
+| `turn.c` | For each repository an agent works in: the baseline index, counting, diffs, applying a patch to the baseline or the files, undo | Windows, keys, the user's index |
+| `turn_watch.c` | Which terminal program starts a turn, when it has finished, the message | git commands |
+| `review.c` | The `BUF_REVIEW` window: finds the change under the cursor in the diff's own text; accept, reject, undo keys | Running git itself |
+| `tips.c`, `render_tips.c` | `:tips`: the `## ` sections of `docs/wiki/tips.md` as a popup (`MODE_TIPS`, fixed keys). It is drawn into the body rows, so `paint.c` needs to know nothing | Windows |
+| `actions_comment.c` | `gcc`, `gc`: comment signs by file name (`styles[]`) | Syntax colours |
+| `vibe.c` | `:vibe`: arranges agent, docs and shell; `vibe_tick()` (from `editor_refresh_tick()`) shows the doc changed last in the window `Workspace.docs` names; `Alt+m` | Listing files (`editor_find.c`) |
 | `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
 | `commands_files.c` | `:create`, `:rename`, `:delete` and the sidebar keys `a r d R` that pre-fill them in the `:` prompt | Drawing |
 | `commands_text.c` | `:s` (line, selection or whole file), `:42`, skipping `'<,'>` | Key handling |
@@ -116,7 +126,7 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `ai_chat.c`, `ai_chat_text.c`, `ai_request.c`, `ai_request_claude.c`, `ai_age.c`, `ai_context.c`, `ai_config.c`, `ai_settings.c`, `ai_models.c`, `ai_sse.c`, `ai_event.c`, `ai_json.c`, `ai_strbuf.c` | The conversation as request and as text; `ai.conf`: the file, what each setting accepts, which model on which server a role stands for; the event stream; JSON; growing strings and cleaning untrusted text. All pure | Files, processes, editor state |
 | `theme.h` | Every colour | Everything else |
 | `term.c` | Raw mode, alternate screen, bracketed paste (`KEY_PASTE`, `term_read_paste()`), key decoding, signal cleanup, the SIGWINCH self-pipe | Editor state |
-| `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept, made readable by `term_color.c`); `render_status.c` the bottom two rows | Mutating state |
+| `render.c`, `render_sidebar.c`, `render_find.c`, `render_text.c`, `render_term.c`, `render_status.c` | Turns state into one ANSI string per frame (read-only). `render.c` lays out the bars and windows; `render_sidebar.c` draws the file tree with git's marks or the list of changes; `render_text.c` draws buffer text, highlighting and selection; `render_term.c` draws terminal cells (24-bit colour kept, made readable by `term_color.c`); `render_status.c` the bottom two rows; `render_fade.c` pales the finished rows of windows without focus (`Theme.fade`) | Mutating state |
 | `main.c` | Argument parsing and the `poll()` event loop | Everything else |
 
 The rules: use bounded `snprintf` (never `strcpy`, `sprintf` or `strcat`), check
@@ -259,13 +269,37 @@ alert mark changed.
 ## Read-only tool windows
 
 `editor_scratch(ed, kind, name, text, len, link)` shows text in a read-only
-buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`, `BUF_WIKI`) in a window of its
+buffer (`BufKind` `BUF_MAN`, `BUF_FUNCS`, `BUF_OUTPUT`, `BUF_WIKI`, `BUF_REVIEW`) in a window of its
 own: the workspace's window of that kind if there is one, else the active window if it is
 empty, else a new split. In the AI workspace `ai_ui_tool_window()` chooses instead:
 always a viewer, never the Mission, the Transcript or the Prompt: tools share one window below the file (`ai_deck.c`). `link` stores context for `Enter`: the source file for `:funcs`, the
 working directory for `*output*`. Editing actions get their buffer from
 `editor_edit_buf()`, which returns NULL and shows "read-only" for these.
 `:w` refuses any buffer that isn't `BUF_FILE`.
+
+## How a review works
+
+`turn_key()` sees every key sent to a terminal. Enter in a program that is not
+the shell (or the first output of a known agent) starts a turn: the user's
+index is copied to `~/.cache/soap/review/PID-N` and `git add -A` runs on that
+copy through `GIT_INDEX_FILE`. Enter waits up to 150 ms for it, so even a quick
+program cannot edit before the baseline exists. A turn with unreviewed changes,
+or one somebody is still working in, keeps its baseline.
+
+`done_at()` says when the program counts as finished; then `git ls-files -m -o`
+counts in the background. The window shows `git diff` against a second copy that
+also has the new files (`add --intent-to-add`). Accepting applies the shown patch
+to the baseline (`apply --cached`), rejecting applies it in reverse to the files.
+The patch is taken from the window, so what you decide on is what you saw; git
+refuses if the file no longer fits. `editor_write()` puts a file of your own into
+the baseline if nobody else had changed it.
+
+## When soap is cut off
+
+The first SIGHUP or SIGTERM only sets a flag and wakes `poll()`; `run()` returns
+without `ed->quit`, and `main()` calls `rescue_save_all()`. A second signal ends
+soap at once. A handler for SIGSEGV would have to trust broken memory, so there
+is none.
 
 ## How :make and :run work
 
@@ -315,9 +349,12 @@ and call `run_tool()`.
   `results.c` finds it again in the line when it opens one.
 - **History.** `act_prompt_submit()` adds the line to `ed->hist[0]` (`:`)
   or `[1]` (`/`); `Up` / `Down` are fixed prompt keys (history.c).
-- **Clipboard and paste.** Yank paths call `editor_clip_register()`, which
-  calls the `ed->clip_copy` hook (`main.c` sets it to `clipboard_copy()`;
-  tests set their own). `term.c` enables bracketed paste (`?2004h`), so a
+- **Clipboard and paste.** Yank paths call `editor_yanked()`, which calls
+  the `ed->clip_copy` hook (`main.c` sets it to `clipboard_copy()`; tests set
+  their own); deletes call `editor_deleted()`. `editor_paste_source()` picks
+  what to paste, after asking `ed->clip_read` whether another program copied
+  something since: only the tool that took our copy is asked, or an older
+  text could win over the yank. `term.c` enables bracketed paste (`?2004h`), so a
   paste arrives as `KEY_PASTE`; `main.c` reads the text with
   `term_read_paste()` and calls `act_paste_text()`, never the keymap.
 
@@ -351,8 +388,8 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   `layout_free()` call `termpane_free()`, which sends SIGHUP to the session,
   closes the master and reaps the child, escalating to SIGKILL after ~1 s.
 - **Modes.** `editor_term_sync()` runs after every key and every pty event.
-  `actions_focus.c` wraps every move of the focus in `leave()` and
-  `arrive()`: `View.typing` remembers a window left in TERM or INSERT, and
+  `actions_focus.c` wraps every move of the focus in `focus_leave()` and
+  `focus_arrive()`: `View.typing` remembers a window left in TERM or INSERT, and
   the mode comes back with the focus. Other jumps (`gd`, results) end in NORMAL. A new
   terminal (`editor_term_open()`) starts in TERM. If the focused terminal's
   program exits, or focus leaves it, TERM drops back to NORMAL.
@@ -507,6 +544,9 @@ jumps, `:wa`, file operations, paste and the clipboard;
 `tests/test_grep.c` covers `:grep`, `gr` and going through results;
 `tests/test_features.c` covers search, `.`, block moves, the finder, change
 marks, window paths, wrapping, languages, alerts and painting;
+`tests/test_trust.c` covers kept undo, busy terminals, `:recover`, yank and delete;
+`tests/test_vibe.c` covers `:vibe`, the docs window and the Alt keys in terminals;
+`tests/test_review.c` covers turns and reviews with real git and a script as agent;
 `tests/test_git.c` covers git, background jobs and files changing on disk;
 `tests/test_ai*.c` cover AI mode with a fake `curl`, never the network. Write a
 `static void test_x(void)`, then add `RUN(test_x);` to `main` (or to

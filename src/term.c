@@ -18,6 +18,7 @@
 static struct termios g_orig;
 static volatile sig_atomic_t g_raw = 0;
 static volatile sig_atomic_t g_resized = 0;
+static volatile sig_atomic_t g_hung_up = 0;
 static int g_unread = -1; /* byte read after a lone Esc, returned next */
 static int g_wake[2] = { -1, -1 }; /* self-pipe: SIGWINCH wakes the poll() loop */
 
@@ -56,16 +57,32 @@ static void on_fatal_signal(int sig)
     raise(sig);
 }
 
-static void on_resize(int sig)
+static void wake(void)
 {
-    (void)sig;
     int saved = errno;
-    g_resized = 1;
     if (g_wake[1] >= 0) {
         ssize_t r = write(g_wake[1], "w", 1); /* full pipe = already pending: fine */
         (void)r;
     }
     errno = saved;
+}
+
+/* The first one lets the event loop put unsaved text in safety. */
+static void on_hangup(int sig)
+{
+    if (g_hung_up)
+        on_fatal_signal(sig);
+    g_hung_up = 1;
+    wake();
+}
+
+int term_hung_up(void) { return g_hung_up; }
+
+static void on_resize(int sig)
+{
+    (void)sig;
+    g_resized = 1;
+    wake();
 }
 
 /* Non-blocking, close-on-exec pipe, so children never inherit it. */
@@ -91,9 +108,10 @@ static void install_handlers(void)
     sigaction(SIGWINCH, &sa, NULL);
     sa.sa_handler = on_fatal_signal;
     sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGQUIT, &sa, NULL);
+    sa.sa_handler = on_hangup;
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
-    sigaction(SIGQUIT, &sa, NULL);
 }
 
 int term_enable_raw(void)

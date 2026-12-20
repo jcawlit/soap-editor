@@ -3,21 +3,23 @@
 #include "editor_find.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "actions.h"
 #include "editor.h"
 #include "fuzzy.h"
+#include "vibe.h"
 
 #define LIST_ROWS 12
 
 /* ---- matching --------------------------------------------------------------------------- */
 
-static int better(const Finder *f, const FindHit *a, const FindHit *b)
+static int better(const FindHit *a, const FindHit *b)
 {
     if (a->score != b->score)
         return a->score > b->score;
-    return strcmp(f->files.path[a->file], f->files.path[b->file]) < 0;
+    return a->file < b->file; /* the list is sorted: by name, or docs by age */
 }
 
 void find_update(SoapEditor *ed)
@@ -25,12 +27,13 @@ void find_update(SoapEditor *ed)
     Finder *f = &ed->find;
     f->nhits = f->total = f->sel = 0;
     for (size_t i = 0; i < f->files.n; i++) {
-        FindHit h = { i, fuzzy_score(ed->prompt, f->files.path[i], NULL) };
+        int by_age = f->docs && !ed->prompt[0]; /* nothing typed: as they are listed */
+        FindHit h = { i, by_age ? 0 : fuzzy_score(ed->prompt, f->files.path[i], NULL) };
         if (h.score < 0)
             continue;
         f->total++;
         size_t at = f->nhits; /* keep the best few, in order */
-        while (at > 0 && better(f, &h, &f->hits[at - 1]))
+        while (at > 0 && better(&h, &f->hits[at - 1]))
             at--;
         if (at == FIND_HITS_MAX)
             continue;
@@ -63,21 +66,53 @@ void find_close(SoapEditor *ed)
     ed->find = (Finder){ 0 };
 }
 
-int find_open(SoapEditor *ed, const char *query)
+/* Keep only the Markdown files, the one changed last first. */
+static void only_docs(ProjectFiles *files, const char *root)
+{
+    size_t n = 0;
+    long long *at = calloc(files->n ? files->n : 1, sizeof *at); /* freed below */
+    for (size_t i = 0; i < files->n; i++) {
+        char *name = files->path[i], full[4096];
+        if (!at || !doc_name(name) ||
+            snprintf(full, sizeof full, "%s/%s", root, name) >= (int)sizeof full) {
+            free(name);
+            continue;
+        }
+        long long t = doc_changed(full);
+        size_t to = n++;
+        for (; to > 0 && at[to - 1] < t; to--) {
+            files->path[to] = files->path[to - 1];
+            at[to] = at[to - 1];
+        }
+        files->path[to] = name;
+        at[to] = t;
+    }
+    files->n = n;
+    free(at);
+}
+
+static int open_list(SoapEditor *ed, const char *query, int docs)
 {
     const char *root = ed->tree.root.path;
     find_close(ed);
     project_list(&ed->find.files, root);
+    if (docs)
+        only_docs(&ed->find.files, root);
     if (!ed->find.files.n) {
-        editor_msg(ed, "No files in %s", root);
+        find_close(ed);
+        editor_msg(ed, "No %s in %s", docs ? "Markdown files" : "files", root);
         return -1;
     }
+    ed->find.docs = docs;
     act_open_prompt(ed, MODE_FIND);
     snprintf(ed->prompt, sizeof ed->prompt, "%s", query);
     ed->prompt_len = strlen(ed->prompt);
     find_update(ed);
     return 0;
 }
+
+int find_open(SoapEditor *ed, const char *query) { return open_list(ed, query, 0); }
+int find_open_docs(SoapEditor *ed) { return open_list(ed, "", 1); }
 
 void act_find_file(SoapEditor *ed) { find_open(ed, ""); }
 void act_find_next(SoapEditor *ed) { find_move(ed, 1); }
@@ -91,8 +126,14 @@ static void open_selected(SoapEditor *ed, int split, SplitDir dir)
         return; /* stay: change what is typed */
     int n = snprintf(path, sizeof path, "%s/%s", ed->tree.root.path,
                      f->files.path[f->hits[f->sel].file]);
+    int docs = f->docs;
+    View *v = layout_view(&ed->layout);
+    if (v && ed->prompt_return == MODE_TERM)
+        v->typing = 1; /* coming back to the terminal, you type on */
     find_close(ed);
     editor_set_mode(ed, MODE_NORMAL);
+    if (docs && !split)
+        vibe_focus_docs(ed);
     if (n < 0 || (size_t)n >= sizeof path)
         return;
     if (split && layout_split(&ed->layout, dir) < 0)

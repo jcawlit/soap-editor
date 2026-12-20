@@ -55,7 +55,9 @@ Small moves (j, w, f) are not jumps. The list works across files.
     cc         change the line (keeps its indent, then INSERT)
     D  C       delete / change to the end of the line
     J          join the line below onto this one (3J: three lines)
-    p  P       paste after / before the cursor (lines: below / above)
+    p  P       paste what you yanked, after / before the cursor
+               (lines: below / above)
+    gp  gP     the same with what you deleted last
     u Ctrl+r   undo, redo (200 steps per file)
     .          repeat the last change (see below)
     ==         reindent the line (:wiki coding)
@@ -127,12 +129,22 @@ then undoes the whole trip. They move whole lines, with v as well.
 
 All the moves work in VISUAL too (e, %, f x ...).
 
+## Yanked and deleted are two things
+
+p pastes your last yank, whatever you deleted since: yy, then dd
+somewhere, then p still pastes the yanked line. gp pastes the last
+delete, so dd gp moves a line. If you have not yanked anything yet, p
+pastes the delete too.
+
 ## Copy and paste with other programs
 
 Every yank (y, yy, yw, yiw, visual y) also goes to the system clipboard,
 so you can paste it in a browser. Deletes (d, x, c) stay inside soap.
 
-To paste from a browser into soap, use your terminal's paste
+The other way, p pastes what you copied in another program since your
+last yank. That needs wl-clipboard (Wayland), xclip or xsel (X11);
+terminals do not let soap read the clipboard, so over SSH or in WSL it
+does not work. Your terminal's own paste always does
 (Ctrl+Shift+V, or right click). soap receives it as one paste: in INSERT
 it is typed exactly (no extra indent), in NORMAL it goes in at the
 cursor as text (it never runs as commands), in the : prompt the first
@@ -169,19 +181,38 @@ commands.
                :w! overwrites it, :e! loads it: :wiki git)
     :wa        save every changed file (all windows and workspaces)
     :q         close the window; closing the last one quits soap
-    :qa        quit soap (:qa! throws away unsaved changes)
+    :qa        quit soap (:qa! throws away unsaved changes and stops
+               programs that still run in terminals)
     :q!        close and throw away changes
     :wq        save and close
     :wqa       save everything and quit
 
 soap never writes swap files; it refuses :q on unsaved changes instead.
+
+## If soap is cut off
+
+When the connection drops, the terminal window is closed or soap is
+killed, it saves unsaved text to ~/.local/state/soap/rescue before it
+ends; your files are not touched. The next time you open the file, or
+soap, it says so:
+
+    :recover       put the text into its file, unsaved: look at it, then
+                   :w, or u for what is on disk
+    :recover!      throw it away
+
+With several files, :recover again takes the next one. A crash, kill -9
+or a power cut gives soap no chance to save anything.
+
 Ctrl+c only reminds you how to quit.
 
 ## Next
 
+`:tips` (a popup: how to get things done, one tip at a time),
 `:wiki find` (open files by name, search),
 `:wiki windows` (windows, moving and resizing them, workspaces),
 `:wiki terminal` (run code),
+`:wiki vibe` (an agent, its docs and a shell on one screen),
+`:wiki review` (what a coding agent changed),
 `:wiki git` (branch, changes, staging and diffs in the sidebar),
 `:wiki keybindings` (change keys, e.g. jj for Esc),
 `:wiki hacking` (change soap itself: build, debug, recipes).

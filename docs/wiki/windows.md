@@ -2,7 +2,7 @@
 
 In short: the screen is a workspace (up to 9; Tab goes to the next)
 with up to 6 windows. :vs and :hs split, Alt+h/j/k/l moves between
-windows, Alt+1..9 between workspaces, :q closes a window. Each workspace works in a folder: :cd DIR, or
+windows, Alt+u / Alt+i between workspaces, :q closes a window. Each workspace works in a folder: :cd DIR, or
 :cd in a terminal to take its folder.
 
 ## The pieces
@@ -40,6 +40,9 @@ workspace for the terminal.
 terminal is never replaced: the file opens in another window instead.
 The same file in two windows is one buffer: edits show in both.
 
+A saved file that is in no window any more is remembered (the last 16):
+open it again and the cursor is where it was, and u still undoes.
+
 Tools open in their own window: the wiki, K (man page), :funcs, and the
 output of :run / :make, git diffs. Each kind reuses its window; q closes it.
 
@@ -48,9 +51,12 @@ output of :run / :make, git diffs. Each kind reuses its window; q closes it.
     Alt+h/j/k/l    the nearest window left / below / above / right
     Alt+o          back to the window you were in before, also when it
                    is in another workspace; again to return
+    Alt+u  Alt+i   the previous / next workspace
     Alt+1 .. 9     workspace 1 .. 9
     Alt+z          zoom: this window alone on the whole screen; again
                    for all of them
+    Alt+e          stop typing (NORMAL); on a terminal, again to type on
+    Alt+;          the : prompt; after the command you type on
 
 These work in every mode: while you type, and in a terminal.
 Ctrl+h/j/k/l do the same as Alt+h/j/k/l, but not in INSERT.
@@ -63,12 +69,12 @@ file where you were.
 While zoomed, Alt+o swaps which window fills the screen; Alt+h/j/k/l,
 Ctrl+b or a new split show all of them again. The top bar says (zoom).
 
-The focused window is the one with the lit (amber) title bar, lit
-borders beside it, and the highlighted line number; the others are dim.
+The focused window is the one with the bright amber title bar and a ▶
+before its name; the text of all the others is paler.
 When the sidebar has focus, its title and border are lit instead.
 
-To change how strong that is, edit tab_active, tab_idle and
-border_active in src/theme.h and run make (:wiki hacking, "Recipe:
+To change how strong that is, edit fade (percent; 0 = off), tab_active
+and border_active in src/theme.h and run make (:wiki hacking, "Recipe:
 change or add colours").
 
 ## Move a window: Alt+Shift+h / j / k / l
@@ -84,7 +90,7 @@ cursor in the window you want big and press Alt+H until it is alone
 on the left; the rest stack up on the right.
 
 If an Alt key does nothing, your terminal program keeps it for itself
-(some use Alt+1..9 for their tabs): turn that off there, or choose other
+(GNOME Terminal uses Alt+1..9 for its tabs): turn that off there, or choose other
 keys in :keys (window_left, window_last, zoom, workspace_1 ...).
 
 ## Resize (NORMAL)
@@ -94,7 +100,7 @@ keys in :keys (window_left, window_last, zoom, workspace_1 ...).
     g=             make every window the same size again
 
 Counts work: 5> is five steps. Sizes stay proportional when the
-terminal is resized. To resize a terminal window, press Ctrl+\ first
+terminal is resized. To resize a terminal window, press Alt+e first
 (that puts it in NORMAL) or resize the window next to it.
 
 ## Close and quit
@@ -104,8 +110,10 @@ terminal is resized. To resize a terminal window, press Ctrl+\ first
                    workspace quits soap
     :q!            the same, throwing away unsaved changes
     :wq            save, then close
-    :qa            quit soap (refuses if anything is unsaved)
-    :qa!           quit soap, throwing away all unsaved changes
+    :qa            quit soap (refuses if anything is unsaved, or a
+                   program still runs in a terminal)
+    :qa!           quit soap, throwing away all unsaved changes and
+                   stopping those programs
 
 ## Workspaces
 
@@ -116,7 +124,8 @@ terminal is resized. To resize a terminal window, press Ctrl+\ first
     Tab / S-Tab            the next / previous workspace (gt / gT too)
     :ws 2                  go to workspace 2 (Alt+2 does too)
     :ws close              close it and everything in it (refuses if
-                           a file has unsaved changes)
+                           a file has unsaved changes or a program still
+                           runs in a terminal; :ws! close stops programs)
     :tabterm [DIR]         a new workspace with a terminal (in DIR)
 
 :workspace is the long name of :ws.

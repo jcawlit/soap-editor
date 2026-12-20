@@ -114,7 +114,7 @@ void act_delete_char(SoapEditor *ed)
         free(text);
         return;
     }
-    editor_set_register(ed, text, len, 0);
+    editor_deleted(ed, text, len, 0);
     buffer_delete_range(b, b->cur, to);
     buffer_clamp(b, 0);
 }
@@ -140,7 +140,7 @@ void act_delete_line(SoapEditor *ed)
         free(text);
         return;
     }
-    editor_set_register(ed, text, len, 1);
+    editor_deleted(ed, text, len, 1);
     buffer_delete_lines(b, b->cur.row, n);
     b->cur.col = 0;
     buffer_clamp(b, 0);
@@ -155,41 +155,38 @@ void act_yank_line(SoapEditor *ed)
     char *text = b ? line_text(b, b->cur.row, b->cur.row + n - 1, &len) : NULL;
     if (!text)
         return;
-    editor_set_register(ed, text, len, 1);
-    editor_clip_register(ed);
+    editor_yanked(ed, text, len, 1, b->cur, (Pos){ b->cur.row + n - 1, 0 });
     editor_msg(ed, "%zu line%s yanked", n, n == 1 ? "" : "s");
 }
 
 /* p: line-wise text goes below the cursor line, char-wise after the cursor. */
-void act_paste(SoapEditor *ed)
+static void paste_after(SoapEditor *ed, int deleted)
 {
-    if (editor_term_paste(ed)) /* on a terminal: type it into the program */
+    if (editor_term_paste(ed, deleted)) /* on a terminal: type it into the program */
         return;
     Buffer *b = editor_edit_buf(ed);
-    if (!b)
-        return;
-    if (!ed->reg.text) {
-        editor_error(ed, "Nothing to paste");
-        return;
-    }
-    if (buffer_snapshot(b) < 0)
+    const Register *reg = b ? editor_paste_source(ed, deleted) : NULL;
+    if (!reg || buffer_snapshot(b) < 0)
         return;
     const Line *l = buffer_line(b, b->cur.row);
     Pos end;
-    if (ed->reg.linewise) {
+    if (reg->linewise) {
         Pos at = { b->cur.row, l->len };
         if (buffer_insert_text(b, at, "\n", 1, &end) < 0 ||
-            buffer_insert_text(b, end, ed->reg.text, ed->reg.len, NULL) < 0)
+            buffer_insert_text(b, end, reg->text, reg->len, NULL) < 0)
             return;
         b->cur = (Pos){ at.row + 1, 0 };
     } else {
         Pos at = { b->cur.row, buffer_next_col(l, b->cur.col) };
-        if (buffer_insert_text(b, at, ed->reg.text, ed->reg.len, &end) < 0)
+        if (buffer_insert_text(b, at, reg->text, reg->len, &end) < 0)
             return;
         b->cur = end.col > 0 ? (Pos){ end.row, end.col - 1 } : end;
     }
     buffer_clamp(b, 0);
 }
+
+void act_paste(SoapEditor *ed) { paste_after(ed, 0); }
+void act_paste_deleted(SoapEditor *ed) { paste_after(ed, 1); }
 
 void act_undo(SoapEditor *ed)
 {
@@ -226,8 +223,8 @@ void act_visual(SoapEditor *ed) { begin_visual(ed, MODE_VISUAL); }
 void act_visual_line(SoapEditor *ed) { begin_visual(ed, MODE_VLINE); }
 void act_to_normal(SoapEditor *ed) { editor_set_mode(ed, MODE_NORMAL); }
 
-/* Copy the selection into the register; report its rows and exclusive end. */
-static int yank_selection(SoapEditor *ed, Buffer *b, Pos *start, Pos *end_excl)
+/* Take the selection as a yank, or a delete; report its rows and exclusive end. */
+static int take_selection(SoapEditor *ed, Buffer *b, int deleted, Pos *start, Pos *end_excl)
 {
     Pos s, e;
     if (!editor_visual_bounds(ed, &s, &e))
@@ -250,7 +247,10 @@ static int yank_selection(SoapEditor *ed, Buffer *b, Pos *start, Pos *end_excl)
     }
     if (!text)
         return -1;
-    editor_set_register(ed, text, len, linewise);
+    if (deleted)
+        editor_deleted(ed, text, len, linewise);
+    else
+        editor_yanked(ed, text, len, linewise, s, *end_excl);
     *start = s;
     return linewise;
 }
@@ -259,9 +259,8 @@ void act_visual_yank(SoapEditor *ed)
 {
     Buffer *b = editor_buf(ed);
     Pos s, e;
-    if (!b || yank_selection(ed, b, &s, &e) < 0)
+    if (!b || take_selection(ed, b, 0, &s, &e) < 0)
         return;
-    editor_clip_register(ed);
     b->cur = s;
     buffer_clamp(b, 0);
     editor_set_mode(ed, MODE_NORMAL);
@@ -271,7 +270,7 @@ void act_visual_delete(SoapEditor *ed)
 {
     Buffer *b = editor_edit_buf(ed);
     Pos s, e;
-    int linewise = b ? yank_selection(ed, b, &s, &e) : -1;
+    int linewise = b ? take_selection(ed, b, 1, &s, &e) : -1;
     if (linewise < 0 || buffer_snapshot(b) < 0)
         return;
     if (linewise) {

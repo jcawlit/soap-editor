@@ -1,0 +1,214 @@
+/* test_vibe.c — :vibe's windows and docs, the Alt keys that work while typing
+ * in a terminal, and the fading of windows without focus. */
+#include <fcntl.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "editor.h"
+#include "editor_term.h"
+#include "keymap.h"
+#include "render.h"
+#include "term.h"
+#include "test.h"
+#include "vibe.h"
+
+static char g_dir[600];
+
+static const char *at(const char *name)
+{
+    static char path[2][800];
+    static int i;
+    i = !i;
+    snprintf(path[i], sizeof path[i], "%s/%s", g_dir, name);
+    return path[i];
+}
+
+/* Write a doc as if `age` seconds ago. */
+static void doc(const char *name, const char *text, long age)
+{
+    struct timespec t[2];
+    write_file(at(name), text);
+    clock_gettime(CLOCK_REALTIME, &t[0]);
+    t[0].tv_sec -= age;
+    t[1] = t[0];
+    CHECK(utimensat(AT_FDCWD, at(name), t, 0) == 0);
+}
+
+static SoapEditor *project(const char *name)
+{
+    snprintf(g_dir, sizeof g_dir, "%s", tmp_path(name));
+    CHECK(mkdir(g_dir, 0755) == 0 && mkdir(at("docs"), 0755) == 0);
+    doc("README.md", "# readme\n", 300);
+    doc("docs/plan.md", "# plan\n", 200);
+    doc("prog.c", "int x;\n", 100);
+    SoapEditor *ed = editor_in(g_dir);
+    ed->screen_rows = 40;
+    ed->screen_cols = 160;
+    return ed;
+}
+
+static void alt(SoapEditor *ed, int c) { keymap_handle(ed, KEY_ALT_BASE + c); }
+static Workspace *ws(const SoapEditor *ed) { return layout_ws(&ed->layout); }
+static const char *shown(const SoapEditor *ed, size_t pane)
+{
+    const Buffer *b = ws(ed)->panes[pane].view.buf;
+    const char *slash = b ? strrchr(b->path, '/') : NULL;
+    return slash ? slash + 1 : "";
+}
+
+static int says(const SoapEditor *ed, TermPane *tp, const char *text)
+{
+    (void)ed;
+    for (int i = 0; i < 300; i++) {
+        size_t len;
+        termpane_pump(tp);
+        char *all = editor_term_text(tp, &len);
+        int found = all && strstr(all, text) != NULL;
+        free(all);
+        if (found)
+            return 1;
+        poll(NULL, 0, 10);
+    }
+    return 0;
+}
+
+static void test_vibe_windows(void)
+{
+    SoapEditor *ed = project("vibe1");
+    command(ed, "vibe echo agent_$((40+2))");
+    CHECK(ed->layout.nws == 1 && ws(ed)->npanes == 3);  /* the empty window was used */
+    CHECK_STR(ws(ed)->name, "vibe");
+    CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM && !ed->sidebar_visible);
+    CHECK(says(ed, editor_term(ed), "agent_42"));
+    CHECK_STR(shown(ed, 1), "plan.md");                 /* the doc changed last */
+    CHECK(ws(ed)->panes[2].view.term != NULL);
+    alt(ed, 'l');
+    CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
+    alt(ed, 'j');
+    CHECK(ws(ed)->active == 2 && ed->mode == MODE_TERM); /* you type at once */
+    alt(ed, 'h');
+    CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM);
+    command(ed, "qa!");
+    editor_free(ed);
+
+    ed = project("vibe2");
+    ed->screen_cols = 80;
+    command(ed, "e prog.c");
+    command(ed, "vibe true");
+    CHECK(ed->layout.nws == 2 && ws(ed)->zoom);         /* too narrow for three */
+    editor_free(ed);
+    CHECK(no_children());
+}
+
+static void test_vibe_docs_follow(void)
+{
+    SoapEditor *ed = project("vibe3");
+    command(ed, "vibe true");
+    CHECK(vibe_tick(ed) == 0);                          /* nothing new */
+    doc("ARCH.md", "# arch\n", 90);
+    ed->msg[0] = '\0';
+    CHECK(vibe_tick(ed) == 1);
+    CHECK_STR(shown(ed, 1), "ARCH.md");
+    CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM && strstr(ed->msg, "ARCH.md was written"));
+    doc("prog.c", "int y;\n", 80);
+    CHECK(vibe_tick(ed) == 0);
+    doc("ARCH.md", "# arch, longer\n", 70);             /* both: stay with the one you see */
+    doc("README.md", "# readme, longer\n", 60);
+    CHECK(vibe_tick(ed) == 0);
+    CHECK_STR(shown(ed, 1), "ARCH.md");
+    alt(ed, 'l');                                       /* reading: it is not taken away */
+    doc("docs/plan.md", "# plan, longer\n", 50);
+    CHECK(vibe_tick(ed) == 1);
+    CHECK_STR(shown(ed, 1), "ARCH.md");
+    type(ed, "ix");                                     /* nor are your edits */
+    keymap_handle(ed, KEY_ESC);
+    alt(ed, 'h');
+    doc("README.md", "# readme, again\n", 40);
+    vibe_tick(ed);
+    CHECK_STR(shown(ed, 1), "ARCH.md");
+    editor_free(ed);
+}
+
+static void test_docs_key(void)
+{
+    SoapEditor *ed = project("vibe4");
+    command(ed, "vibe true");
+    alt(ed, 'm');
+    CHECK(ed->mode == MODE_FIND && ed->find.nhits == 2); /* not prog.c */
+    CHECK_STR(ed->find.files.path[ed->find.hits[0].file], "docs/plan.md");
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_TERM && ws(ed)->active == 0);
+    alt(ed, 'm');
+    type(ed, "read");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
+    CHECK_STR(shown(ed, 1), "README.md");
+    alt(ed, 'h');
+    CHECK(ed->mode == MODE_TERM);                       /* typing goes on */
+    editor_free(ed);
+}
+
+static void test_keys_in_terminal(void)
+{
+    SoapEditor *ed = project("vibe5");
+    keymap_handle(ed, CTRL_KEY('t'));
+    CHECK(ed->mode == MODE_TERM);
+    alt(ed, 'e');
+    CHECK(ed->mode == MODE_NORMAL);
+    alt(ed, 'e');
+    CHECK(ed->mode == MODE_TERM);
+    alt(ed, ';');
+    CHECK(ed->mode == MODE_COMMAND);
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_TERM);
+    alt(ed, ';');
+    type(ed, "ws new two");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->layout.active == 1 && ed->mode == MODE_NORMAL);
+    alt(ed, 'u');
+    CHECK(ed->layout.active == 0 && ed->mode == MODE_TERM);
+    alt(ed, 'i');
+    CHECK(ed->layout.active == 1);
+    alt(ed, 'i');                                       /* round again */
+    CHECK(ed->layout.active == 0 && ed->mode == MODE_TERM);
+    alt(ed, ';');
+    type(ed, "e prog.c");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->mode == MODE_NORMAL && editor_buf(ed)->kind == BUF_FILE);
+    type(ed, "iab");
+    alt(ed, 'e');
+    CHECK(ed->mode == MODE_NORMAL && editor_buf(ed)->cur.col == 1);
+    type(ed, "i");
+    alt(ed, ';');
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_NORMAL);
+    editor_free(ed);
+}
+
+static void test_fade(void)
+{
+    Theme th = *theme_warm();
+    ABuf ab = { 0 };
+    th.term_bg = 0x000000;
+    th.fade = 50;
+    ab_puts(&ab, "\x1b[0;38;2;200;100;9m");
+    size_t from = ab.len;
+    ab_puts(&ab, "\x1b[0;1;38;2;200;100;9;48;2;0;0;0m38;2;200 text\x1b[0;7mx");
+    render_fade(&ab, from, &th);
+    ab_append(&ab, "", 1);
+    CHECK_STR(ab.data, "\x1b[0;38;2;200;100;9m"
+                       "\x1b[0;1;38;2;100;50;5;48;2;0;0;0m38;2;200 text\x1b[0;7mx");
+    ab_free(&ab);
+}
+
+void run_vibe_tests(void)
+{
+    RUN(test_vibe_windows);
+    RUN(test_vibe_docs_follow);
+    RUN(test_docs_key);
+    RUN(test_keys_in_terminal);
+    RUN(test_fade);
+}

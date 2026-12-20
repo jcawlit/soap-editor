@@ -15,9 +15,7 @@
 
 /* ---- status ------------------------------------------------------------------------ */
 
-/* The closest folder at or above `dir` with a .git (a file in worktrees and
- * submodules). malloc'd, or NULL. */
-static char *find_top(const char *dir)
+char *git_find_top(const char *dir)
 {
     char path[4096], dotgit[4200];
     struct stat st;
@@ -56,7 +54,7 @@ int git_panel_start(SoapEditor *ed)
         g->again = 1;
         return 0;
     }
-    char *top = find_top(ed->tree.root.path); /* each time: after git init too */
+    char *top = git_find_top(ed->tree.root.path); /* each time: after git init too */
     if (!top) {
         int had = g->top != NULL;
         forget(ed);
@@ -67,7 +65,7 @@ int git_panel_start(SoapEditor *ed)
     free(g->top);
     g->top = top;
     g->again = 0;
-    runner_start(&g->job, argv, top[0] ? top : "/"); /* on failure: no marks */
+    runner_start(&g->job, argv, top[0] ? top : "/", NULL); /* on failure: no marks */
     return 0;
 }
 

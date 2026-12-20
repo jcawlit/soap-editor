@@ -51,9 +51,20 @@ long editor_write(SoapEditor *ed, Buffer *b, int force);
 int editor_save(SoapEditor *ed, int force);         /* :w, :w! */
 int editor_close_view(SoapEditor *ed, int force);   /* :q: the window's view, then it */
 int editor_quit_all(SoapEditor *ed, int force);     /* :qa, :qa! */
+/* -1 + message if a program runs in one of w's terminals; `how` would stop it. */
+int editor_busy_error(SoapEditor *ed, const Workspace *w, const char *how);
 
 void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise);
-void editor_clip_register(SoapEditor *ed);  /* yanks: copy to the system clipboard too */
+/* editor_register.c. They take `text` (malloc'd). A yank [from, to) of the focused
+ * buffer also goes to the system clipboard and lights up for a moment. */
+void editor_yanked(SoapEditor *ed, char *text, size_t len, int linewise, Pos from, Pos to);
+void editor_deleted(SoapEditor *ed, char *text, size_t len, int linewise);
+/* What p (or gp: `deleted`) pastes; NULL + message if there is nothing. */
+const Register *editor_paste_source(SoapEditor *ed, int deleted);
+/* The text to show as selected: a visual selection or a fresh yank. Inclusive. */
+int editor_lit(const SoapEditor *ed, Pos *start, Pos *end, int *linewise);
+int editor_flash_tick(SoapEditor *ed, long long now); /* 1 = redraw */
+int editor_flash_timeout(const SoapEditor *ed, long long now); /* ms; -1 = never */
 int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end);
 int editor_visual_linewise(const SoapEditor *ed);
 /* The selection as [from, to), or whole lines from.row..to.row. Returns

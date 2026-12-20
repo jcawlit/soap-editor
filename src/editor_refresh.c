@@ -10,6 +10,7 @@
 #include "editor.h"
 #include "editor_changes.h"
 #include "editor_git.h"
+#include "vibe.h"
 
 #define SETTLE_MS 300     /* let a command finish before looking */
 #define SPACING_MS 2000   /* least time between refreshes caused by output */
@@ -64,7 +65,8 @@ static int check_buffer(SoapEditor *ed, Buffer *b)
             b->cur = cur; /* may sit after the last character */
             buffer_clamp(b, 1);
         }
-        editor_msg(ed, "%s changed on disk: reloaded (u brings the old text back)", name);
+        if (!ed->msg[0]) /* what a key just said matters more */
+            editor_msg(ed, "%s changed on disk: reloaded (u brings the old text back)", name);
         return 1;
     }
     if (b->disk_warned)
@@ -97,7 +99,8 @@ int editor_refresh_tick(SoapEditor *ed)
     ed->refresh.last = now_ms();
     if (!ed->refresh.spacing)
         ed->refresh.spacing = SPACING_MS;
-    int redraw = editor_check_disk(ed);
+    int redraw = vibe_tick(ed); /* first: what it shows may need rereading */
+    redraw |= editor_check_disk(ed);
     editor_changes_check(ed);
     if (tree_changed(&ed->tree)) {
         tree_rescan(&ed->tree);

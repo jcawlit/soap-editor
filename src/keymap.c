@@ -21,6 +21,8 @@
 #include "operator.h"
 #include "repeat.h"
 #include "results.h"
+#include "review.h"
+#include "tips.h"
 #include "term.h"
 
 /* The ':'/'/' prompt keys are fixed (not in keys.conf). */
@@ -113,7 +115,7 @@ static int repeats(KeyAction fn)
     static const KeyAction list[] = {
         act_left, act_down, act_up, act_right, act_word_next, act_word_prev, act_half_down,
         act_half_up, act_search_next, act_search_prev, act_undo, act_redo, act_paste,
-        act_word_end, act_paste_before, act_change_next, act_change_prev,
+        act_word_end, act_paste_before, act_paste_deleted, act_paste_deleted_before, act_change_next, act_change_prev,
         act_wider, act_narrower, act_taller, act_shorter,
     };
     for (size_t i = 0; i < sizeof list / sizeof list[0]; i++)
@@ -275,7 +277,8 @@ static void dispatch(SoapEditor *ed, int key)
         ed->npending = 0;
         if (ed->op)
             operator_motion(ed, fn);
-        else if (!ai_view_action(ed, fn) && !results_view_action(ed, fn))
+        else if (!ai_view_action(ed, fn) && !results_view_action(ed, fn) &&
+                 !review_view_action(ed, fn))
             keymap_run(ed, fn);
         return;
     }
@@ -320,6 +323,11 @@ void keymap_handle(SoapEditor *ed, int key)
         ed->await = NULL;
         ed->npending = ed->count = 0;
     }
+    if (ed->mode == MODE_TIPS) {
+        tips_key(ed, key);
+        editor_term_sync(ed);
+        return;
+    }
     focus_track(ed);
     repeat_before_key(ed, key);
     dispatch(ed, key);
@@ -337,6 +345,16 @@ int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, 
             return keyconf_format_key(b->keys, out, cap);
     }
     return -1;
+}
+
+int keymap_label(const SoapEditor *ed, int km, const char *action, char *out, size_t cap)
+{
+    char key[32];
+    if (keymap_key_for(ed, km, action, key, sizeof key) < 0)
+        return -1;
+    int alt = strncmp(key, "M-", 2) == 0;
+    snprintf(out, cap, "%s%s", alt ? "Alt+" : "", key + (alt ? 2 : 0));
+    return 0;
 }
 
 /* Every key bound to `action` in mode km, joined by `sep`, e.g. "Esc jj". */

@@ -85,7 +85,7 @@ void editor_changes_start(SoapEditor *ed)
         char *argv[] = { "git", "--no-optional-locks", "cat-file", "blob", spec, NULL };
         if (!(ed->changes.path = strdup(b->path)))
             return;
-        if (runner_start(&ed->changes.job, argv, dir[0] ? dir : "/") < 0) {
+        if (runner_start(&ed->changes.job, argv, dir[0] ? dir : "/", NULL) < 0) {
             free(ed->changes.path); /* no such folder yet, or no git */
             ed->changes.path = NULL;
         }

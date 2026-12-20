@@ -535,15 +535,15 @@ static void test_layout_lifecycle(void)
     notes->cur = (Pos){ 2, 1 };
     CHECK(layout_open(&L, tmp_path("README.md")) == 0);         /* replaces the view */
     CHECK(layout_ws(&L)->npanes == 1 && strstr(layout_buf(&L)->path, "README.md"));
-    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);         /* a fresh buffer again */
+    CHECK(layout_open(&L, tmp_path("notes.txt")) == 0);         /* the same buffer again */
     notes = layout_buf(&L);
-    CHECK(notes->refs == 1 && notes->cur.row == 0);
+    CHECK(notes->refs == 1 && notes->cur.row == 2);             /* as it was left */
 
     CHECK(layout_split(&L, SPLIT_RIGHT) == 0);                  /* a new, empty window */
     CHECK(layout_ws(&L)->npanes == 2 && layout_ws(&L)->active == 1 && !layout_view(&L));
     notes->cur = (Pos){ 3, 0 };
     layout_focus_pane(&L, 0);                                   /* per-view cursors */
-    CHECK(notes->cur.row == 0);
+    CHECK(notes->cur.row == 2);
     layout_focus_pane(&L, 1);
     CHECK(layout_show_buffer(&L, notes) == 0 && notes->refs == 2);  /* shares the buffer */
     for (int i = 2; i < LAYOUT_MAX_PANES; i++)
@@ -951,15 +951,15 @@ static void test_keys_normal_editing(void)
     type(ed, "yyp");
     CHECK_STR(text_of(b), "one\none\ntwo\nthree");
     CHECK(b->cur.row == 1);
-    type(ed, "ddGp");
+    type(ed, "ddGgp");
     CHECK_STR(text_of(b), "one\ntwo\nthree\none");
     type(ed, "u");
     CHECK_STR(text_of(b), "one\ntwo\nthree");
     keymap_handle(ed, CTRL_KEY('r'));
     CHECK_STR(text_of(b), "one\ntwo\nthree\none");
     type(ed, "ggx");
-    CHECK_STR(ed->reg.text, "o");
-    type(ed, "p");
+    CHECK_STR(ed->del.text, "o");
+    type(ed, "gp");
     CHECK_STR(text_of(b), "noe\ntwo\nthree\none");
 
     type(ed, "ggiab");                               /* insert, one undo step */
@@ -1004,7 +1004,8 @@ static void test_keys_visual(void)
 
     type(ed, "vjd");                                 /* multi-line delete */
     CHECK_STR(text_of(b), "oo\nthree");
-    CHECK_STR(ed->reg.text, "ne\ntw");
+    CHECK_STR(ed->del.text, "ne\ntw");
+    CHECK_STR(ed->reg.text, "ne");                   /* the yank is still there */
     type(ed, "u");
     CHECK_STR(text_of(b), "one\ntwo\nthree");
 
@@ -1685,7 +1686,7 @@ static void test_term_tabs(void)
     Workspace *w = layout_ws(&ed->layout);
     TermPane *tp = editor_term(ed);
     CHECK(tp && w->npanes == 2 && w->active == 1 && ed->mode == MODE_TERM);
-    CHECK(strstr(ed->msg, "C-\\") != NULL);                       /* how to leave */
+    CHECK(strstr(ed->msg, "Alt+e") != NULL);                       /* how to leave */
     editor_scroll(ed);                                            /* size follows the pane */
     Geometry g;
     editor_geometry(ed, &g);
@@ -1710,7 +1711,7 @@ static void test_term_tabs(void)
     editor_scroll(ed);
     render_frame(ed, &ab);
     ab_append(&ab, "", 1);
-    CHECK(!ab.oom && strstr(ab.data, " TERM ") && strstr(ab.data, "C-\\ → NORMAL"));
+    CHECK(!ab.oom && strstr(ab.data, " TERM ") && strstr(ab.data, "Alt+e → NORMAL"));
     ab_free(&ab);
 
     keymap_handle(ed, CTRL_KEY('\\'));
@@ -1736,7 +1737,7 @@ static void test_counts(void)
     Buffer *b = editor_buf(ed);
     type(ed, "3dd");
     CHECK(b->nlines == 9 && strcmp(b->lines[0].s, "4") == 0);
-    CHECK(ed->reg.linewise && strcmp(ed->reg.text, "1\n2\n3") == 0);
+    CHECK(ed->del.linewise && strcmp(ed->del.text, "1\n2\n3") == 0);
     CHECK(strstr(ed->msg, "3 fewer lines") && ed->count == 0);
     type(ed, "u");                                                /* one undo step */
     CHECK(b->nlines == 12);
@@ -1756,7 +1757,7 @@ static void test_counts(void)
     keymap_handle(ed, KEY_ESC);
     type(ed, "03x");                                              /* 0 = line start */
     CHECK_STR(b->lines[0].s, "5");
-    CHECK_STR(ed->reg.text, "134");
+    CHECK_STR(ed->del.text, "134");
     type(ed, "u");
     type(ed, "I>");
     keymap_handle(ed, KEY_ESC);
@@ -2487,6 +2488,7 @@ int main(void)
 {
     make_tmpdir();
     snprintf(g_home, sizeof g_home, "%s-home", g_tmp);
+    unsetenv("XDG_STATE_HOME"); /* rescued text too */
     unsetenv("XDG_CACHE_HOME"); /* the AI's worktrees go below HOME */
     if (mkdir(g_home, 0700) < 0 || setenv("HOME", g_home, 1) < 0) {
         perror(g_home);
@@ -2566,6 +2568,10 @@ int main(void)
     run_editing_tests();
     run_grep_tests();
     run_focus_tests();
+    run_trust_tests();
+    run_review_tests();
+    run_vibe_tests();
+    run_tips_tests();
     run_git_tests();
     run_feature_tests();
     run_ai_tests();

@@ -26,6 +26,8 @@ KeyAction keymap_lookup(const SoapEditor *ed, Mode mode, const int *keys, size_t
 const KeySchema *keymap_schema(void);
 /* First key bound to `action` in mode km (KM_*), e.g. "C-\\". 0 or -1. */
 int keymap_key_for(const SoapEditor *ed, int km, const char *action, char *out, size_t cap);
+/* The same for people: "Alt+e" instead of "M-e". */
+int keymap_label(const SoapEditor *ed, int km, const char *action, char *out, size_t cap);
 /* All keys bound to `action`, joined by `sep`, e.g. "Esc jj". 0 or -1. */
 int keymap_keys_for(const SoapEditor *ed, int km, const char *action, const char *sep,
                     char *out, size_t cap);

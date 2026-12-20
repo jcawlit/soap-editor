@@ -9,6 +9,8 @@
 #include <sys/stat.h>
 
 #include "editor.h"
+#include "editor_rescue.h"
+#include "review.h"
 #include "editor_paths.h"
 #include "editor_term.h"
 #include "keymap.h"
@@ -161,6 +163,15 @@ static int cmd_quit(SoapEditor *ed, const CmdArgs *a)
     return editor_close_view(ed, a->bang);
 }
 
+static int cmd_review(SoapEditor *ed, const CmdArgs *a)
+{
+    if (strcmp(a->args, "start") == 0)
+        return review_start(ed);
+    return review_open(ed);
+}
+
+static int cmd_recover(SoapEditor *ed, const CmdArgs *a) { return rescue_recover(ed, a->bang); }
+
 static int cmd_quit_all(SoapEditor *ed, const CmdArgs *a)
 {
     return editor_quit_all(ed, a->bang);
@@ -268,10 +279,13 @@ static const Command commands[] = {
     { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
+    { "vibe",   cmd_vibe,       "Work through an agent: it, its docs and a shell, :vibe [program]", 0 },
     { "cd",     cmd_cd,         "This workspace works in DIR: :cd DIR, :cd (the terminal's folder), :cd -", 0 },
     { "s",      cmd_substitute, "Replace on the line / selection; :%s whole file", 1 },
     { "grep",   cmd_grep,       "Search all files: :grep text, :grep text -- *.c",  0 },
     { "find",   cmd_find,       "Find a file by a few letters: :find [text]", 0 },
+    { "review", cmd_review,     "What the agent changed (:review start: count from now on)", 0 },
+    { "recover", cmd_recover,   "Unsaved edits from when soap was cut off (:recover! drops them)", 0 },
     { "create", cmd_create,     "New file (or folder/): :create path",        0 },
     { "rename", cmd_rename,     "Rename or move: :rename old new",            0 },
     { "delete", cmd_delete,     "Delete a file or empty folder: :delete path", 0 },
@@ -282,6 +296,7 @@ static const Command commands[] = {
     { "tabterm", cmd_tabterm,   "A terminal in a new workspace; :tabterm DIR works in DIR", 0 },
     { "ai",     cmd_ai,         "AI mode; :ai send, go, scope, brief, run, diff, land, context, log, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
+    { "tips",   cmd_tips,       "How to get things done, one tip at a time: :tips [word]", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };
 

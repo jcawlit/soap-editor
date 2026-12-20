@@ -1,5 +1,8 @@
 # AI — a model that plans, edits a copy of your project, and asks first
 
+Paused: this part of soap is experimental and is not being worked on for
+now. To work with a coding agent, run it in a terminal (:wiki review).
+
 In short: `:ai` opens the AI workspace. Ask a question and the model
 answers. Ask for a change and it writes a plan, the Mission Brief; you
 edit it and press Enter to launch it. Then it works in a copy of your

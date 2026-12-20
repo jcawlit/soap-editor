@@ -16,16 +16,42 @@ void layout_init(Layout *L)
     tile_init(&L->ws[0]);
 }
 
-static void release(Buffer *b)
+static void release(Layout *L, Buffer *b)
 {
-    if (b && --b->refs <= 0)
+    if (!b || --b->refs > 0)
+        return;
+    if (b->kind != BUF_FILE || b->dirty || !b->disk.exists) {
         buffer_free(b);
+        return;
+    }
+    if (L->nparked == LAYOUT_PARKED) {
+        buffer_free(L->parked[0]);
+        memmove(L->parked, L->parked + 1, --L->nparked * sizeof *L->parked);
+    }
+    L->parked[L->nparked++] = b;
+}
+
+/* Take the file at `path` back out; NULL if it is not there, or no longer on disk. */
+static Buffer *unpark(Layout *L, const char *path)
+{
+    for (size_t i = 0; i < L->nparked; i++) {
+        Buffer *b = L->parked[i];
+        if (strcmp(b->path, path) != 0)
+            continue;
+        memmove(L->parked + i, L->parked + i + 1, (--L->nparked - i) * sizeof *L->parked);
+        b->base_state = BASE_UNKNOWN; /* there may have been a commit since */
+        if (buffer_disk_state(b) != DISK_GONE)
+            return b;
+        buffer_free(b);
+        return NULL;
+    }
+    return NULL;
 }
 
 /* A view owns its terminal (not shared): dropping the view hangs it up. */
-static void release_view(View *v)
+static void release_view(Layout *L, View *v)
 {
-    release(v->buf);
+    release(L, v->buf);
     termpane_free(v->term);
     memset(v, 0, sizeof *v);
 }
@@ -34,9 +60,11 @@ void layout_free(Layout *L)
 {
     for (size_t w = 0; w < L->nws; w++) {
         for (size_t p = 0; p < L->ws[w].npanes; p++)
-            release_view(&L->ws[w].panes[p].view);
+            release_view(L, &L->ws[w].panes[p].view);
         free(L->ws[w].root);
     }
+    for (size_t i = 0; i < L->nparked; i++)
+        buffer_free(L->parked[i]);
     memset(L, 0, sizeof *L);
 }
 
@@ -136,7 +164,7 @@ int layout_show_buffer(Layout *L, Buffer *b)
         return 0;
     layout_sync(L);
     b->refs++;               /* before the release: b may be the only other ref */
-    release_view(&p->view);
+    release_view(L, &p->view);
     p->view.buf = b;
     p->view.cur = b->cur;    /* the same file elsewhere: start at its cursor */
     focus_in(L);
@@ -149,6 +177,8 @@ int layout_open(Layout *L, const char *path)
     if (!full)
         return -1;
     Buffer *b = layout_find_buffer(L, full); /* shared with other panes */
+    if (!b)
+        b = unpark(L, full);
     int fresh = b == NULL;
     if (fresh && (!(b = buffer_new()) || buffer_load(b, full) < 0)) {
         int saved = errno;
@@ -169,7 +199,7 @@ void layout_show_term(Layout *L, struct TermPane *term)
         return;
     }
     layout_sync(L);
-    release_view(&p->view);
+    release_view(L, &p->view);
     p->view.term = term;
 }
 
@@ -184,7 +214,7 @@ CloseResult layout_close_view(Layout *L, int force)
     Buffer *b = p->view.buf;
     if (!force && b && b->dirty && b->refs == 1)
         return CLOSE_DIRTY;
-    release_view(&p->view);
+    release_view(L, &p->view);
     if (w->npanes > 1) {
         tile_remove(w, w->active);
         focus_in(L);

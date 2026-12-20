@@ -33,7 +33,8 @@ typedef struct {
     int exit_code;    /* valid once done */
 } RunnerJob;
 
-int runner_start(RunnerJob *j, char *const argv[], const char *cwd); /* 0 or -1 */
+int runner_start(RunnerJob *j, char *const argv[], const char *cwd,
+                 char *const env[]); /* as above; 0 or -1 */
 int runner_job_pump(RunnerJob *j);   /* 1 when it has finished (pid is 0 again) */
 void runner_job_stop(RunnerJob *j);  /* kill it if it still runs; frees `out` */
 

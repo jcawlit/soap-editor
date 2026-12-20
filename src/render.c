@@ -18,6 +18,8 @@
 #include "editor_find.h"
 #include "editor_term.h"
 #include "termpane.h"
+#include "tips.h"
+#include "turn.h"
 
 /* ---- output buffer ------------------------------------------------------------ */
 
@@ -129,8 +131,21 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
         }
         used += ab_put_clipped(ab, label, cols - used);
     }
+    const Turn *t = turn_waiting(ed);
+    char todo[96] = "", key[32];
+    if (t) /* " claude: 3 files to review · Alt+r " */
+        snprintf(todo, sizeof todo, " %s: %zu file%s to review · %s ", t->who, t->changed,
+                 t->changed == 1 ? "" : "s", turn_review_key(ed, key, sizeof key));
+    int wide = (int)utf8_columns(todo);
     ab_puts(ab, th->header);
-    ab_pad(ab, cols - used);
+    if (!t || used + wide > cols) {
+        ab_pad(ab, cols - used);
+        return;
+    }
+    ab_pad(ab, cols - used - wide);
+    ab_puts(ab, th->ws_alert);
+    ab_puts(ab, todo);
+    ab_puts(ab, th->header);
 }
 
 /* ---- panes ----------------------------------------------------------------------------- */
@@ -140,12 +155,14 @@ static void draw_titlebar(const SoapEditor *ed, ABuf *ab, const Pane *p, int foc
 {
     const Theme *th = ed->theme;
     if (view_empty(&p->view)) {
-        ab_put_field(ab, focused ? th->tab_active : th->tab, " [empty]", w);
+        ab_put_field(ab, focused ? th->tab_active : th->tab,
+                     focused ? " ▶ [empty]" : " [empty]", w);
         return;
     }
     const Buffer *b = p->view.buf;
     char tbuf[64], label[96], hint[160];
-    snprintf(label, sizeof label, " %s%s ", tab_name(&p->view, tbuf, sizeof tbuf),
+    snprintf(label, sizeof label, "%s%s%s ", focused ? " ▶ " : " ",
+             tab_name(&p->view, tbuf, sizeof tbuf),
              b && buffer_unsaved(b) ? " [+]" : "");
     ab_puts(ab, focused ? th->tab_active : th->tab_idle);
     int used = ab_put_clipped(ab, label, w);
@@ -161,19 +178,27 @@ static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int 
 {
     const Workspace *ws = layout_ws(&ed->layout);
     const Pane *p = &ws->panes[pi];
-    int focused = pi == ws->active && !editor_sidebar_focused(ed);
+    int focused = pi == ws->active && !editor_sidebar_focused(ed) && ed->mode != MODE_TIPS;
+    size_t start = ab->len;
     if (r == 0)
         draw_titlebar(ed, ab, p, focused, w);
+    else if (view_empty(&p->view) && p->id && p->id == ws->docs)
+        ab_put_field(ab, ed->theme->hint, r == 2 ? "  What your agent writes in .md files shows here" : "",
+                     w);
     else if (view_empty(&p->view))
         ab_put_field(ab, ed->theme->hint,
                      r == 2   ? "  :e <path>, pick a file in the sidebar,"
                      : r == 3 ? "  or Ctrl+t for a terminal"
+                     : r == 5 ? "  :vibe  work through your agent"
+                     : r == 6 ? "  :tips  how to get things done"
                               : "",
                      w);
     else if (p->view.term)
         render_term_row(ed, ab, p->view.term, r - 1, w);
     else
         render_buffer_row(ed, ab, pi, &p->view, at, w);
+    if (r > 0 && !focused)
+        render_fade(ab, start, ed->theme);
 }
 
 /* ---- cursor ---------------------------------------------------------------------------------- */
@@ -190,7 +215,7 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
     }
     const Workspace *ws = layout_ws(&ed->layout);
     const View *t = layout_view(&ed->layout);
-    if (ed->mode == MODE_TREE || !t || g->text_rows < 1)
+    if (ed->mode == MODE_TREE || ed->mode == MODE_TIPS || !t || g->text_rows < 1)
         return; /* cursor stays hidden; the tree shows its own selection */
     int tr, tc;
     if (t->term && ed->mode != MODE_TERM) { /* NORMAL: the text copy's cursor */
@@ -287,6 +312,8 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
                 draw_border(ed, ab, &g, g.pane_x[p] - 1, y);
             draw_pane_row(ed, ab, (size_t)p, y - g.pane_y[p], g.pane_w[p], &at[p]);
         }
+        if (ed->mode == MODE_TIPS)
+            render_tips_row(ed, ab, r, g.body_rows, y);
     }
     render_status(ed, ab, g.body_top + g.body_rows);
     render_message(ed, ab, ed->screen_rows);

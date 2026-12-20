@@ -4,8 +4,8 @@ A lean, zero-dependency modal text editor for the terminal, written in C11.
 Vim-style modes, an always-available file sidebar, split panes, workspaces,
 a file finder, syntax highlighting (C, Python, JS/TS, JSON, shell, Markdown),
 git status, staging and changed-line marks, `:make` with jump-to-error,
-embedded terminals that tell you when an agent or a build needs you, and a
-streaming chat with a language model (`:ai`).
+embedded terminals that tell you when a coding agent or a build needs you, and
+a review of what the agent changed, change by change (`Alt+r`).
 
 ## Build
 
@@ -28,7 +28,8 @@ soap src/main.c # edit a file
 |---|---|
 | `h j k l`, `w b e`, `0 ^ $`, `gg G` | Move |
 | `%`, `f t F T` + char, `; ,` | Matching bracket, jump to a character on the line |
-| `i a I A o O`, `x dd yy p P u` | Edit, paste after / before, undo |
+| `i a I A o O`, `x dd yy p P u` | Edit, paste the last yank after / before, undo |
+| `gp gP` | Paste what you deleted last |
 | `r R`, `D C cc`, `J` | Replace a character / REPLACE mode, delete or change to end of line / the line, join lines |
 | `d c y` + motion or `iw aw i" i( i{ ...` | Operators: `dw`, `cw`, `ciw`, `di"`, `da(`, `d3j` |
 | `Ctrl+o` / `Ctrl+p` | Jump back / forward (after `gg G / n % gd`, `:grep`) |
@@ -44,7 +45,12 @@ soap src/main.c # edit a file
 | `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
 | `Alt+h j k l` (or `Ctrl+`) | Move between windows, from any mode (sidebar included); you go on typing where you were |
-| `Alt+o`, `Alt+1`..`9`, `Alt+z` | Previous window, workspace 1..9, zoom the window |
+| `Alt+o`, `Alt+z` | Previous window, zoom the window |
+| `Alt+u` / `Alt+i`, `Alt+1`..`9` | Previous / next workspace, workspace 1..9, from any mode |
+| `Alt+e`, `Alt+;` | Stop typing (in a terminal: again to type on); the `:` prompt, from any mode |
+| `:tips [word]` | A popup with one tip at a time on how to get things done (`:wiki tips`) |
+| `gcc`, `5gcc`, `gc` (visual) | Comment lines out, or back in |
+| `:vibe [agent]`, `Alt+m` | A workspace with your agent, the docs it writes and a shell; pick a doc (`:wiki vibe`) |
 | `Tab` / `S-Tab` (or `gt` / `gT`) | Next / previous workspace |
 | `:vs`, `:hs`, `Alt+Shift+h j k l` | Vertical / horizontal split (a file, or a terminal); move the focused window |
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |
@@ -54,13 +60,16 @@ soap src/main.c # edit a file
 | `:w :wa :q :qa :e` | Save, save all, close the window, quit all (`!` discards), open (paths are relative to the window you are in) |
 | Sidebar `a r d R`, `:create :rename :delete` | New file / folder, rename, delete, reread |
 | Sidebar `c s v` | git: list the changes, stage / unstage, show the diff (`:wiki git`) |
-| Yank / `Ctrl+Shift+V` | Yanks go to the system clipboard; terminal paste arrives as text |
+| Yank, `p` / `Ctrl+Shift+V` | Yanks go to the system clipboard, and `p` pastes what another program copied since (`wl-clipboard`, `xclip`, `xsel`); terminal paste arrives as text |
+| `:recover` | Bring back unsaved text after soap was cut off (closed terminal, lost connection); there are no swap files |
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |
 | `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Alt+h`/`Alt+l` leave it and come back, `:q` closes it |
-| `Ctrl+\` then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
+| `Alt+e` (or `Ctrl+\`) then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
+| `Alt+r`, then `a x A L X u`, `n p` | Review what the agent in a terminal changed since you wrote to it: accept, reject, the file, everything, undo (`:wiki review`) |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |
 | `:wiki`, `:wiki <words>` | Offline help and how-tos; search it, `Enter` follows links, `q` goes back |
+| `:ai` | The rows from here to `gal` are its own AI mode: experimental, and paused for now |
 | `:ai`, write, `Enter` (`\` `Enter` for a new line); `Ctrl+c` | Chat with a model (OpenRouter or a local server), send, stop; `/model`, `/compact`, `/term`, `/spawn`, `/land all`, `@all` and more in the Prompt; `:ai inspect` shows what is sent (`:wiki ai`, then `ai-setup`, `ai-brief`, `ai-review`, `ai-run`, `ai-squad`) |
 | `@file` in the Prompt, `gac`, `gam`, `za` | Pin files, list the pins, switch RUN / SCOPE mode, open a tool call |
 | `:ai diff`: `a` `x` `r` `A`, `]c` `[c`, `gf` | Review the model's edits: accept, reject, reject and say why, accept the file. It works in a git worktree of its own; what you accept is written to your files, not staged |

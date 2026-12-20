@@ -20,6 +20,7 @@ enum {
     VT_REVERSE = 4,
     VT_FG = 8,   /* fg holds a colour; otherwise default colour */
     VT_BG = 16,
+    VT_WRAPPED = 32, /* on a line's last cell: the next line is the rest of it */
 };
 
 /* A cell colour: an xterm palette index 0..255, or VT_RGB | 0xRRGGBB. */

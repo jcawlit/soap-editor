@@ -11,6 +11,7 @@
 
 void act_find_file(SoapEditor *ed);
 int find_open(SoapEditor *ed, const char *query); /* 0, or -1 + message */
+int find_open_docs(SoapEditor *ed);               /* only Markdown, newest first */
 void find_close(SoapEditor *ed);
 void find_update(SoapEditor *ed);                 /* the typed text changed */
 void find_move(SoapEditor *ed, long delta);

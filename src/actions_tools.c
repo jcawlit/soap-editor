@@ -117,6 +117,8 @@ static void follow_diff(SoapEditor *ed, const Buffer *b)
         editor_error(ed, "There is no file to open for this line");
         return;
     }
+    if (b->kind == BUF_REVIEW)
+        layout_ws(&ed->layout)->zoom = 0;
     focus_code_pane(ed);
     jumps_go_to(ed, NULL, path, line, 1);
 }
@@ -146,7 +148,7 @@ void act_follow(SoapEditor *ed)
         follow_term(ed, &d); /* file:line:col: in a terminal */
     else if (b->kind == BUF_FUNCS)
         follow_funcs(ed, b);
-    else if (b->kind == BUF_DIFF)
+    else if (b->kind == BUF_DIFF || b->kind == BUF_REVIEW)
         follow_diff(ed, b);
     else if (b->kind == BUF_AI_PROMPT)
         act_ai_send(ed);
@@ -163,7 +165,7 @@ void act_follow(SoapEditor *ed)
 void act_goto_file(SoapEditor *ed)
 {
     const Buffer *b = editor_buf(ed);
-    if (b && (b->kind == BUF_DIFF || b->kind == BUF_OUTPUT || b->kind == BUF_FUNCS))
+    if (b && (b->kind == BUF_DIFF || b->kind == BUF_REVIEW || b->kind == BUF_OUTPUT || b->kind == BUF_FUNCS))
         act_follow(ed);
     else
         editor_msg(ed, "gf opens the file of a line in a diff or in :make output");
@@ -198,4 +200,16 @@ void act_term_leave(SoapEditor *ed)
     ed->term_copy_of = NULL; /* recopy, cursor on the program's cursor */
     editor_set_mode(ed, MODE_NORMAL);
     editor_msg(ed, "NORMAL  ·  move, / search, v + y yank, p paste  ·  i: type again");
+}
+
+/* Alt+e: out of whatever is being typed; on a terminal, also back into it. */
+void act_stop_typing(SoapEditor *ed)
+{
+    switch (ed->mode) {
+    case MODE_TERM:   act_term_leave(ed); break;
+    case MODE_INSERT: act_insert_escape(ed); break;
+    case MODE_TREE:   focus_arrive(ed); break;
+    case MODE_NORMAL: editor_term_enter(ed); break; /* does nothing on a file */
+    default:          act_to_normal(ed); break;
+    }
 }

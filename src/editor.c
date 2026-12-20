@@ -22,6 +22,7 @@
 #include "syntax.h"
 #include "wrap.h"
 #include "termpane.h"
+#include "turn.h"
 
 SoapEditor *editor_new(void)
 {
@@ -74,6 +75,8 @@ void editor_free(SoapEditor *ed)
     tree_free(&ed->tree);
     git_panel_free(ed);
     free(ed->reg.text);
+    free(ed->del.text);
+    turns_free(ed);
     complete_reset(ed);
     history_free(&ed->hist[0]);
     history_free(&ed->hist[1]);
@@ -138,19 +141,7 @@ void editor_error(SoapEditor *ed, const char *fmt, ...)
     va_end(ap);
 }
 
-/* ---- register & visual selection ------------------------------------------ */
-
-void editor_set_register(SoapEditor *ed, char *text, size_t len, int linewise)
-{
-    free(ed->reg.text);
-    ed->reg = (Register){ text, len, linewise };
-}
-
-void editor_clip_register(SoapEditor *ed)
-{
-    if (ed->clip_copy && ed->reg.text)
-        ed->clip_copy(ed, ed->reg.text, ed->reg.len);
-}
+/* ---- visual selection ------------------------------------------ */
 
 /* Ordered, inclusive ends of the visual selection (anchor and cursor). */
 int editor_visual_bounds(const SoapEditor *ed, Pos *start, Pos *end)

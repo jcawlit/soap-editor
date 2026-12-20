@@ -35,11 +35,12 @@ typedef enum {
     MODE_SEARCH,   /* typing after '/' */
     MODE_FIND,     /* typing in the file finder */
     MODE_TERM,     /* keys go to the terminal tab's program */
+    MODE_TIPS,     /* the :tips popup (tips.c) */
     MODE_AI_APPROVE, /* may the AI run this command? (ai_approve.c) */
     MODE_COUNT
 } Mode;
 
-/* The unnamed register used by yank, delete and paste. */
+/* Text to paste: the last yank, or the last delete (editor_register.c). */
 typedef struct {
     char *text;
     size_t len;
@@ -86,6 +87,7 @@ typedef struct {
     FindHit hits[FIND_HITS_MAX]; /* the best matches, best first */
     size_t nhits, total;
     size_t sel;
+    int docs;           /* only Markdown files: Alt+m */
 } Finder;
 
 /* What git says about the sidebar's folder, and the sidebar's list of
@@ -127,7 +129,16 @@ typedef struct SoapEditor {
     int quit;
     int screen_rows, screen_cols;
 
-    Register reg;
+    Register reg, del;                 /* p pastes reg, gp del */
+    struct Turns *turns;               /* what agents changed (turn.h); NULL until needed */
+    int del_newer;                     /* the delete came after the yank */
+    struct {                           /* a fresh yank, lit for a moment */
+        const Buffer *buf;             /* compared only; NULL = none */
+        unsigned long edits;
+        Pos from, to;                  /* [from, to) */
+        int linewise;
+        long long until;               /* ms */
+    } flash;
     Pos vanchor;                       /* fixed end of a visual selection */
     int snap_pending;                  /* undo snapshot due before next insert edit */
 
@@ -207,12 +218,21 @@ typedef struct SoapEditor {
     } wiki_back[SOAP_WIKI_BACK];
     size_t wiki_nback;
 
+    struct {                             /* :tips (tips.c) */
+        size_t at;                       /* the tip shown, or shown last */
+        int seen;                        /* there was one */
+        Mode back;                       /* mode to resume */
+    } tips;
+
     struct Painter *painter;           /* main.c: what the terminal shows; NULL in tests */
     /* Set by main.c; NULL in tests. Used while :make / :run block. */
     void (*redraw)(struct SoapEditor *ed);     /* draw a frame right now */
     int (*cancelled)(struct SoapEditor *ed);   /* 1 if the user pressed Ctrl+C */
     /* Copy yanked text to the system clipboard (clipboard.c); NULL in tests. */
     void (*clip_copy)(struct SoapEditor *ed, const char *text, size_t len);
+    /* What it holds now, malloc'd: 0, or -1 if that cannot be told. */
+    int (*clip_read)(struct SoapEditor *ed, char **text, size_t *len);
+    int clip_tool;                     /* CLIP_*: the tool that took the last copy */
 } SoapEditor;
 
 #endif

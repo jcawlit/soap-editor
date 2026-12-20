@@ -15,6 +15,7 @@ typedef struct {
     int color;                 /* 0 = NO_COLOR: terminal panes drop colours too */
     unsigned int term_fg;      /* .text's colours as 0xRRGGBB, which terminal */
     unsigned int term_bg;      /* panes keep their programs' colours readable on */
+    int fade;                  /* windows without focus: percent towards term_bg; 0 = off */
     const char *text;          /* buffer text */
     const char *visual;        /* visual-mode selection */
     const char *search;        /* text matching the search */
@@ -84,6 +85,7 @@ static inline const Theme *theme_warm(void)
         .color         = 1,
         .term_fg       = 0xd8cfc4,  /* = .text */
         .term_bg       = 0x1f1d1b,
+        .fade          = 40,
         .text          = SGR(FG(216, 207, 196) ";" BG(31, 29, 27)),
         .visual        = SGR(FG(236, 228, 218) ";" BG(78, 66, 56)),
         .search        = SGR(FG(31, 29, 27) ";" BG(190, 160, 100)),
@@ -92,13 +94,13 @@ static inline const Theme *theme_warm(void)
         .eof_tilde     = SGR(FG(64, 59, 55) ";" BG(31, 29, 27)),
         .hint          = SGR(FG(110, 102, 94) ";" BG(31, 29, 27)),
         .border        = SGR(FG(58, 54, 51) ";" BG(31, 29, 27)),
-        .border_active = SGR(FG(176, 144, 92) ";" BG(31, 29, 27)),
+        .border_active = SGR(FG(230, 180, 100) ";" BG(31, 29, 27)),
         .header        = SGR(FG(138, 129, 120) ";" BG(23, 21, 20)),
         .header_brand  = SGR("1;" FG(201, 166, 107) ";" BG(23, 21, 20)),
         .ws_active     = SGR(FG(230, 192, 123) ";" BG(44, 41, 38)),
         .ws_alert      = SGR("1;" FG(31, 29, 27) ";" BG(201, 166, 107)),
         .tab           = SGR(FG(128, 120, 112) ";" BG(26, 24, 23)),
-        .tab_active    = SGR("1;" FG(240, 226, 200) ";" BG(86, 69, 45)),
+        .tab_active    = SGR("1;" FG(31, 29, 27) ";" BG(230, 180, 100)),
         .tab_idle      = SGR(FG(150, 141, 131) ";" BG(26, 24, 23)),
         .sidebar       = SGR(FG(200, 190, 178) ";" BG(26, 24, 23)),
         .sidebar_title = SGR("1;" FG(160, 150, 140) ";" BG(26, 24, 23)),

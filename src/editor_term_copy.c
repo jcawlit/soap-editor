@@ -15,6 +15,14 @@ static const VtCell *history_row(const VTerm *vt, int h, int *len)
     return vterm_view_row(vt, back, h - (vt->sb_count - back), len);
 }
 
+/* Does its text go on in the next line, for want of room? */
+static int wrapped(const VTerm *vt, int h)
+{
+    int len = 0;
+    const VtCell *row = h < vt->sb_count + vt->rows ? history_row(vt, h, &len) : NULL;
+    return row && len > 0 && (row[len - 1].attr & VT_WRAPPED);
+}
+
 /* Byte offset of cell `cx` in the text of history line h (each cell is its
  * character's UTF-8 bytes, or one space when blank). */
 static size_t cell_to_byte(const VTerm *vt, int h, int cx)
@@ -60,7 +68,7 @@ static char *history_text(const VTerm *vt, int keep, size_t *out_len)
             if (put(&s, &n, &cap, ch, strnlen(ch, sizeof row[c].ch)) < 0)
                 goto oom;
         }
-        while (n > start && s[n - 1] == ' ')
+        while (n > start && s[n - 1] == ' ' && !wrapped(vt, h))
             n--;
         if (n > start || h <= keep)
             cut = n;
@@ -147,7 +155,8 @@ int editor_term_copy_cursor(const SoapEditor *ed, const TermPane *tp, int *row, 
 int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t byte)
 {
     Pos s, e;
-    if (!copy_of(ed, tp) || !editor_visual_bounds(ed, &s, &e))
+    int linewise;
+    if (!copy_of(ed, tp) || !editor_lit(ed, &s, &e, &linewise))
         return 0;
     long hl = (long)tp->vt.sb_count - tp->back + r;
     if (hl < 0)
@@ -155,7 +164,7 @@ int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t
     size_t h = (size_t)hl;
     if (h < s.row || h > e.row)
         return 0;
-    if (editor_visual_linewise(ed))
+    if (linewise)
         return 1;
     return (h > s.row || byte >= s.col) && (h < e.row || byte <= e.col);
 }
@@ -167,16 +176,31 @@ const Line *editor_term_line(const SoapEditor *ed, const TermPane *tp, int r)
     return b && h >= 0 && (size_t)h < b->nlines ? &b->lines[h] : NULL;
 }
 
-int editor_term_paste(SoapEditor *ed)
+void editor_term_unwrap(const SoapEditor *ed, size_t from, char *text, size_t *len)
+{
+    const TermPane *tp = editor_term(ed);
+    size_t n = 0;
+    for (size_t i = 0, h = from; tp && i < *len; i++) {
+        if (text[i] != '\n' || !wrapped(&tp->vt, (int)h++))
+            text[n++] = text[i];
+    }
+    if (tp) {
+        text[n] = '\0';
+        *len = n;
+    }
+}
+
+int editor_term_paste(SoapEditor *ed, int deleted)
 {
     TermPane *tp = editor_term(ed);
     if (!tp)
         return 0;
-    if (!ed->reg.text)
-        editor_error(ed, "Nothing to paste");
-    else if (tp->exited)
+    const Register *reg = editor_paste_source(ed, deleted);
+    if (!reg)
+        return 1;
+    if (tp->exited)
         editor_error(ed, "The program has exited  ·  :q closes the window");
-    else if (termpane_paste(tp, ed->reg.text, ed->reg.len) < 0)
+    else if (termpane_paste(tp, reg->text, reg->len) < 0)
         editor_error(ed, "Terminal write failed");
     else
         editor_term_enter(ed);

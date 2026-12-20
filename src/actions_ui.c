@@ -22,7 +22,10 @@
 
 void act_open_prompt(SoapEditor *ed, Mode kind)
 {
-    ed->prompt_return = ed->mode == MODE_TREE ? MODE_TREE : MODE_NORMAL;
+    if (ed->mode == MODE_INSERT)
+        act_insert_escape(ed);
+    /* after a command given while typing into a terminal, typing goes on */
+    ed->prompt_return = ed->mode == MODE_TREE || ed->mode == MODE_TERM ? ed->mode : MODE_NORMAL;
     ed->prompt_sel.on = kind == MODE_COMMAND &&
                         (ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE);
     ed->prompt_sel.linewise = ed->mode == MODE_VLINE && ed->prompt_sel.on;
@@ -58,6 +61,9 @@ void act_prompt_submit(SoapEditor *ed)
     history_add(&ed->hist[kind == MODE_COMMAND ? 0 : 1], ed->prompt);
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
     if (kind == MODE_COMMAND) {
+        View *v = layout_view(&ed->layout);
+        if (v && ed->prompt_return == MODE_TERM)
+            v->typing = 1; /* also if the command goes elsewhere: on the way back */
         commands_execute(ed, ed->prompt);
         ed->prompt_sel.on = 0;
         return;

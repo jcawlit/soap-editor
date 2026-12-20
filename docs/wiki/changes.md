@@ -3,6 +3,45 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-19 — :tips, and commenting lines out
+
+- New: :tips is a popup with one tip at a time on how to get things done
+  in soap, from any window; :tips WORD goes to one about that. Add your
+  own in docs/wiki/tips.md. See :wiki tips
+- New: gcc comments the line out or back in, gc the selected lines. See
+  :wiki coding
+- soap builds with GCC 11 again
+
+## 2026-12-19 — :vibe, and no more Ctrl+\
+
+- New: :vibe opens a workspace for working through an agent: the agent,
+  the docs it writes (shown as soon as it writes them) and a shell to
+  try the result. Alt+m picks a doc, newest first. See :wiki vibe
+- From inside a terminal, and in every other mode: Alt+u / Alt+i go to
+  the previous / next workspace, Alt+e stops typing (again: type on),
+  Alt+; opens the : prompt. See :wiki windows
+- The window you are in stands out: a bright title bar with a ▶, and the
+  other windows are paler. See :wiki windows
+
+## 2026-12-19 — review what your agent changed; nothing gets lost
+
+- New: when an agent in a terminal stops, the top bar says how many files
+  it changed, and Alt+r goes through them: a accepts, x rejects, u
+  undoes. See :wiki review
+- p pastes your last yank, also after a dd or x. What you deleted last is
+  pasted with gp (gP before the cursor). See :wiki start
+- p also pastes what you copied in another program, where soap can read
+  the clipboard (wl-paste, xclip, xsel). See :wiki start
+- Yanked text lights up for a moment. A long line that a terminal had
+  wrapped is yanked as one line. See :wiki terminal
+- Going back to a file brings back its undo history and cursor, also
+  after it was in no window. See :wiki windows
+- :q, :qa and :ws close refuse while a program still runs in a terminal;
+  :q!, :qa! and :ws! close stop it. See :wiki windows
+- If soap is cut off (connection lost, window closed, kill), unsaved text
+  is put in safety and :recover brings it back. See :wiki start
+- The AI mode (:ai) is paused: it stays as it is for now. See :wiki ai
+
 ## 2026-12-19 — windows with Alt, and keys.conf works again
 
 - Fixed: a keys.conf with `newline = Enter C-j` was rejected as a whole,

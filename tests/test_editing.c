@@ -66,7 +66,7 @@ static void test_everyday_edits(void)
     Buffer *b = editor_buf(ed);
     type(ed, "wD");
     CHECK_STR(b->lines[0].s, "one ");
-    CHECK_STR(ed->reg.text, "two three");
+    CHECK_STR(ed->del.text, "two three");
     type(ed, "u0wCTWO");
     esc(ed);
     CHECK_STR(b->lines[0].s, "one TWO");
@@ -157,7 +157,7 @@ static void test_operators(void)
     Buffer *b = editor_buf(ed);
     type(ed, "dw");
     CHECK_STR(b->lines[0].s, "two three four");
-    CHECK_STR(ed->reg.text, "one ");
+    CHECK_STR(ed->del.text, "one ");
     type(ed, "2dw");
     CHECK_STR(b->lines[0].s, "four");
     type(ed, "u");
@@ -183,7 +183,7 @@ static void test_operators(void)
     CHECK(ed->op == OP_NONE);
     type(ed, "dj");                                     /* linewise */
     CHECK_STR(text_of(b), "seven");
-    CHECK(ed->reg.linewise);
+    CHECK(ed->del.linewise);
     type(ed, "u");
     type(ed, "yyjdd");                                  /* dd and yy still work */
     CHECK_STR(text_of(b), "four\nseven");
@@ -224,7 +224,7 @@ static void test_text_objects(void)
     CHECK_STR(ed->reg.text, "call");
     type(ed, "3jdi{");                                  /* multi-line: lines go */
     CHECK_STR(text_of(b), "call(\"hi there\", f(x, y)) + word\nif (a) {\n}");
-    CHECK(ed->reg.linewise);
+    CHECK(ed->del.linewise);
     type(ed, "u0dix");                                  /* unknown object: nothing */
     CHECK(ed->op == OP_NONE && b->nlines == 5);
     done(ed);

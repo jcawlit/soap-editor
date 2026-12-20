@@ -55,7 +55,7 @@ void ai_ui_title(const SoapEditor *ed, const Buffer *b, int room, char *out, siz
     } else if (ai && b && b == ai->diff && ai->hunks) {
         key_hint(ed, "append", "accept", first, sizeof first);
         key_hint(ed, "delete_char", "reject", more, sizeof more);
-        char land[32] = "";
+        char land[48] = "";
         key_hint(ed, "ai_review_land", "land all", land, sizeof land);
         if (land[0] && strlen(more) + 3 + strlen(land) < sizeof more)
             snprintf(more + strlen(more), sizeof more - strlen(more), " · %s", land);

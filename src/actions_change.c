@@ -133,28 +133,26 @@ static int put_chars(Buffer *b, Pos at, const char *text, size_t len)
     return 0;
 }
 
-void act_paste_before(SoapEditor *ed)
+static void paste_before(SoapEditor *ed, int deleted)
 {
-    if (editor_term_paste(ed))
+    if (editor_term_paste(ed, deleted))
         return;
     Buffer *b = editor_edit_buf(ed);
-    if (!b)
-        return;
-    if (!ed->reg.text) {
-        editor_error(ed, "Nothing to paste");
-        return;
-    }
-    if (buffer_snapshot(b) < 0)
+    const Register *reg = b ? editor_paste_source(ed, deleted) : NULL;
+    if (!reg || buffer_snapshot(b) < 0)
         return;
     size_t row = b->cur.row;
-    if (ed->reg.linewise) {
-        if (put_lines(b, row, ed->reg.text, ed->reg.len) == 0)
+    if (reg->linewise) {
+        if (put_lines(b, row, reg->text, reg->len) == 0)
             b->cur = (Pos){ row, 0 };
     } else {
-        put_chars(b, b->cur, ed->reg.text, ed->reg.len);
+        put_chars(b, b->cur, reg->text, reg->len);
     }
     buffer_clamp(b, 0);
 }
+
+void act_paste_before(SoapEditor *ed) { paste_before(ed, 0); }
+void act_paste_deleted_before(SoapEditor *ed) { paste_before(ed, 1); }
 
 /* ---- VISUAL c and p ------------------------------------------------------------------ */
 
@@ -180,17 +178,14 @@ void act_visual_put(SoapEditor *ed)
     if (linewise < 0)
         return;
     editor_set_mode(ed, MODE_NORMAL);
-    if (!ed->reg.text) {
-        editor_error(ed, "Nothing to paste");
-        return;
-    }
-    char *text = malloc(ed->reg.len + 1); /* owned here: the register could change */
+    const Register *reg = editor_paste_source(ed, 0);
+    char *text = reg ? malloc(reg->len + 1) : NULL; /* owned here: the register could change */
     if (!text || buffer_snapshot(b) < 0) {
         free(text);
         return;
     }
-    size_t len = ed->reg.len;
-    memcpy(text, ed->reg.text, len);
+    size_t len = reg->len;
+    memcpy(text, reg->text, len);
     if (linewise) {
         buffer_delete_lines(b, from.row, to.row - from.row + 1);
         int empty = b->nlines == 1 && b->lines[0].len == 0; /* every line went */
@@ -201,7 +196,7 @@ void act_visual_put(SoapEditor *ed)
         b->cur = (Pos){ from.row, 0 };
     } else {
         buffer_delete_range(b, from, to);
-        if (ed->reg.linewise) { /* lines into the middle of a line: on their own */
+        if (reg->linewise) { /* lines into the middle of a line: on their own */
             Pos end;
             buffer_insert_text(b, from, "\n", 1, &end);
             buffer_insert_text(b, end, "\n", 1, NULL);
@@ -223,7 +218,7 @@ void act_visual_put(SoapEditor *ed)
 void act_paste_text(SoapEditor *ed, const char *text, size_t len)
 {
     TermPane *tp = editor_term(ed);
-    if (ed->mode == MODE_AI_APPROVE)
+    if (ed->mode == MODE_AI_APPROVE || ed->mode == MODE_TIPS)
         return; /* a paste is no answer */
     ed->await = NULL;
     if (ed->mode == MODE_TERM && tp) {

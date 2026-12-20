@@ -10,7 +10,7 @@
 /* ---- leaving a window and coming back ---------------------------------------------- */
 
 /* Call before the focus moves; from the sidebar the window was left already. */
-static void leave(SoapEditor *ed)
+void focus_leave(SoapEditor *ed)
 {
     View *v = layout_view(&ed->layout);
     ed->repeat.off = 1; /* a change that wanders off is not one for "." */
@@ -21,7 +21,7 @@ static void leave(SoapEditor *ed)
 }
 
 /* Call once the focus is there. */
-static void arrive(SoapEditor *ed)
+void focus_arrive(SoapEditor *ed)
 {
     View *v = layout_view(&ed->layout);
     int typing = v && v->typing;
@@ -49,6 +49,21 @@ void focus_track(SoapEditor *ed)
     if (p->id != ed->win_now) {
         ed->win_last = ed->win_now;
         ed->win_now = p->id;
+    }
+}
+
+void focus_close(SoapEditor *ed)
+{
+    unsigned long back = ed->win_last;
+    if (editor_close_view(ed, 1) < 0 || ed->quit)
+        return;
+    const Workspace *w = layout_ws(&ed->layout);
+    for (size_t i = 0; w && back && i < w->npanes; i++) {
+        if (w->panes[i].id != back)
+            continue;
+        layout_focus_pane(&ed->layout, i);
+        focus_arrive(ed);
+        return;
     }
 }
 
@@ -110,13 +125,13 @@ static void focus_dir(SoapEditor *ed, int dx, int dy)
             ws->zoom = 1;
         return;
     }
-    leave(ed);
+    focus_leave(ed);
     if (w[to].pane < 0) {
         editor_set_mode(ed, MODE_TREE);
         return;
     }
     layout_focus_pane(&ed->layout, (size_t)w[to].pane);
-    arrive(ed);
+    focus_arrive(ed);
 }
 
 /* Alt+Shift+h/j/k/l: move the focused window; the others close up around it. */
@@ -177,10 +192,10 @@ void act_toggle_sidebar(SoapEditor *ed)
 /* window_next / window_prev: in reading order. */
 static void cycle_window(SoapEditor *ed, int dir)
 {
-    leave(ed);
+    focus_leave(ed);
     if (ed->mode != MODE_TREE) /* from the sidebar: into the windows */
         layout_cycle_pane(&ed->layout, dir);
-    arrive(ed);
+    focus_arrive(ed);
 }
 
 void act_window_next(SoapEditor *ed) { cycle_window(ed, 1); }
@@ -191,15 +206,15 @@ void act_window_last(SoapEditor *ed)
 {
     Layout *L = &ed->layout;
     if (ed->mode == MODE_TREE) { /* the sidebar is no window to come back to */
-        arrive(ed);
+        focus_arrive(ed);
         return;
     }
     for (size_t w = 0; w < L->nws; w++)
         for (size_t p = 0; p < L->ws[w].npanes; p++)
             if (ed->win_last && L->ws[w].panes[p].id == ed->win_last) {
-                leave(ed);
+                focus_leave(ed);
                 layout_focus_at(L, w, p);
-                arrive(ed);
+                focus_arrive(ed);
                 return;
             }
     editor_msg(ed, "No other window to go back to");
@@ -212,7 +227,7 @@ void act_zoom(SoapEditor *ed)
     if (!w)
         return;
     if (ed->mode == MODE_TREE)
-        arrive(ed);
+        focus_arrive(ed);
     ed->repeat.off = 1;
     w->zoom = !w->zoom;
     editor_msg(ed, w->zoom ? "Zoomed  ·  the same key shows all windows again" : "All windows");
@@ -222,10 +237,10 @@ void act_zoom(SoapEditor *ed)
 
 static void cycle_ws(SoapEditor *ed, int dir)
 {
-    leave(ed);
+    focus_leave(ed);
     layout_cycle_ws(&ed->layout, dir);
     if (ed->mode != MODE_TREE || layout_ws(&ed->layout)->zoom) /* zoom hides the sidebar */
-        arrive(ed);
+        focus_arrive(ed);
     editor_msg(ed, "Workspace %zu of %zu", ed->layout.active + 1, ed->layout.nws);
 }
 
@@ -239,9 +254,9 @@ int focus_workspace(SoapEditor *ed, size_t n)
         editor_error(ed, "No workspace %zu (there %s %zu)", n, L->nws == 1 ? "is" : "are", L->nws);
         return -1;
     }
-    leave(ed);
+    focus_leave(ed);
     layout_focus_at(L, n - 1, L->ws[n - 1].active);
-    arrive(ed);
+    focus_arrive(ed);
     return 0;
 }
 

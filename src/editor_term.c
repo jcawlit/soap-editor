@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "turn.h"
 #include "editor_paths.h"
 #include "keymap.h"
 
@@ -31,7 +32,8 @@ size_t editor_terms(const SoapEditor *ed, TermPane **out, size_t cap)
 static void announce(SoapEditor *ed)
 {
     char key[32];
-    if (keymap_key_for(ed, KM_TERM, "term_leave", key, sizeof key) == 0)
+    if (keymap_label(ed, KM_TERM, "stop_typing", key, sizeof key) == 0 ||
+        keymap_label(ed, KM_TERM, "term_leave", key, sizeof key) == 0)
         editor_msg(ed, "Terminal  ·  %s returns to NORMAL (then :q closes it)", key);
 }
 
@@ -120,6 +122,8 @@ void editor_term_sync(SoapEditor *ed)
 void editor_term_key(SoapEditor *ed, int key)
 {
     TermPane *tp = editor_term(ed);
+    if (tp)
+        turn_key(ed, tp, key);
     if (tp && termpane_send_key(tp, key) < 0 && tp->fd >= 0)
         editor_error(ed, "Terminal write failed: %s", strerror(errno));
 }

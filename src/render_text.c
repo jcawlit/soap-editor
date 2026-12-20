@@ -141,8 +141,7 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
     }
 
     Selection sel;
-    int has_sel = pane == ws->active && editor_visual_bounds(ed, &sel.start, &sel.end);
-    sel.linewise = editor_visual_linewise(ed);
+    int has_sel = pane == ws->active && editor_lit(ed, &sel.start, &sel.end, &sel.linewise);
 
     const Line *l = &b->lines[row];
     unsigned char *toks = NULL; /* per-byte token types; freed below */

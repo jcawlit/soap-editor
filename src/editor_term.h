@@ -33,7 +33,10 @@ int editor_term_copy_cursor(const SoapEditor *ed, const TermPane *tp, int *row, 
 int editor_term_selected(const SoapEditor *ed, const TermPane *tp, int r, size_t byte);
 /* Screen row r of the copy, or NULL: to highlight search matches. */
 const Line *editor_term_line(const SoapEditor *ed, const TermPane *tp, int r);
-int editor_term_paste(SoapEditor *ed);        /* p: type the register into it; 1 if handled */
+int editor_term_paste(SoapEditor *ed, int deleted); /* p, gp: type it in; 1 if handled */
+/* Text yanked from the copy's row `from` on: join lines the terminal had only
+ * wrapped. Shortens it in place. */
+void editor_term_unwrap(const SoapEditor *ed, size_t from, char *text, size_t *len);
 
 /* All its text, scrollback first: malloc'd, or NULL (out of memory). */
 char *editor_term_text(const TermPane *tp, size_t *len);

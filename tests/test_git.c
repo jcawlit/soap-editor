@@ -124,7 +124,7 @@ static void test_runner_job(void)
 {
     RunnerJob j = { 0 };
     char *argv[] = { "sh", "-c", "echo hi; echo noise >&2; exit 3", NULL };
-    CHECK(runner_start(&j, argv, NULL) == 0);
+    CHECK(runner_start(&j, argv, NULL, NULL) == 0);
     for (int i = 0; i < 100 && j.pid; i++) {
         struct pollfd p = { .fd = j.fd, .events = POLLIN };
         poll(&p, 1, 100);
@@ -134,7 +134,7 @@ static void test_runner_job(void)
     CHECK_STR(j.out, "hi\n");
     runner_job_stop(&j);
     char *slow[] = { "sleep", "30", NULL };
-    CHECK(runner_start(&j, slow, NULL) == 0);
+    CHECK(runner_start(&j, slow, NULL, NULL) == 0);
     CHECK(runner_job_pump(&j) == 0);                       /* does not block */
     runner_job_stop(&j);                                   /* kills and reaps it */
     CHECK(j.pid == 0 && j.out == NULL);

@@ -10,6 +10,8 @@
 
 #include "editor.h"
 
+#define CONF_MAX (256u << 20) /* rescued text can be long */
+
 /* ---- keys.conf ---------------------------------------------------------------------- */
 
 int keymap_init(SoapEditor *ed)
@@ -68,9 +70,9 @@ char *conf_read_text(const char *path)
         len += fread(s + len, 1, cap - len - 1, f);
         if (len < cap - 1)
             break;                          /* end of file (or a read error) */
-        char *p = cap < (1u << 20) ? realloc(s, cap * 2) : NULL;
+        char *p = cap < CONF_MAX ? realloc(s, cap * 2) : NULL;
         if (!p)
-            err = cap < (1u << 20) ? ENOMEM : EFBIG;
+            err = cap < CONF_MAX ? ENOMEM : EFBIG;
         else
             s = p, cap *= 2;
     }

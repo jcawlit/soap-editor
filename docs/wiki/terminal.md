@@ -1,7 +1,7 @@
 # Terminal — run code: Ctrl+t, :term, :run, :make
 
-In short: Ctrl+t opens your shell in a window. Ctrl+\ (or Ctrl+h/j/k/l)
-leaves it; then its output scrolls, searches (/) and yanks (y) like a
+In short: Ctrl+t opens your shell in a window. Alt+h/j/k/l goes to
+another window, Alt+e stays and stops typing: its output scrolls, searches (/) and yanks (y) like a
 file, and i types into it again. :run and :make show a command's output
 with Enter on errors.
 
@@ -27,18 +27,22 @@ background) just enough to read. The hue stays.
 
     Alt+h/j/k/l       go to the window left / below / above / right
                       (Ctrl+h/j/k/l too)
+    Alt+u  Alt+i      the previous / next workspace
     Alt+o  Alt+1..9   the window before this one; a workspace
     Alt+z             the terminal on the whole screen, and back
     Alt+Shift+h/j/k/l move the terminal window itself (:wiki windows)
-    Ctrl+\            stay on the terminal but switch to NORMAL
+    Alt+e             stay on the terminal but switch to NORMAL, and
+                      back (Ctrl+\ leaves too)
+    Alt+;             a : command, then you type on
     i or a            (in NORMAL on a terminal) type into it again
-    :q                close the terminal and end its shell
+    :q                close the terminal and end its shell (refuses while
+                      a program runs in it; :q! stops that)
 
 Coming back to a terminal you were typing into, you type into it again
-at once. If you left it in NORMAL (Ctrl+\), press i to type.
+at once. If you left it in NORMAL (Alt+e), press i or Alt+e to type.
 When the program exits the window says so; q or :q closes it.
 
-To leave a terminal, use Ctrl+\ (or Ctrl+h/j/k/l). A letter sequence
+To leave a terminal, use the Alt keys. A letter sequence
 such as jj is possible (:wiki keybindings) but not recommended: it
 steals j from programs like man and less.
 
@@ -54,7 +58,8 @@ read-only file. The cursor starts where the program's cursor is:
     v  V  then y        select and yank (charwise / whole lines)
     yy                  yank the line
     p  P                type the yanked text into the program
-                        (newlines are Enter), then back to TERMINAL
+                        (newlines are Enter), then back to TERMINAL;
+                        gp: what you deleted last
     Enter               on a "file:line:" error: open it there
     i                   back to typing
 
@@ -62,7 +67,8 @@ Yanks go to the same register as in files, so yank in a terminal and p
 in a file window (or the other way round) to copy across windows. They
 also go to the system clipboard (:wiki start, "Copy and paste"), and
 your terminal's paste (Ctrl+Shift+V) in TERMINAL mode goes straight to
-the program.
+the program. A long line that the terminal wrapped is yanked as one line.
+
 Your terminal's own mouse selection still works too: soap never captures
 the mouse (hold Shift in terminals that need it).
 
@@ -115,4 +121,4 @@ with its sidebar hidden: the outer one already has one. Ctrl+b shows it.
 (Programs in a soap terminal see SOAP_LEVEL=1, or 2 one soap deeper.)
 Keys go to the inner
 soap, except the ones soap catches in a terminal (Ctrl+h/j/k/l, Alt+h/j/k/l, with Shift too,
-Alt+o, Alt+z, Alt+1..9, Ctrl+\): those act on the outer one.
+Alt+o, Alt+z, Alt+e, Alt+u, Alt+i, Alt+m, Alt+r, Alt+;, Alt+1..9, Ctrl+\): those act on the outer one.

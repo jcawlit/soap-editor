@@ -15,10 +15,12 @@
 #include "editor_changes.h"
 #include "editor_grep.h"
 #include "editor_refresh.h"
+#include "editor_rescue.h"
 #include "editor_term.h"
 #include "keymap.h"
 #include "render.h"
 #include "term.h"
+#include "turn.h"
 
 static void usage(FILE *out)
 {
@@ -59,6 +61,8 @@ static void redraw_now(SoapEditor *ed)
 static int ctrl_c_pressed(SoapEditor *ed)
 {
     (void)ed;
+    if (term_hung_up())
+        return 1;
     struct pollfd p = { .fd = STDIN_FILENO, .events = POLLIN };
     while (poll(&p, 1, 0) > 0)
         if (term_read_key() == CTRL_KEY('c'))
@@ -69,8 +73,14 @@ static int ctrl_c_pressed(SoapEditor *ed)
 /* Hook for yanks: the system clipboard. */
 static void copy_to_clipboard(SoapEditor *ed, const char *text, size_t len)
 {
-    (void)ed;
-    clipboard_copy(text, len);
+    int tool = clipboard_copy(text, len);
+    ed->clip_tool = tool < 0 ? CLIP_WRITE_ONLY : tool;
+}
+
+/* Hook for p: what it holds, perhaps from another program. */
+static int read_clipboard(SoapEditor *ed, char **text, size_t *len)
+{
+    return clipboard_read(ed->clip_tool, text, len);
 }
 
 /* A key, or (KEY_PASTE) everything the terminal pasted. */
@@ -158,6 +168,7 @@ static void pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const
             continue;
         any = 1;
         long long now = now_ms();
+        turn_output(ed, terms[i], now);
         editor_alert_output(ed, terms[i], now);
         termpane_title(terms[i], after, sizeof after); /* the top bar shows it */
         if (r < 0)
@@ -206,6 +217,8 @@ static int sleep_ms(const SoapEditor *ed, const Redraw *d)
     if (grep_timeout(ed) == 0)
         return 0; /* it goes on between the keys */
     int ms = sooner(redraw_wait(ed, d, now_ms()), ai_timeout(ed));
+    ms = sooner(ms, editor_flash_timeout(ed, now_ms()));
+    ms = sooner(ms, turn_timeout(ed, now_ms()));
     return sooner(ms, sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
 }
 
@@ -215,7 +228,7 @@ static int sleep_ms(const SoapEditor *ed, const Redraw *d)
 static void run(SoapEditor *ed)
 {
     Redraw d = { .now = 1 };
-    while (!ed->quit) {
+    while (!ed->quit && !term_hung_up()) {
         if (term_take_resize()) {
             update_size(ed);
             ed->painter->rows = 0; /* the terminal may have reflowed the text */
@@ -226,6 +239,8 @@ static void run(SoapEditor *ed)
         d.now |= editor_alert_tick(ed, now_ms());
         d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */
         d.now |= grep_tick(ed);
+        d.now |= turn_tick(ed, now_ms());
+        d.now |= editor_flash_tick(ed, now_ms());
         if (redraw_wait(ed, &d, now_ms()) == 0) {
             redraw_now(ed);
             d = (Redraw){ .cursor_was_hidden = focused_cursor_hidden(ed) };
@@ -292,6 +307,8 @@ int main(int argc, char **argv)
     keymap_load_user_config(ed); /* on errors: built-in keys + status message */
     if (getenv("SOAP_LEVEL"))   /* inside a soap terminal: the outer soap has a sidebar */
         ed->sidebar_visible = 0;
+    if (!ed->msg_error)
+        rescue_hint(ed);
     if (term_enable_raw() < 0) {
         fprintf(stderr, "soap: cannot set up the terminal: %s\n", strerror(errno));
         editor_free(ed);
@@ -303,8 +320,11 @@ int main(int argc, char **argv)
     ed->redraw = redraw_now;
     ed->cancelled = ctrl_c_pressed;
     ed->clip_copy = copy_to_clipboard;
+    ed->clip_read = read_clipboard;
     update_size(ed);
     run(ed);
+    if (!ed->quit) /* cut off: :recover brings it back */
+        rescue_save_all(ed);
     term_restore();
     paint_free(&painter);
     editor_free(ed);

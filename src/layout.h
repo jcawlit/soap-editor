@@ -26,6 +26,7 @@
 #define LAYOUT_MAX_COLS 3
 #define LAYOUT_MAX_WORKSPACES 9
 #define LAYOUT_NAME_MAX 32
+#define LAYOUT_PARKED 16    /* files kept after their last window is gone */
 #define LAYOUT_WEIGHT 100   /* default column width / pane height weight */
 
 struct TermPane; /* opaque: terminals are created by editor_term.c, freed here */
@@ -53,6 +54,8 @@ typedef struct {
     int width[LAYOUT_MAX_COLS];      /* share of the width, per column */
     char name[LAYOUT_NAME_MAX];      /* "" = named after its file */
     int alert;                       /* ALERT_*: an AI turn ended here (editor_alert.h) */
+    unsigned long docs;              /* :vibe: Pane.id of the docs window; 0 = none */
+    long long docs_seen;             /* ...and the newest change shown there (vibe.c) */
     char *root;                      /* malloc'd folder it works in; NULL = where soap
                                       * started (editor_root.c) */
 } Workspace;
@@ -66,6 +69,9 @@ typedef enum { SPLIT_AUTO, SPLIT_RIGHT, SPLIT_BELOW } SplitDir;
 typedef struct {
     Workspace ws[LAYOUT_MAX_WORKSPACES];
     size_t nws, active;
+    Buffer *parked[LAYOUT_PARKED];   /* saved files no window shows, oldest first: opening
+                                      * one again brings back its undo and cursor */
+    size_t nparked;
 } Layout;
 
 typedef enum { CLOSE_OK, CLOSE_DIRTY, CLOSE_QUIT } CloseResult;

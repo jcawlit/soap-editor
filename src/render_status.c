@@ -21,6 +21,7 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
     case MODE_VLINE:  *color = th->mode_visual; return " V-LINE ";
     case MODE_TREE:   *color = th->mode_tree;   return " TREE ";
     case MODE_TERM:   *color = th->mode_term;   return " TERM ";
+    case MODE_TIPS:   *color = th->mode_command; return " TIPS ";
     case MODE_FIND:   *color = th->mode_command; return " FIND ";
     case MODE_AI_APPROVE: *color = th->mode_command; return AI_APPROVE_LABEL;
     case MODE_COMMAND:
@@ -43,7 +44,8 @@ static void term_status(const SoapEditor *ed, const TermPane *tp, char *left, si
     else if (tp->back > 0)
         snprintf(right, rcap, " scrollback -%d ", tp->back);
     else if (ed->mode == MODE_TERM &&
-             keymap_key_for(ed, KM_TERM, "term_leave", key, sizeof key) == 0)
+             (keymap_label(ed, KM_TERM, "stop_typing", key, sizeof key) == 0 ||
+              keymap_label(ed, KM_TERM, "term_leave", key, sizeof key) == 0))
         snprintf(right, rcap, " %s → NORMAL ", key);
 }
 

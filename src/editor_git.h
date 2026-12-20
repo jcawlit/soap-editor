@@ -5,6 +5,10 @@
 
 #include "soap.h"
 
+/* The closest folder at or above `dir` with a .git (a file in worktrees and
+ * submodules); "" stands for "/". malloc'd, or NULL. */
+char *git_find_top(const char *dir);
+
 int git_panel_start(SoapEditor *ed);  /* run `git status`; 1 if the panel changed now */
 int git_panel_pump(SoapEditor *ed);   /* its output is readable; 1 when it is done */
 void git_panel_free(SoapEditor *ed);

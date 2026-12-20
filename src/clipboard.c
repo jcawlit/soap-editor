@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "runner.h"
 #include "term.h"
 
 #define OSC52_MAX (1u << 20) /* terminals drop much bigger ones anyway */
@@ -101,14 +102,46 @@ int clipboard_copy(const char *text, size_t len)
     static char *const xsel[] = { "xsel", "--clipboard", "--input", NULL };
     static char *const clip[] = { "clip.exe", NULL };
     if (getenv("WAYLAND_DISPLAY") && pipe_to(wl, text, len) == 0)
-        return 0;
-    if (getenv("DISPLAY") && (pipe_to(xclip, text, len) == 0 || pipe_to(xsel, text, len) == 0))
-        return 0;
+        return CLIP_WAYLAND;
+    if (getenv("DISPLAY") && pipe_to(xclip, text, len) == 0)
+        return CLIP_XCLIP;
+    if (getenv("DISPLAY") && pipe_to(xsel, text, len) == 0)
+        return CLIP_XSEL;
     if (is_wsl() && pipe_to(clip, text, len) == 0)
-        return 0;
+        return CLIP_WRITE_ONLY;
     size_t n;
     char *osc = clipboard_osc52(text, len, &n);
     int rc = osc ? term_write(osc, n) : -1;
     free(osc);
-    return rc;
+    return rc == 0 ? CLIP_WRITE_ONLY : -1;
+}
+
+/* The program that owns the clipboard may hang: do not wait for it for long. */
+static int waited_enough(void *ctx) { return ++*(int *)ctx > 4; }
+
+static int read_with(char *const argv[], char **text, size_t *len)
+{
+    int code, polls = 0;
+    if (runner_capture(argv, NULL, NULL, waited_enough, &polls, text, len, &code) < 0)
+        return -1;
+    if (code == 0)
+        return 0;
+    free(*text);
+    *text = NULL;
+    return -1;
+}
+
+int clipboard_read(int tool, char **text, size_t *len)
+{
+    static char *const wl[] = { "wl-paste", "--no-newline", "--type", "text", NULL };
+    static char *const xclip[] = { "xclip", "-selection", "clipboard", "-o", NULL };
+    static char *const xsel[] = { "xsel", "--clipboard", "--output", NULL };
+    int any = tool == CLIP_NONE;
+    if ((any || tool == CLIP_WAYLAND) && getenv("WAYLAND_DISPLAY") && read_with(wl, text, len) == 0)
+        return 0;
+    if (!getenv("DISPLAY"))
+        return -1;
+    if ((any || tool == CLIP_XCLIP) && read_with(xclip, text, len) == 0)
+        return 0;
+    return (any || tool == CLIP_XSEL) ? read_with(xsel, text, len) : -1;
 }

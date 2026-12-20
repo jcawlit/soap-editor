@@ -202,9 +202,16 @@ int termpane_resize(TermPane *tp, int rows, int cols)
     return tp->fd >= 0 ? ioctl(tp->fd, TIOCSWINSZ, &ws) : 0; /* the kernel sends SIGWINCH */
 }
 
+pid_t termpane_front(const TermPane *tp)
+{
+    pid_t front = tp->exited || tp->fd < 0 ? 0 : tcgetpgrp(tp->fd);
+    return front > 0 ? front : 0;
+}
+
 int termpane_at_prompt(const TermPane *tp)
 {
-    return tp->exited || (tp->fd >= 0 && tcgetpgrp(tp->fd) == tp->pid);
+    pid_t front = termpane_front(tp);
+    return tp->exited || front == tp->pid || front == 0; /* 0: it is just starting */
 }
 
 void termpane_title(const TermPane *tp, char *out, size_t cap)
@@ -238,4 +245,29 @@ void termpane_free(TermPane *tp)
     }
     vterm_free(&tp->vt);
     free(tp);
+}
+
+static const char *base_name(const char *s)
+{
+    const char *slash = strrchr(s, '/');
+    return slash ? slash + 1 : s;
+}
+
+void termpane_program(const TermPane *tp, char *out, size_t cap)
+{
+    static const char *const runs[] = { "node", "bun", "deno", "python", "python3", "sh", "bash" };
+    char path[64], args[1024] = "";
+    snprintf(path, sizeof path, "/proc/%ld/cmdline", (long)termpane_front(tp));
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, args, sizeof args - 2) : 0;
+    if (fd >= 0)
+        close(fd);
+    args[n > 0 ? n : 0] = '\0';
+    const char *name = base_name(args), *second = args + strlen(args) + 1;
+    for (size_t i = 0; i < sizeof runs / sizeof *runs; i++)
+        if (n > 0 && second < args + n && *second != '-' && strcmp(name, runs[i]) == 0) {
+            name = base_name(second);
+            break;
+        }
+    snprintf(out, cap, "%.*s", (int)strcspn(name, "."), name);
 }
