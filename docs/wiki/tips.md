@@ -81,8 +81,7 @@ second one a copy of the project. In a shell:
 
 Then in soap:
 
-    :tabterm ../app-two     a workspace in that folder
-    :vibe                   its own agent, docs and shell
+    :vibe ../app-two        an agent, docs and shell in that folder
     Alt+u  Alt+i            go between them
 
     Alt+w                   what needs me? A number goes there

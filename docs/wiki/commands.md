@@ -6,7 +6,8 @@ Type : in NORMAL, then the command, then Enter.
 
     :wi<Tab>            the command name (:wiki )
     :e src/ma<Tab>      a file name; works for :e :vs :hs :tabnew :run
-                        :create :rename :delete
+                        :create :rename :delete :cd :tabterm
+    :vibe ../a<Tab>     a folder
     :wiki ke<Tab>       a wiki page name
 
 One match is filled in. With several, the status bar lists them and the

@@ -3,6 +3,12 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-20 — :vibe in a folder
+
+- New: :vibe DIR works in that folder, :vibe DIR PROGRAM with that agent.
+  Tab completes the folder, and the workspace is named after it. See
+  :wiki vibe
+
 ## 2026-12-19 — :needs: which workspace waits for you
 
 - New: Alt+w (or :needs) is a popup with every workspace: waiting for

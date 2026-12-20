@@ -279,7 +279,7 @@ static const Command commands[] = {
     { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
-    { "vibe",   cmd_vibe,       "Work through an agent: it, its docs and a shell, :vibe [program]", 0 },
+    { "vibe",   cmd_vibe,       "Work through an agent: it, its docs and a shell, :vibe [DIR] [program]", 0 },
     { "cd",     cmd_cd,         "This workspace works in DIR: :cd DIR, :cd (the terminal's folder), :cd -", 0 },
     { "s",      cmd_substitute, "Replace on the line / selection; :%s whole file", 1 },
     { "grep",   cmd_grep,       "Search all files: :grep text, :grep text -- *.c",  0 },

@@ -103,6 +103,59 @@ static void test_vibe_windows(void)
     CHECK(no_children());
 }
 
+static void test_vibe_folder(void)
+{
+    SoapEditor *ed = project("vibe9");
+    char want[4096], cmd[1000];
+    CHECK(mkdir(at("my app"), 0755) == 0 && mkdir(at("claude"), 0755) == 0 &&
+          mkdir(at("my app/doc"), 0755) == 0);
+    doc("my app/PLAN.md", "# its plan\n", 10);
+    doc("myth.c", "int x;\n", 10);
+
+    command(ed, "vibe nowhere/ true");                  /* nothing is opened */
+    CHECK(ed->msg_error && strstr(ed->msg, "nowhere/") && ws(ed)->npanes == 1);
+    command(ed, "vibe ./prog.x");
+    CHECK(ed->msg_error && ws(ed)->npanes == 1);
+
+    snprintf(cmd, sizeof cmd, "e %s", at("prog.c"));    /* paths are relative to its folder */
+    command(ed, cmd);
+    keymap_handle(ed, ':');
+    type(ed, "vibe my");
+    keymap_handle(ed, KEY_TAB);                         /* only folders: not myth.c */
+    CHECK_STR(ed->prompt, "vibe my app/");
+    keymap_handle(ed, KEY_TAB);                         /* and into it */
+    CHECK_STR(ed->prompt, "vibe my app/doc/");
+    for (int i = 0; i < 4; i++)
+        keymap_handle(ed, KEY_BACKSPACE);
+    type(ed, " echo in_$(basename \"$PWD\")_$((40+2))");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->layout.nws == 2 && ws(ed)->npanes == 3 && ed->mode == MODE_TERM);
+    CHECK_STR(ws(ed)->name, "my app");
+    CHECK(realpath(at("my app"), want) != NULL);
+    CHECK_STR(ws(ed)->root, want);
+    CHECK(says(ed, editor_term(ed), "in_my app_42"));   /* the agent runs there... */
+    CHECK_STR(shown(ed, 1), "PLAN.md");                 /* ...with its docs */
+    alt(ed, '1');
+    CHECK(ws(ed)->root == NULL);                        /* this one stays where it was */
+
+    setenv("SOAP_AGENT", "true", 1);
+    command(ed, "vibe claude/");                        /* the folder, with your agent */
+    CHECK_STR(ws(ed)->name, "claude");
+    CHECK(strcmp(editor_term(ed)->name, "true") == 0);
+    unsetenv("SOAP_AGENT");
+    alt(ed, '1');
+    command(ed, "vibe claude --version");               /* the agent, not the folder */
+    CHECK(ed->layout.nws == 4 && ws(ed)->root == NULL);
+    CHECK_STR(ws(ed)->name, "vibe");
+    CHECK_STR(editor_term(ed)->name, "claude");
+    alt(ed, '1');
+    snprintf(cmd, sizeof cmd, "vibe %s true", at("docs")); /* a full path */
+    command(ed, cmd);
+    CHECK_STR(ws(ed)->name, "docs");
+    editor_free(ed);
+    CHECK(no_children());
+}
+
 static void test_vibe_docs_follow(void)
 {
     SoapEditor *ed = project("vibe3");
@@ -207,6 +260,7 @@ static void test_fade(void)
 void run_vibe_tests(void)
 {
     RUN(test_vibe_windows);
+    RUN(test_vibe_folder);
     RUN(test_vibe_docs_follow);
     RUN(test_docs_key);
     RUN(test_keys_in_terminal);

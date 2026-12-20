@@ -51,7 +51,7 @@ soap src/main.c # edit a file
 | `:needs`, `Alt+w` | What needs me? A popup with every workspace: waiting for you, finished, at work, and the last thing it said (`:wiki windows`) |
 | `:tips [word]` | A popup with one tip at a time on how to get things done (`:wiki tips`) |
 | `gcc`, `5gcc`, `gc` (visual) | Comment lines out, or back in |
-| `:vibe [agent]`, `Alt+m` | A workspace with your agent, the docs it writes and a shell; pick a doc (`:wiki vibe`) |
+| `:vibe [DIR] [agent]`, `Alt+m` | A workspace with your agent, the docs it writes and a shell, in DIR if given (`Tab` completes it); pick a doc (`:wiki vibe`) |
 | `Tab` / `S-Tab` (or `gt` / `gT`) | Next / previous workspace |
 | `:vs`, `:hs`, `Alt+Shift+h j k l` | Vertical / horizontal split (a file, or a terminal); move the focused window |
 | `>` `<` `+` `-`, `g=` | Resize the window; make all windows equal |

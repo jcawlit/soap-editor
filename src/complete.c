@@ -33,7 +33,7 @@ size_t complete_common_prefix(char *const *items, size_t n)
 int complete_takes_path(const char *cmd, size_t len)
 {
     static const char *const path_cmds[] = { "e", "vs", "hs", "tabnew", "run", "create",
-                                             "rename", "delete", "cd", "tabterm" };
+                                             "rename", "delete", "cd", "tabterm", "vibe" };
     for (size_t i = 0; i < sizeof path_cmds / sizeof path_cmds[0]; i++)
         if (strlen(path_cmds[i]) == len && strncmp(cmd, path_cmds[i], len) == 0)
             return 1;
@@ -164,6 +164,19 @@ static int complete_ai(const char *prefix, char ***out, size_t *n)
     return 0;
 }
 
+/* Leave only the folders (they end in '/'). */
+static void keep_folders(char **items, size_t *n)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < *n; i++) {
+        if (items[i][strlen(items[i]) - 1] == '/')
+            items[kept++] = items[i];
+        else
+            free(items[i]);
+    }
+    *n = kept;
+}
+
 /* What can follow the command cmd[0..len). 0, -1 (out of memory), or 1 if
  * its arguments cannot be completed. */
 static int complete_args(SoapEditor *ed, const char *cmd, size_t len, const char *typed,
@@ -176,9 +189,15 @@ static int complete_args(SoapEditor *ed, const char *cmd, size_t len, const char
         return complete_ai(typed, out, n);
     if (!complete_takes_path(cmd, len))
         return 1;
-    int rc = path_base(ed, 0, base, sizeof base) ? complete_files(base, typed, out, n) : 0;
-    if (rc == 0 && *n == 0 && path_base(ed, 1, base, sizeof base))
+    int folders = len == 4 && strncmp(cmd, "vibe", 4) == 0, rc = 0;
+    for (int second = 0; second < 2 && rc == 0 && *n == 0; second++) {
+        if (!path_base(ed, second, base, sizeof base))
+            continue;
+        free(*out); /* empty: nothing was found in the first place */
         rc = complete_files(base, typed, out, n);
+        if (folders)
+            keep_folders(*out, n);
+    }
     return rc;
 }
 

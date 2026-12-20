@@ -12,6 +12,7 @@
 #include "commands.h"
 #include "editor.h"
 #include "editor_find.h"
+#include "editor_paths.h"
 #include "editor_root.h"
 #include "editor_term.h"
 #include "keymap.h"
@@ -157,6 +158,49 @@ static const char *default_agent(void)
     return "";
 }
 
+/* Is the word a program's name rather than a folder's? Your agent's name is,
+ * also if there is a folder called that: write "claude/" for the folder. */
+static int names_agent(const char *word)
+{
+    const char *name = getenv("SOAP_AGENT");
+    if (name && strcmp(name, word) == 0)
+        return 1;
+    for (size_t i = 0; (name = turn_agent(i)); i++)
+        if (strcmp(name, word) == 0)
+            return 1;
+    return 0;
+}
+
+/* "[DIR] [program [args]]": the folder goes to dir ("" = none was given), and
+ * *run is the rest. A folder's name may have blanks in it, so the longest start
+ * that is a folder counts. 0, or -1 + message: a path that leads nowhere. */
+static int split_folder(SoapEditor *ed, const char *args, char *dir, size_t cap, const char **run)
+{
+    char word[SOAP_PROMPT_MAX];
+    struct stat st;
+    size_t first = strcspn(args, " ");
+    *run = args;
+    for (size_t n = strlen(args); n > 0; n--) {
+        if ((args[n] && args[n] != ' ') || args[n - 1] == ' ')
+            continue; /* not the end of a word */
+        snprintf(word, sizeof word, "%.*s", (int)n, args);
+        if (names_agent(word))
+            break;
+        if (path_resolve(ed, word, PATH_EXISTING, dir, cap) < 0)
+            return -1;
+        if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+            *run = args + n + strspn(args + n, " ");
+            return 0;
+        }
+        if (n == first && (strchr("/.~", word[0]) || word[n - 1] == '/') && stat(dir, &st) < 0) {
+            editor_error(ed, "No folder or program %s", word);
+            return -1;
+        }
+    }
+    dir[0] = '\0';
+    return 0;
+}
+
 /* The three windows, in a workspace that has one empty window. 0 or -1 + message. */
 static int arrange(SoapEditor *ed, const char *root)
 {
@@ -181,14 +225,17 @@ static int arrange(SoapEditor *ed, const char *root)
     return 0;
 }
 
-/* :vibe [program [args]] */
+/* :vibe [DIR] [program [args]] */
 int cmd_vibe(SoapEditor *ed, const CmdArgs *a)
 {
     Layout *L = &ed->layout;
     const Workspace *now = layout_ws(L);
-    const char *run = a->args[0] ? a->args : default_agent();
-    char line[SOAP_PROMPT_MAX + 2], root[4096];
-    snprintf(root, sizeof root, "%s", editor_root(ed) ? editor_root(ed) : ".");
+    const char *run;
+    char line[SOAP_PROMPT_MAX + 2], root[4096], dir[4096];
+    if (split_folder(ed, a->args, dir, sizeof dir, &run) < 0) /* before the window changes */
+        return -1;
+    if (!*run)
+        run = default_agent();
     int fresh = now->npanes == 1 && view_empty(&now->panes[0].view); /* use it */
     if (!fresh && layout_tabnew(L) < 0) {
         editor_error(ed, "%d workspaces is the most: close one with :ws close",
@@ -196,8 +243,13 @@ int cmd_vibe(SoapEditor *ed, const CmdArgs *a)
         return -1;
     }
     Workspace *w = layout_ws(L);
-    if (!w->name[0])
-        snprintf(w->name, sizeof w->name, "vibe");
+    if (dir[0] && editor_root_set(ed, dir) < 0)
+        return -1;
+    snprintf(root, sizeof root, "%s", editor_root(ed) ? editor_root(ed) : ".");
+    const char *base = strrchr(root, '/');
+    if (!w->name[0]) /* with a folder: its name, to tell several apart */
+        snprintf(w->name, sizeof w->name, "%.*s", LAYOUT_NAME_MAX - 1,
+                 dir[0] && base && base[1] ? base + 1 : "vibe");
     ed->sidebar_visible = 0; /* the room goes to the agent */
     if (arrange(ed, root) < 0)
         return -1;

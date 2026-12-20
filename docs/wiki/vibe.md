@@ -7,6 +7,8 @@ them, also while you type; i types in the one you get to.
 
     :vibe              your agent (see "Which agent")
     :vibe claude -c    this command instead
+    :vibe ~/app        your agent, working in that folder
+    :vibe ~/app codex  both
 
     ┌───────────────┬─────────────┐
     │               │ docs        │
@@ -45,6 +47,17 @@ instructions file it reads (AGENTS.md, CLAUDE.md, GEMINI.md ...):
 
 A step you do not like: tell the agent to revert that commit.
 
+## Which folder
+
+Without one, :vibe works where the workspace you are in does. With one,
+the agent, its docs, the shell, Ctrl+f and git are all in that folder,
+and the workspace is named after it.
+
+    :vibe ../a<Tab>    Tab completes folders; again: looks inside
+
+The path is relative to the window you are in, as for :e. If a folder
+has the name of an agent, end it with a slash: `:vibe claude/`.
+
 ## Which agent
 
 Without a name, :vibe takes $SOAP_AGENT (`export SOAP_AGENT=claude` in
@@ -61,7 +74,7 @@ One :vibe each, and Alt+i / Alt+u between them. Agents in one folder
 overwrite each other's work: give each a copy of the project.
 
     git worktree add ../app-login -b login      (in a shell)
-    :tabterm ../app-login                       then :vibe in it
+    :vibe ../app-login                          an agent in it
 
 The top bar marks a workspace with ! when its agent waits for you.
 Alt+w lists them all with the last thing each one said; a number goes
