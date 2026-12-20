@@ -3,6 +3,22 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-19 — :needs: which workspace waits for you
+
+- New: Alt+w (or :needs) is a popup with every workspace: waiting for
+  you, finished or at work, files to review, and the last thing it said.
+  A number goes there. See :wiki windows
+- For your own popups: the box of :tips is now separate from the tips.
+  See src/popup.h
+
+## 2026-12-19 — going to a window ends in NORMAL
+
+- Changed: whichever window you go to (Alt+h/j/k/l, Alt+o, Alt+u, Alt+1
+  ...), you arrive in NORMAL, in a terminal too. i types. Before, a window
+  you had left while typing was typed into again. See :wiki windows
+- A terminal in NORMAL keeps showing new output until you move the
+  cursor. See :wiki terminal
+
 ## 2026-12-19 — :tips, and commenting lines out
 
 - New: :tips is a popup with one tip at a time on how to get things done

@@ -12,8 +12,9 @@ docs/wiki/tips.md, then make. Lines indented by 4 are keys.
 Forget the long key list. With these you can live in soap all day:
 
     Alt+h j k l     go to another window, even while typing
+    i               type in the window you got to, a terminal too
     Alt+u  Alt+i    previous / next workspace
-    Alt+e           stop typing in a terminal; again: type on
+    Alt+e           stop typing in a terminal without leaving it
     Alt+z           this window on the whole screen, and back
     Ctrl+f          open a file by a few letters of its name
     Ctrl+t          a terminal
@@ -29,8 +30,8 @@ I keep the agent, its docs and a shell on one screen:
 Tell it to work in small steps and keep PLAN.md up to date. Then:
 
     Alt+l           read what it wrote
-    Alt+j           in the shell below: run the thing
-    Alt+h           back to the agent: "next", or what is wrong
+    Alt+j  i        in the shell below: run the thing
+    Alt+h  i        back to the agent: "next", or what is wrong
 
 I judge the result, not the code. More: :wiki vibe
 
@@ -42,7 +43,7 @@ Do not retype it. In the shell where it went wrong:
     V  k k          select the lines (go up from the last one)
     y               yank them
     Alt+h           over to the agent
-    Alt+e  p        paste them into its prompt
+    p               paste them into its prompt; you type on
 
 Then say what you expected instead, and press Enter.
 
@@ -83,6 +84,8 @@ Then in soap:
     :tabterm ../app-two     a workspace in that folder
     :vibe                   its own agent, docs and shell
     Alt+u  Alt+i            go between them
+
+    Alt+w                   what needs me? A number goes there
 
 A ! in the top bar: that agent is waiting for you.
 

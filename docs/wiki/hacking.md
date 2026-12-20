@@ -189,8 +189,9 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     turn.c            what agents changed: baselines, accept, reject
     turn_watch.c      when an agent starts and has finished
     review.c          the review window and its keys
+    render_popup.c    the popup box; popup.h says how to make another one
     tips.c            :tips: the tips in docs/wiki/tips.md, the popup's keys
-    render_tips.c     the popup
+    needs.c           :needs: what each workspace is doing, going there
     actions_comment.c gcc / gc, and the comment signs per file name
     vibe.c            :vibe: its three windows, the docs that follow the agent
     render_fade.c     windows without focus in paler colours

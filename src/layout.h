@@ -37,7 +37,6 @@ typedef struct {
     Pos cur;                 /* this view's cursor while it is not focused */
     size_t rowoff, coloff;   /* scroll offset (rows, display columns) */
     size_t partoff;          /* wrapped text: where the first row starts in its line */
-    int typing;              /* left in INSERT / TERM: typing resumes on return */
 } View;
 
 typedef struct {

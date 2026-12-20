@@ -53,18 +53,22 @@ output of :run / :make, git diffs. Each kind reuses its window; q closes it.
                    is in another workspace; again to return
     Alt+u  Alt+i   the previous / next workspace
     Alt+1 .. 9     workspace 1 .. 9
+    Alt+w          what needs me? (below)
     Alt+z          zoom: this window alone on the whole screen; again
                    for all of them
     Alt+e          stop typing (NORMAL); on a terminal, again to type on
-    Alt+;          the : prompt; after the command you type on
+    Alt+;          the : prompt; in a terminal you type on after it
 
 These work in every mode: while you type, and in a terminal.
 Ctrl+h/j/k/l do the same as Alt+h/j/k/l, but not in INSERT.
 
-A window you leave while typing (INSERT, or a terminal you type into)
-is typed into again when you come back. One you left in NORMAL is in
-NORMAL. So Alt+l, a message to your agent, Alt+h and you are back in the
-file where you were.
+You always arrive in NORMAL, in a file and in a terminal: i types. So
+Alt+l, i, a message to your agent, then Alt+h and you are in the file,
+ready to move. Only a terminal you just opened is typed into at once.
+
+To arrive typing instead, change focus_arrive() in src/actions_focus.c:
+after editor_set_mode(), editor_term_enter(ed); types into a terminal
+and does nothing on a file. Then run make.
 
 While zoomed, Alt+o swaps which window fills the screen; Alt+h/j/k/l,
 Ctrl+b or a new split show all of them again. The top bar says (zoom).
@@ -76,6 +80,28 @@ When the sidebar has focus, its title and border are lit instead.
 To change how strong that is, edit fade (percent; 0 = off), tab_active
 and border_active in src/theme.h and run make (:wiki hacking, "Recipe:
 change or add colours").
+
+## What needs me? Alt+w
+
+A popup with every workspace, what runs in it and the last thing it
+said; :needs opens it too. The most urgent one is selected.
+
+    ! waiting for you   it rang the bell, or went quiet after working
+    ✓ finished          the command is done
+    working / quiet     it printed something just now / it did not
+    at the prompt       a shell with nothing running
+    3 to review         files its agent changed (:wiki review)
+
+    1 .. 9              go to that workspace, to the window that waits
+    j  k  Enter         choose one and go there
+    q  Esc  Alt+w       close it; you are where you were
+
+soap cannot look into a program, so "waiting" is a good guess: a build
+that prints nothing for a while can look the same.
+
+Another key: `needs` in :keys. The words and the order are state_of()
+and most_urgent() in src/needs.c. A popup of your own: src/popup.h says
+what it takes.
 
 ## Move a window: Alt+Shift+h / j / k / l
 
@@ -100,8 +126,8 @@ keys in :keys (window_left, window_last, zoom, workspace_1 ...).
     g=             make every window the same size again
 
 Counts work: 5> is five steps. Sizes stay proportional when the
-terminal is resized. To resize a terminal window, press Alt+e first
-(that puts it in NORMAL) or resize the window next to it.
+terminal is resized. If you are typing into a terminal, press Alt+e
+first (that puts it in NORMAL).
 
 ## Close and quit
 

@@ -2,6 +2,7 @@
 #include "tips.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -96,22 +97,30 @@ int cmd_tips(SoapEditor *ed, const CmdArgs *a)
     }
     ed->tips.at = at % count;
     ed->tips.seen = 1;
-    ed->tips.back = ed->mode;
-    editor_set_mode(ed, MODE_TIPS);
+    popup_show(ed, MODE_TIPS);
     return 0;
+}
+
+void tips_popup(const SoapEditor *ed, Popup *p)
+{
+    const char *const *body;
+    size_t n;
+    const char *title = tip_at(ed->tips.at, &body, &n);
+    snprintf(p->title, sizeof p->title, "%s", title ? title : "");
+    snprintf(p->corner, sizeof p->corner, "%zu/%zu", ed->tips.at + 1, tips_count());
+    p->footer = "n next   p back   Enter keep it open in a window   q close";
+    for (size_t i = 0; title && i < n; i++)
+        popup_add(p, POPUP_TEXT, body[i]);
 }
 
 /* Enter: the tip in a window, to keep in sight while trying it. */
 static void keep_open(SoapEditor *ed)
 {
-    View *v = layout_view(&ed->layout);
     long row = tip_row(ed->tips.at);
-    if (v && ed->tips.back == MODE_TERM)
-        v->typing = 1; /* back in the terminal, you type on */
-    editor_set_mode(ed, ed->tips.back);
+    popup_close(ed);
     if (wiki_show(ed, "tips", row < 0 ? 0 : (size_t)row, 0) < 0)
         return;
-    v = layout_view(&ed->layout);
+    View *v = layout_view(&ed->layout);
     v->rowoff = v->buf->cur.row; /* the tip at the top, not its title at the bottom */
     v->partoff = 0;
 }
@@ -130,7 +139,7 @@ void tips_key(SoapEditor *ed, int key)
         keep_open(ed);
         break;
     case 'q': case KEY_ESC: case CTRL_KEY('c'):
-        editor_set_mode(ed, ed->tips.back);
+        popup_close(ed);
         break;
     default:
         break;

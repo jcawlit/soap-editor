@@ -3,7 +3,7 @@
 In short: :vibe opens a workspace with your agent on the left, the docs
 it writes at the top right and a shell at the bottom right. Talk to the
 agent, read what it wrote, try the result. Alt+h/j/k/l goes between
-them, also while you type.
+them, also while you type; i types in the one you get to.
 
     :vibe              your agent (see "Which agent")
     :vibe claude -c    this command instead
@@ -19,8 +19,8 @@ them, also while you type.
     write, Enter       tell the agent what you want
     (it works)         a .md file it writes appears at the top right
     Alt+l              go there and read; Ctrl+d / Ctrl+u scroll
-    Alt+j              the shell: start your program, run the tests
-    Alt+h              back to the agent; you type on at once
+    Alt+j  i           the shell: start your program, run the tests
+    Alt+h  i           back to the agent, and type
 
     Alt+z              this window alone on the screen, and back
     Alt+m              pick another doc, newest first
@@ -64,6 +64,8 @@ overwrite each other's work: give each a copy of the project.
     :tabterm ../app-login                       then :vibe in it
 
 The top bar marks a workspace with ! when its agent waits for you.
+Alt+w lists them all with the last thing each one said; a number goes
+there (:wiki windows, "What needs me?").
 
 ## Change it yourself
 

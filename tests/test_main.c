@@ -2348,8 +2348,8 @@ static void test_focus_dirs(void)
     CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
     keymap_handle(ed, CTRL_KEY('h'));                            /* out of the terminal */
     CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 0);
-    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: types on */
-    CHECK(ed->mode == MODE_TERM && layout_ws(&ed->layout)->active == 1);
+    keymap_handle(ed, CTRL_KEY('l'));                            /* back in: NORMAL */
+    CHECK(ed->mode == MODE_NORMAL && layout_ws(&ed->layout)->active == 1);
     keymap_handle(ed, CTRL_KEY('\\'));
     CHECK(ed->mode == MODE_NORMAL);
     type(ed, "a");                                               /* a types into it */

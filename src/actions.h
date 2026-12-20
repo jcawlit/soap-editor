@@ -135,7 +135,7 @@ void act_ws_8(SoapEditor *ed);
 void act_ws_9(SoapEditor *ed);
 int focus_workspace(SoapEditor *ed, size_t n); /* 1 = the first; -1 + message */
 void focus_leave(SoapEditor *ed);  /* before the focus goes to another window... */
-void focus_arrive(SoapEditor *ed); /* ...and after: typing goes on where it did */
+void focus_arrive(SoapEditor *ed); /* ...and after: in NORMAL */
 void focus_close(SoapEditor *ed);  /* close this window; back to the one before it */
 void focus_track(SoapEditor *ed); /* around every key: which window was before this one? */
 

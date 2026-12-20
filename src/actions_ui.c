@@ -61,9 +61,6 @@ void act_prompt_submit(SoapEditor *ed)
     history_add(&ed->hist[kind == MODE_COMMAND ? 0 : 1], ed->prompt);
     editor_set_mode(ed, ed->prompt_return); /* the command may change it again */
     if (kind == MODE_COMMAND) {
-        View *v = layout_view(&ed->layout);
-        if (v && ed->prompt_return == MODE_TERM)
-            v->typing = 1; /* also if the command goes elsewhere: on the way back */
         commands_execute(ed, ed->prompt);
         ed->prompt_sel.on = 0;
         return;

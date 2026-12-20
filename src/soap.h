@@ -36,6 +36,7 @@ typedef enum {
     MODE_FIND,     /* typing in the file finder */
     MODE_TERM,     /* keys go to the terminal tab's program */
     MODE_TIPS,     /* the :tips popup (tips.c) */
+    MODE_NEEDS,    /* the :needs popup (needs.c) */
     MODE_AI_APPROVE, /* may the AI run this command? (ai_approve.c) */
     MODE_COUNT
 } Mode;
@@ -209,6 +210,7 @@ typedef struct SoapEditor {
     Buffer *term_copy;
     const struct TermPane *term_copy_of; /* compared only, never dereferenced */
     unsigned long term_copy_gen;         /* its TermPane.gen when copied */
+    Pos term_copy_at;                    /* where the copy put the cursor: still there = follow */
 
     /* :wiki: what the wiki tab shows, and the pages to go back to with q */
     char wiki_topic[SOAP_WIKI_TOPIC];
@@ -221,8 +223,12 @@ typedef struct SoapEditor {
     struct {                             /* :tips (tips.c) */
         size_t at;                       /* the tip shown, or shown last */
         int seen;                        /* there was one */
-        Mode back;                       /* mode to resume */
     } tips;
+    struct {                             /* :needs (needs.c) */
+        size_t sel;                      /* the workspace selected */
+        long long drawn;                 /* ms, when it was last drawn again */
+    } needs;
+    Mode popup_back;                     /* mode to resume after a popup (popup.h) */
 
     struct Painter *painter;           /* main.c: what the terminal shows; NULL in tests */
     /* Set by main.c; NULL in tests. Used while :make / :run block. */

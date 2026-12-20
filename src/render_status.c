@@ -22,6 +22,7 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
     case MODE_TREE:   *color = th->mode_tree;   return " TREE ";
     case MODE_TERM:   *color = th->mode_term;   return " TERM ";
     case MODE_TIPS:   *color = th->mode_command; return " TIPS ";
+    case MODE_NEEDS:  *color = th->mode_command; return " NEEDS ";
     case MODE_FIND:   *color = th->mode_command; return " FIND ";
     case MODE_AI_APPROVE: *color = th->mode_command; return AI_APPROVE_LABEL;
     case MODE_COMMAND:

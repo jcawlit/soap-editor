@@ -6,6 +6,7 @@
 #include "editor_changes.h"
 #include "editor_find.h"
 #include "editor_grep.h"
+#include "needs.h"
 #include "results.h"
 #include "vibe.h"
 
@@ -102,6 +103,7 @@ static const KeyActionDef actions[] = {
     { "window_last",    act_window_last,        EVERY, "M-o",      "Back to the window you were in before, in any workspace" },
     { "zoom",           act_zoom,               EVERY, "M-z",      "This window alone on the screen / all of them again" },
     { "review",         act_review,             EVERY, "M-r",      "What the agent changed: look through it, accept or reject" },
+    { "needs",          act_needs,              EVERY, "M-w",      "What needs me? Every workspace: waiting, finished, at work" },
     { "workspace_1",    act_ws_1,               EVERY, "M-1",      "Go to workspace 1" },
     { "workspace_2",    act_ws_2,               EVERY, "M-2",      "Go to workspace 2" },
     { "workspace_3",    act_ws_3,               EVERY, "M-3",      "Go to workspace 3" },

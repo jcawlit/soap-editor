@@ -103,6 +103,8 @@ Buffer *editor_buf(const SoapEditor *ed)
 
 void editor_set_mode(SoapEditor *ed, Mode m)
 {
+    if (ed->mode == MODE_TERM && m != MODE_TERM)
+        ed->term_copy_of = NULL; /* recopy, cursor on the program's cursor */
     ed->mode = m;
     ed->npending = 0;
     ed->replacing = 0; /* R sets it again after entering INSERT */

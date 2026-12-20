@@ -38,8 +38,9 @@ background) just enough to read. The hue stays.
     :q                close the terminal and end its shell (refuses while
                       a program runs in it; :q! stops that)
 
-Coming back to a terminal you were typing into, you type into it again
-at once. If you left it in NORMAL (Alt+e), press i or Alt+e to type.
+Going to a terminal you arrive in NORMAL: press i to type. Its output
+goes on and stays in view until you move the cursor; then the view stays
+where you read, and i goes back to the newest output.
 When the program exits the window says so; q or :q closes it.
 
 To leave a terminal, use the Alt keys. A letter sequence
@@ -121,4 +122,4 @@ with its sidebar hidden: the outer one already has one. Ctrl+b shows it.
 (Programs in a soap terminal see SOAP_LEVEL=1, or 2 one soap deeper.)
 Keys go to the inner
 soap, except the ones soap catches in a terminal (Ctrl+h/j/k/l, Alt+h/j/k/l, with Shift too,
-Alt+o, Alt+z, Alt+e, Alt+u, Alt+i, Alt+m, Alt+r, Alt+;, Alt+1..9, Ctrl+\): those act on the outer one.
+Alt+o, Alt+z, Alt+e, Alt+u, Alt+i, Alt+m, Alt+r, Alt+w, Alt+;, Alt+1..9, Ctrl+\): those act on the outer one.

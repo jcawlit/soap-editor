@@ -15,9 +15,12 @@
 #include "ai_ui.h"
 #include "editor.h"
 #include "editor_alert.h"
+#include "editor_refresh.h"
 #include "editor_find.h"
 #include "editor_term.h"
 #include "termpane.h"
+#include "needs.h"
+#include "popup.h"
 #include "tips.h"
 #include "turn.h"
 
@@ -105,6 +108,12 @@ static const char *tab_name(const View *t, char *buf, size_t cap)
     return buf;
 }
 
+const char *render_ws_name(const Workspace *w, char *buf, size_t cap)
+{
+    const View *v = &w->panes[w->active].view;
+    return w->name[0] ? w->name : view_empty(v) ? "empty" : tab_name(v, buf, cap);
+}
+
 /* ---- workspace bar ----------------------------------------------------------------- */
 
 static void draw_header(const SoapEditor *ed, ABuf *ab)
@@ -116,11 +125,8 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
     ab_puts(ab, th->header_brand);
     used = ab_put_clipped(ab, " soap ", cols);
     for (size_t i = 0; i < L->nws && used < cols; i++) {
-        const Pane *p = &L->ws[i].panes[L->ws[i].active];
         char tbuf[64], label[96];
-        const char *name = L->ws[i].name[0]       ? L->ws[i].name
-                           : !view_empty(&p->view) ? tab_name(&p->view, tbuf, sizeof tbuf)
-                                                   : "empty";
+        const char *name = render_ws_name(&L->ws[i], tbuf, sizeof tbuf);
         snprintf(label, sizeof label, " [%zu: %s%s] ", i + 1, name, L->ws[i].zoom ? " (zoom)" : "");
         int alert = editor_alert_of(&L->ws[i]);
         ab_puts(ab, i == L->active ? th->ws_active : th->header);
@@ -178,7 +184,7 @@ static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int 
 {
     const Workspace *ws = layout_ws(&ed->layout);
     const Pane *p = &ws->panes[pi];
-    int focused = pi == ws->active && !editor_sidebar_focused(ed) && ed->mode != MODE_TIPS;
+    int focused = pi == ws->active && !editor_sidebar_focused(ed) && !popup_open(ed);
     size_t start = ab->len;
     if (r == 0)
         draw_titlebar(ed, ab, p, focused, w);
@@ -215,7 +221,7 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
     }
     const Workspace *ws = layout_ws(&ed->layout);
     const View *t = layout_view(&ed->layout);
-    if (ed->mode == MODE_TREE || ed->mode == MODE_TIPS || !t || g->text_rows < 1)
+    if (ed->mode == MODE_TREE || popup_open(ed) || !t || g->text_rows < 1)
         return; /* cursor stays hidden; the tree shows its own selection */
     int tr, tc;
     if (t->term && ed->mode != MODE_TERM) { /* NORMAL: the text copy's cursor */
@@ -268,6 +274,17 @@ static void draw_border(const SoapEditor *ed, ABuf *ab, const Geometry *g, int x
     ab_puts(ab, "│");
 }
 
+/* The popup on the screen, filled in; 0 = none. */
+static int popup_of(const SoapEditor *ed, Popup *p, int body_rows)
+{
+    *p = (Popup){ .footer = "" };
+    if (ed->mode == MODE_TIPS)
+        tips_popup(ed, p);
+    else if (ed->mode == MODE_NEEDS)
+        needs_popup(ed, p, body_rows, now_ms());
+    return popup_open(ed);
+}
+
 /* ---- frame ------------------------------------------------------------------------------------- */
 
 void render_frame(const SoapEditor *ed, ABuf *ab)
@@ -290,6 +307,8 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
     }
 
     int nfind = find_rows(ed, g.body_rows);
+    Popup popup;
+    int has_popup = popup_of(ed, &popup, g.body_rows);
     draw_header(ed, ab);
     for (int r = 0; r < g.body_rows; r++) {
         ab_move(ab, g.body_top + r, 1);
@@ -312,8 +331,8 @@ void render_frame(const SoapEditor *ed, ABuf *ab)
                 draw_border(ed, ab, &g, g.pane_x[p] - 1, y);
             draw_pane_row(ed, ab, (size_t)p, y - g.pane_y[p], g.pane_w[p], &at[p]);
         }
-        if (ed->mode == MODE_TIPS)
-            render_tips_row(ed, ab, r, g.body_rows, y);
+        if (has_popup)
+            render_popup_row(ed, ab, &popup, r, g.body_rows, y);
     }
     render_status(ed, ab, g.body_top + g.body_rows);
     render_message(ed, ab, ed->screen_rows);

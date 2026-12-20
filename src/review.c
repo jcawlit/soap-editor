@@ -167,9 +167,10 @@ int review_open(SoapEditor *ed)
 
 void act_review(SoapEditor *ed)
 {
+    Mode was = ed->mode;
     focus_leave(ed);
     if (review_open(ed) < 0)
-        focus_arrive(ed);
+        editor_set_mode(ed, was == MODE_TERM ? MODE_TERM : MODE_NORMAL);
 }
 
 int review_start(SoapEditor *ed)

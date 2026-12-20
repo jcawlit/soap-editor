@@ -39,6 +39,10 @@ void paint_free(Painter *p);
 
 void render_frame(const SoapEditor *ed, ABuf *ab);
 
+/* What the top bar calls a workspace: its name, or what its window shows
+ * (buf may be used for that). */
+const char *render_ws_name(const Workspace *w, char *buf, size_t cap);
+
 /* render_status.c: the status bar and the message / prompt line. */
 void render_status(const SoapEditor *ed, ABuf *ab, int screen_row);
 void render_message(const SoapEditor *ed, ABuf *ab, int screen_row);

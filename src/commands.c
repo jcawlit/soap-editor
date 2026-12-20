@@ -296,6 +296,7 @@ static const Command commands[] = {
     { "tabterm", cmd_tabterm,   "A terminal in a new workspace; :tabterm DIR works in DIR", 0 },
     { "ai",     cmd_ai,         "AI mode; :ai send, go, scope, brief, run, diff, land, context, log, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
+    { "needs",  cmd_needs,      "Which workspace waits for you, has finished, is at work", 0 },
     { "tips",   cmd_tips,       "How to get things done, one tip at a time: :tips [word]", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },
 };

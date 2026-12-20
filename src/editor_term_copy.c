@@ -85,6 +85,15 @@ oom:
 
 char *editor_term_text(const TermPane *tp, size_t *len) { return history_text(&tp->vt, 0, len); }
 
+/* The cursor was not moved since the last copy: it goes along with the
+ * program's, so that new output stays in view as in TERM. */
+static int following(const SoapEditor *ed)
+{
+    const Pos *c = &ed->term_copy->cur, *at = &ed->term_copy_at;
+    return (ed->mode == MODE_NORMAL || ed->mode == MODE_TREE) && !ed->op &&
+           c->row == at->row && c->col == at->col;
+}
+
 void editor_term_copy_sync(SoapEditor *ed)
 {
     TermPane *tp = editor_term(ed);
@@ -95,6 +104,7 @@ void editor_term_copy_sync(SoapEditor *ed)
         return;
     if (!ed->term_copy && !(ed->term_copy = buffer_new()))
         return;
+    fresh = fresh || following(ed);
     Buffer *b = ed->term_copy;
     const VTerm *vt = &tp->vt;
     int at = vt->sb_count + vt->cy; /* the program's cursor line */
@@ -112,6 +122,10 @@ void editor_term_copy_sync(SoapEditor *ed)
     b->readonly = 1;
     b->cur = cur;
     buffer_clamp(b, 0);
+    if (fresh) {
+        ed->term_copy_at = b->cur;
+        tp->back = 0;
+    }
     ed->term_copy_gen = tp->gen;
 }
 

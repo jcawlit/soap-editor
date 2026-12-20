@@ -171,7 +171,6 @@ static int arrange(SoapEditor *ed, const char *root)
         show_doc(ed, w->active, path);
     if (editor_term_open_in(ed, TERM_BELOW, root) < 0)
         return -1;
-    layout_view(L)->typing = 1; /* going there, you type */
     w->width[0] = AGENT_WIDTH;
     w->width[1] = SIDE_WIDTH;
     w->panes[1].weight = DOCS_HEIGHT;

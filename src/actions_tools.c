@@ -197,7 +197,6 @@ void act_open_terminal(SoapEditor *ed)
  * through, searched and yanked like a file; i goes back to typing. */
 void act_term_leave(SoapEditor *ed)
 {
-    ed->term_copy_of = NULL; /* recopy, cursor on the program's cursor */
     editor_set_mode(ed, MODE_NORMAL);
     editor_msg(ed, "NORMAL  ·  move, / search, v + y yank, p paste  ·  i: type again");
 }

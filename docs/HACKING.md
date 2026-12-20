@@ -55,7 +55,9 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `turn.c` | For each repository an agent works in: the baseline index, counting, diffs, applying a patch to the baseline or the files, undo | Windows, keys, the user's index |
 | `turn_watch.c` | Which terminal program starts a turn, when it has finished, the message | git commands |
 | `review.c` | The `BUF_REVIEW` window: finds the change under the cursor in the diff's own text; accept, reject, undo keys | Running git itself |
-| `tips.c`, `render_tips.c` | `:tips`: the `## ` sections of `docs/wiki/tips.md` as a popup (`MODE_TIPS`, fixed keys). It is drawn into the body rows, so `paint.c` needs to know nothing | Windows |
+| `popup.h`, `render_popup.c` | The popup box: a title, lines, the keys. It is drawn into the body rows, so `paint.c` needs to know nothing | What is in it |
+| `tips.c` | `:tips`: the `## ` sections of `docs/wiki/tips.md` in a popup (`MODE_TIPS`, fixed keys) | Windows, drawing |
+| `needs.c` | `:needs`: a popup with each workspace's state and last words (`MODE_NEEDS`, fixed keys), redrawn every second while open | When something waits (`editor_alert.c`), drawing |
 | `actions_comment.c` | `gcc`, `gc`: comment signs by file name (`styles[]`) | Syntax colours |
 | `vibe.c` | `:vibe`: arranges agent, docs and shell; `vibe_tick()` (from `editor_refresh_tick()`) shows the doc changed last in the window `Workspace.docs` names; `Alt+m` | Listing files (`editor_find.c`) |
 | `commands.c`, `commands_tools.c` | The `:` command table (and `:w`, `:wa`, `:q`, `:e`, `:vs`, `:keys` ...). `commands_tools.c` holds `:funcs`, `:wiki`, `:make`, `:run`, `:term` and `:tabterm` | Key handling |
@@ -389,8 +391,8 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   closes the master and reaps the child, escalating to SIGKILL after ~1 s.
 - **Modes.** `editor_term_sync()` runs after every key and every pty event.
   `actions_focus.c` wraps every move of the focus in `focus_leave()` and
-  `focus_arrive()`: `View.typing` remembers a window left in TERM or INSERT, and
-  the mode comes back with the focus. Other jumps (`gd`, results) end in NORMAL. A new
+  `focus_arrive()`: INSERT ends as with Esc, and the window you get to is in
+  NORMAL, a terminal too (`i` types). Other jumps (`gd`, results) end in NORMAL. A new
   terminal (`editor_term_open()`) starts in TERM. If the focused terminal's
   program exits, or focus leaves it, TERM drops back to NORMAL.
 - **Size.** `editor_scroll()` resizes each visible terminal to its pane
@@ -403,7 +405,8 @@ pty output ─► main.c poll() ─► termpane_pump ─► vterm_feed ─► gr
   Every motion, `/`, `v`/`V` and `y` therefore works unchanged; edits are
   refused by `editor_edit_buf()` (`BUF_TERM`). `editor_scroll()` calls
   `editor_term_follow()` to set `TermPane.back` so the copy's cursor stays on
-  screen, and `render_term.c` asks `editor_term_selected()` /
+  screen (until you move it, `following()` keeps it on the program's cursor, so
+  new output stays in view), and `render_term.c` asks `editor_term_selected()` /
   `editor_term_copy_cursor()` for the overlay. `p` calls `termpane_paste()`
   (newlines become CR; wrapped in bracketed-paste markers if the program
   enabled `?2004`). The copy maps one cell to one character, a blank cell

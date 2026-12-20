@@ -1,6 +1,6 @@
 /* actions_focus.c — key actions for windows and workspaces: going to one,
- * moving, resizing and zooming it, the sidebar. A window left while typing
- * (INSERT, or TERM for a terminal) is typed into again on return. */
+ * moving, resizing and zooming it, the sidebar. Going to a window always ends
+ * in NORMAL, on a terminal too: i types. */
 #include "actions.h"
 
 #include "editor.h"
@@ -12,32 +12,15 @@
 /* Call before the focus moves; from the sidebar the window was left already. */
 void focus_leave(SoapEditor *ed)
 {
-    View *v = layout_view(&ed->layout);
     ed->repeat.off = 1; /* a change that wanders off is not one for "." */
-    if (v && ed->mode != MODE_TREE)
-        v->typing = ed->mode == MODE_INSERT || ed->mode == MODE_TERM;
+    if (ed->mode == MODE_INSERT)
+        act_insert_escape(ed);
     layout_sync(&ed->layout);
     ed->snap_pending = 0;
 }
 
 /* Call once the focus is there. */
-void focus_arrive(SoapEditor *ed)
-{
-    View *v = layout_view(&ed->layout);
-    int typing = v && v->typing;
-    editor_set_mode(ed, MODE_NORMAL);
-    if (!typing)
-        return;
-    v->typing = 0; /* from here on ed->mode knows */
-    if (v->term) {
-        editor_term_enter(ed);
-    } else if (!v->buf->readonly) {
-        v->buf->cur = v->cur; /* may be after the last character */
-        buffer_clamp(v->buf, 1);
-        ed->snap_pending = 1; /* its own undo step */
-        editor_set_mode(ed, MODE_INSERT);
-    }
-}
+void focus_arrive(SoapEditor *ed) { editor_set_mode(ed, MODE_NORMAL); }
 
 void focus_track(SoapEditor *ed)
 {
@@ -192,6 +175,9 @@ void act_toggle_sidebar(SoapEditor *ed)
 /* window_next / window_prev: in reading order. */
 static void cycle_window(SoapEditor *ed, int dir)
 {
+    const Workspace *w = layout_ws(&ed->layout);
+    if (ed->mode != MODE_TREE && (!w || w->npanes < 2))
+        return; /* nowhere to go: the mode stays */
     focus_leave(ed);
     if (ed->mode != MODE_TREE) /* from the sidebar: into the windows */
         layout_cycle_pane(&ed->layout, dir);
@@ -237,6 +223,10 @@ void act_zoom(SoapEditor *ed)
 
 static void cycle_ws(SoapEditor *ed, int dir)
 {
+    if (ed->layout.nws < 2) { /* nowhere to go: the mode stays */
+        editor_msg(ed, "Workspace 1 of 1");
+        return;
+    }
     focus_leave(ed);
     layout_cycle_ws(&ed->layout, dir);
     if (ed->mode != MODE_TREE || layout_ws(&ed->layout)->zoom) /* zoom hides the sidebar */
@@ -254,6 +244,8 @@ int focus_workspace(SoapEditor *ed, size_t n)
         editor_error(ed, "No workspace %zu (there %s %zu)", n, L->nws == 1 ? "is" : "are", L->nws);
         return -1;
     }
+    if (n - 1 == L->active && ed->mode != MODE_TREE)
+        return 0; /* here already: the mode stays */
     focus_leave(ed);
     layout_focus_at(L, n - 1, L->ws[n - 1].active);
     focus_arrive(ed);

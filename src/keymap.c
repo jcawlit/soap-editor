@@ -22,6 +22,8 @@
 #include "repeat.h"
 #include "results.h"
 #include "review.h"
+#include "needs.h"
+#include "popup.h"
 #include "tips.h"
 #include "term.h"
 
@@ -323,9 +325,15 @@ void keymap_handle(SoapEditor *ed, int key)
         ed->await = NULL;
         ed->npending = ed->count = 0;
     }
-    if (ed->mode == MODE_TIPS) {
-        tips_key(ed, key);
+    if (popup_open(ed)) {
+        focus_track(ed);
+        if (ed->mode == MODE_TIPS)
+            tips_key(ed, key);
+        else
+            needs_key(ed, key);
+        focus_track(ed); /* it may have gone to another window */
         editor_term_sync(ed);
+        editor_root_sync(ed);
         return;
     }
     focus_track(ed);

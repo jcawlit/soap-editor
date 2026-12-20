@@ -44,10 +44,11 @@ soap src/main.c # edit a file
 | `Alt+n` / `Alt+p` | Next / previous result of `:grep`, `gr` or `:make`, from any window |
 | `Up` / `Down` in `:` and `/` | Earlier commands and searches |
 | `=` (visual), `==`, `5==` | Reindent lines (C and other brace languages) |
-| `Alt+h j k l` (or `Ctrl+`) | Move between windows, from any mode (sidebar included); you go on typing where you were |
+| `Alt+h j k l` (or `Ctrl+`) | Move between windows, from any mode (sidebar included); you arrive in NORMAL, `i` types (in a terminal too) |
 | `Alt+o`, `Alt+z` | Previous window, zoom the window |
 | `Alt+u` / `Alt+i`, `Alt+1`..`9` | Previous / next workspace, workspace 1..9, from any mode |
 | `Alt+e`, `Alt+;` | Stop typing (in a terminal: again to type on); the `:` prompt, from any mode |
+| `:needs`, `Alt+w` | What needs me? A popup with every workspace: waiting for you, finished, at work, and the last thing it said (`:wiki windows`) |
 | `:tips [word]` | A popup with one tip at a time on how to get things done (`:wiki tips`) |
 | `gcc`, `5gcc`, `gc` (visual) | Comment lines out, or back in |
 | `:vibe [agent]`, `Alt+m` | A workspace with your agent, the docs it writes and a shell; pick a doc (`:wiki vibe`) |
@@ -64,7 +65,7 @@ soap src/main.c # edit a file
 | `:recover` | Bring back unsaved text after soap was cut off (closed terminal, lost connection); there are no swap files |
 | `:%s/old/new/g` | Replace |
 | `:make`, `:run <cmd>` | Build or run; `Enter` on an error jumps to it |
-| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Alt+h`/`Alt+l` leave it and come back, `:q` closes it |
+| `Ctrl+t`, `:term`, `:tabterm` | Terminal in a new window to run code; `Alt+h`/`Alt+l` leave it and come back, `i` types again, `:q` closes it |
 | `Alt+e` (or `Ctrl+\`) then `/ v y p` | In NORMAL a terminal's output is searchable and yankable; `p` types the register into it |
 | `Alt+r`, then `a x A L X u`, `n p` | Review what the agent in a terminal changed since you wrote to it: accept, reject, the file, everything, undo (`:wiki review`) |
 | `Tab` in the `:` prompt | Complete commands, file names (`:e src/ma<Tab>`) and wiki pages |

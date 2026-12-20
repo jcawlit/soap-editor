@@ -127,9 +127,6 @@ static void open_selected(SoapEditor *ed, int split, SplitDir dir)
     int n = snprintf(path, sizeof path, "%s/%s", ed->tree.root.path,
                      f->files.path[f->hits[f->sel].file]);
     int docs = f->docs;
-    View *v = layout_view(&ed->layout);
-    if (v && ed->prompt_return == MODE_TERM)
-        v->typing = 1; /* coming back to the terminal, you type on */
     find_close(ed);
     editor_set_mode(ed, MODE_NORMAL);
     if (docs && !split)

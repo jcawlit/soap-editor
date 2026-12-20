@@ -1,10 +1,13 @@
-/* test_tips.c — the :tips popup, every tip's size, and gcc / gc. */
+/* test_tips.c — the :tips and :needs popups, every tip's size, and gcc / gc. */
 #include <string.h>
 
 #include "actions.h"
 #include "editor.h"
+#include "editor_alert.h"
+#include "editor_refresh.h"
 #include "editor_term.h"
 #include "keymap.h"
+#include "needs.h"
 #include "render.h"
 #include "term.h"
 #include "test.h"
@@ -90,6 +93,85 @@ static void test_tips_popup(void)
     CHECK(no_children());
 }
 
+/* ---- :needs ---- */
+
+static TermPane *add_term(SoapEditor *ed, const char *says)
+{
+    char *argv[] = { "/bin/cat", NULL };
+    TermPane *tp = termpane_spawn(argv, "/", 10, 60);
+    CHECK(tp != NULL);
+    if (tp) {
+        layout_show_term(&ed->layout, tp);
+        vterm_feed(&tp->vt, says, strlen(says));
+    }
+    return tp;
+}
+
+static void test_needs(void)
+{
+    write_file(tmp_path("needs.txt"), "one\n");
+    SoapEditor *ed = editor_in(tmp_path("needs.txt"));
+    ed->screen_rows = 30;
+    ed->screen_cols = 100;
+    keymap_handle(ed, KEY_ALT('w'));
+    CHECK(ed->mode == MODE_NEEDS && drawn(ed, "nothing right now") && drawn(ed, "you are here"));
+    keymap_handle(ed, KEY_ALT('w'));                     /* the same key closes it */
+    CHECK(ed->mode == MODE_NORMAL && !drawn(ed, "you are here"));
+
+    command(ed, "ws new api");
+    TermPane *api = add_term(ed, "May I delete it?\r\n\xe2\x94\x80\xe2\x94\x80\r\n> ");
+    command(ed, "ws new build");
+    TermPane *build = add_term(ed, "42 tests passed\r\n");
+    char split[1100];
+    snprintf(split, sizeof split, "vs %s", tmp_path("needs.txt"));
+    command(ed, split);                                  /* its terminal has no focus */
+    command(ed, "ws 1");
+    if (!api || !build) {
+        editor_free(ed);
+        return;
+    }
+    editor_alert_tick(ed, now_ms());
+    api->alert = build->alert = ALERT_NONE;
+    api->last_output = build->last_output = now_ms() - 60000;
+    command(ed, "needs");
+    CHECK(ed->needs.sel == 0 && drawn(ed, "nothing right now")); /* nobody: where you are */
+    type(ed, "q");
+
+    build->alert = ALERT_DONE;
+    api->alert = ALERT_WANTS;
+    type(ed, "i");
+    keymap_handle(ed, KEY_ALT('w'));
+    CHECK(ed->needs.sel == 1 && drawn(ed, "2 of 3"));    /* waiting comes before finished */
+    CHECK(drawn(ed, "! waiting for you") && drawn(ed, "✓ finished"));
+    CHECK(drawn(ed, "May I delete it?") && drawn(ed, "42 tests passed"));
+    act_paste_text(ed, "zz", 2);
+    type(ed, "xd9");                                     /* no such keys, no workspace 9 */
+    CHECK(ed->mode == MODE_NEEDS);
+    ed->screen_rows = 12;                                /* no room for what they said */
+    CHECK(drawn(ed, "✓ finished") && !drawn(ed, "42 tests passed"));
+    ed->screen_rows = 30;
+    keymap_handle(ed, KEY_ESC);
+    CHECK(ed->mode == MODE_INSERT);                      /* you type on */
+    CHECK_STR(text_of(editor_buf(ed)), "one");
+
+    keymap_handle(ed, KEY_ALT('w'));
+    type(ed, "j");
+    keymap_handle(ed, KEY_ENTER);
+    CHECK(ed->layout.active == 2 && ed->mode == MODE_NORMAL && editor_term(ed) == build);
+    keymap_handle(ed, KEY_ALT('o'));                     /* and back */
+    CHECK(ed->layout.active == 0);
+    keymap_handle(ed, KEY_ALT('w'));
+    type(ed, "2");
+    CHECK(ed->layout.active == 1 && editor_term(ed) == api);
+
+    CHECK(needs_timeout(ed, 5000) == -1 && !needs_tick(ed, 5000));
+    command(ed, "needs");
+    ed->needs.drawn = 5000;
+    CHECK(needs_timeout(ed, 5400) == 600 && !needs_tick(ed, 5400) && needs_tick(ed, 6000));
+    editor_free(ed);
+    CHECK(no_children());
+}
+
 /* Open `text` as `name`, type `keys`, compare. */
 static void commenting(const char *name, const char *text, const char *keys, const char *want)
 {
@@ -123,5 +205,6 @@ void run_tips_tests(void)
 {
     RUN(test_tips_fit);
     RUN(test_tips_popup);
+    RUN(test_needs);
     RUN(test_comment);
 }

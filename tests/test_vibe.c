@@ -88,9 +88,9 @@ static void test_vibe_windows(void)
     alt(ed, 'l');
     CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
     alt(ed, 'j');
-    CHECK(ws(ed)->active == 2 && ed->mode == MODE_TERM); /* you type at once */
+    CHECK(ws(ed)->active == 2 && ed->mode == MODE_NORMAL); /* i types */
     alt(ed, 'h');
-    CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM);
+    CHECK(ws(ed)->active == 0 && ed->mode == MODE_NORMAL);
     command(ed, "qa!");
     editor_free(ed);
 
@@ -147,7 +147,7 @@ static void test_docs_key(void)
     CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
     CHECK_STR(shown(ed, 1), "README.md");
     alt(ed, 'h');
-    CHECK(ed->mode == MODE_TERM);                       /* typing goes on */
+    CHECK(ed->mode == MODE_NORMAL);
     editor_free(ed);
 }
 
@@ -169,11 +169,11 @@ static void test_keys_in_terminal(void)
     keymap_handle(ed, KEY_ENTER);
     CHECK(ed->layout.active == 1 && ed->mode == MODE_NORMAL);
     alt(ed, 'u');
-    CHECK(ed->layout.active == 0 && ed->mode == MODE_TERM);
+    CHECK(ed->layout.active == 0 && ed->mode == MODE_NORMAL);
     alt(ed, 'i');
     CHECK(ed->layout.active == 1);
     alt(ed, 'i');                                       /* round again */
-    CHECK(ed->layout.active == 0 && ed->mode == MODE_TERM);
+    CHECK(ed->layout.active == 0 && ed->mode == MODE_NORMAL);
     alt(ed, ';');
     type(ed, "e prog.c");
     keymap_handle(ed, KEY_ENTER);

@@ -27,7 +27,7 @@ static SoapEditor *file_and_term(void)
     return ed;
 }
 
-static void test_focus_remembers_typing(void)
+static void test_focus_lands_in_normal(void)
 {
     SoapEditor *ed = file_and_term();
     CHECK(ed->mode == MODE_TERM && pane(ed) == 1);
@@ -35,30 +35,29 @@ static void test_focus_remembers_typing(void)
     CHECK(ed->mode == MODE_NORMAL && pane(ed) == 0);
     type(ed, "A!");                                 /* after the last character */
     alt(ed, 'l');
-    CHECK(ed->mode == MODE_TERM && pane(ed) == 1);  /* types into it at once */
+    CHECK(ed->mode == MODE_NORMAL && pane(ed) == 1); /* i types into it */
+    type(ed, "i");
+    CHECK(ed->mode == MODE_TERM);
     alt(ed, 'h');
-    CHECK(ed->mode == MODE_INSERT);
-    type(ed, "?");
+    CHECK(ed->mode == MODE_NORMAL && editor_buf(ed)->cur.col == 3); /* as after Esc */
+    type(ed, "a?");
     CHECK_STR(text_of(editor_buf(ed)), "one!?\ntwo");
     keymap_handle(ed, KEY_ESC);
     type(ed, "u");                                  /* each visit is its own undo step */
     CHECK_STR(text_of(editor_buf(ed)), "one!\ntwo");
 
     alt(ed, 'l');
-    keymap_handle(ed, CTRL_KEY('\\'));              /* left in NORMAL: comes back in NORMAL */
-    alt(ed, 'h');
-    CHECK(ed->mode == MODE_NORMAL);
-    alt(ed, 'l');
-    CHECK(ed->mode == MODE_NORMAL && pane(ed) == 1);
-
     type(ed, "i");                                  /* by way of the sidebar too */
     alt(ed, 'h');
     alt(ed, 'h');
     CHECK(ed->mode == MODE_TREE);
     alt(ed, 'l');
     alt(ed, 'l');
-    CHECK(ed->mode == MODE_TERM);
-    alt(ed, 'l');                                   /* nothing there: nothing happens */
+    CHECK(ed->mode == MODE_NORMAL && pane(ed) == 1);
+    type(ed, "i");
+    alt(ed, 'l');                                   /* nowhere to go: you type on */
+    alt(ed, 'i');
+    alt(ed, '1');
     CHECK(ed->mode == MODE_TERM);
     alt(ed, 'h');
     type(ed, "v");
@@ -67,6 +66,40 @@ static void test_focus_remembers_typing(void)
     CHECK(ed->mode == MODE_NORMAL);                 /* a selection is not kept */
     editor_free(ed);
     CHECK(no_children());
+}
+
+/* A terminal you went to shows new output, until you move the cursor. */
+static void test_term_normal_follows(void)
+{
+    SoapEditor *ed = file_and_term();
+    editor_scroll(ed);
+    TermPane *tp = editor_term(ed);
+    alt(ed, 'h');
+    alt(ed, 'l');
+    editor_term_sync(ed);
+    CHECK(ed->mode == MODE_NORMAL);
+    for (int i = 0; i < 100; i++)
+        vterm_feed(&tp->vt, "line\r\n", 6);
+    tp->gen++;
+    editor_term_sync(ed);
+    editor_scroll(ed);
+    CHECK(tp->back == 0);
+    CHECK(editor_buf(ed)->cur.row == (size_t)(tp->vt.sb_count + tp->vt.cy));
+    type(ed, "5k");
+    size_t row = editor_buf(ed)->cur.row;
+    for (int i = 0; i < 100; i++)
+        vterm_feed(&tp->vt, "more\r\n", 6);
+    tp->gen++;
+    editor_term_sync(ed);
+    editor_scroll(ed);
+    CHECK(editor_buf(ed)->cur.row == row && tp->back > 0); /* reading: it stays */
+    type(ed, "i");
+    CHECK(tp->back == 0);                           /* and back to the newest */
+    alt(ed, 'h');
+    alt(ed, 'l');
+    editor_term_sync(ed);
+    CHECK(editor_buf(ed)->cur.row == (size_t)(tp->vt.sb_count + tp->vt.cy));
+    editor_free(ed);
 }
 
 static void test_focus_not_repeated(void)
@@ -90,7 +123,8 @@ static void test_workspace_keys(void)
     alt(ed, 'o');
     CHECK(pane(ed) == 0);
     alt(ed, 'o');
-    CHECK(pane(ed) == 1 && ed->mode == MODE_TERM);
+    CHECK(pane(ed) == 1 && ed->mode == MODE_NORMAL);
+    type(ed, "i");
     alt(ed, '2');
     CHECK(ed->msg_error && strstr(ed->msg, "No workspace 2 (there is 1)") && ed->mode == MODE_TERM);
     alt(ed, 'h');
@@ -102,7 +136,8 @@ static void test_workspace_keys(void)
     alt(ed, '2');                                   /* out of a terminal */
     CHECK(ed->layout.active == 1 && ed->mode == MODE_NORMAL);
     alt(ed, '1');
-    CHECK(ed->layout.active == 0 && pane(ed) == 1 && ed->mode == MODE_TERM);
+    CHECK(ed->layout.active == 0 && pane(ed) == 1 && ed->mode == MODE_NORMAL);
+    type(ed, "i");
     alt(ed, 'H');                                   /* moving it keeps its place in the history */
     CHECK(ed->mode == MODE_TERM);
     alt(ed, '2');
@@ -207,7 +242,8 @@ static void test_bad_lines_skipped(void)
 
 void run_focus_tests(void)
 {
-    RUN(test_focus_remembers_typing);
+    RUN(test_focus_lands_in_normal);
+    RUN(test_term_normal_follows);
     RUN(test_focus_not_repeated);
     RUN(test_workspace_keys);
     RUN(test_zoom);

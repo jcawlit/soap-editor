@@ -18,6 +18,7 @@
 #include "editor_rescue.h"
 #include "editor_term.h"
 #include "keymap.h"
+#include "needs.h"
 #include "render.h"
 #include "term.h"
 #include "turn.h"
@@ -219,6 +220,7 @@ static int sleep_ms(const SoapEditor *ed, const Redraw *d)
     int ms = sooner(redraw_wait(ed, d, now_ms()), ai_timeout(ed));
     ms = sooner(ms, editor_flash_timeout(ed, now_ms()));
     ms = sooner(ms, turn_timeout(ed, now_ms()));
+    ms = sooner(ms, needs_timeout(ed, now_ms()));
     return sooner(ms, sooner(editor_refresh_timeout(ed), editor_alert_timeout(ed, now_ms())));
 }
 
@@ -240,6 +242,7 @@ static void run(SoapEditor *ed)
         d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */
         d.now |= grep_tick(ed);
         d.now |= turn_tick(ed, now_ms());
+        d.now |= needs_tick(ed, now_ms());
         d.now |= editor_flash_tick(ed, now_ms());
         if (redraw_wait(ed, &d, now_ms()) == 0) {
             redraw_now(ed);
