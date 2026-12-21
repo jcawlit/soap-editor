@@ -5,11 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ai.h"
-#include "ai_ui.h"
 #include "complete.h"
 #include "editor.h"
 #include "keymap.h"
+#include "syntax.h"
 #include "termpane.h"
 
 static const char *mode_label(const SoapEditor *ed, const char **color)
@@ -24,7 +23,6 @@ static const char *mode_label(const SoapEditor *ed, const char **color)
     case MODE_TIPS:   *color = th->mode_command; return " TIPS ";
     case MODE_NEEDS:  *color = th->mode_command; return " NEEDS ";
     case MODE_FIND:   *color = th->mode_command; return " FIND ";
-    case MODE_AI_APPROVE: *color = th->mode_command; return AI_APPROVE_LABEL;
     case MODE_COMMAND:
     case MODE_SEARCH: *color = th->mode_command; return " COMMAND ";
     default:          *color = th->mode_normal; return " NORMAL ";
@@ -120,28 +118,8 @@ static int draw_completions(const SoapEditor *ed, ABuf *ab, int screen_row)
     return 1;
 }
 
-/* The AI asks to run a command: all of it, or its start and "…". */
-static void draw_command(const SoapEditor *ed, ABuf *ab, int screen_row)
-{
-    const char *color, *label = mode_label(ed, &color);
-    int cols = ed->screen_cols, fits = ai_approve_fits(ed);
-    ab_move(ab, screen_row, 1);
-    ab_puts(ab, color);
-    int used = ab_put_clipped(ab, label, cols);
-    ab_puts(ab, ed->theme->status);
-    used += ab_put_clipped(ab, " ", cols - used);
-    used += ab_put_clipped(ab, ai_strbuf_str(&ed->ai->run.shown), cols - used - !fits);
-    if (!fits)
-        used += ab_put_clipped(ab, "…", cols - used);
-    ab_pad(ab, cols - used);
-}
-
 void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
 {
-    if (ed->mode == MODE_AI_APPROVE) {
-        draw_command(ed, ab, screen_row);
-        return;
-    }
     if (draw_completions(ed, ab, screen_row))
         return;
     const Theme *th = ed->theme;
@@ -149,34 +127,44 @@ void render_status(const SoapEditor *ed, ABuf *ab, int screen_row)
     int cols = ed->screen_cols;
     const char *color;
     const char *label = mode_label(ed, &color);
-    char left[512], right[64] = "";
-    snprintf(left, sizeof left, " %s%s", b ? editor_display_path(ed, b->path) : "[no file]",
-             b && buffer_unsaved(b) ? " [+]" : "");
+    char left[512], right[128] = "";
+    char rec[24] = "";
+    if (ed->macro.rec)
+        snprintf(rec, sizeof rec, " [REC @%c]", (char)ed->macro.rec);
+    snprintf(left, sizeof left, " %s%s%s", b ? editor_display_path(ed, b->path) : "[no file]",
+             b && buffer_unsaved(b) ? " [+]" : "", rec);
     const View *t = layout_view(&ed->layout);
     if (t && t->term)
         term_status(ed, t->term, left, sizeof left, right, sizeof right);
     else if (b) {
-        size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, SOAP_TAB_WIDTH);
-        char typed[32];
+        size_t tw = editor_tab_width(ed, b);
+        size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, tw);
+        char typed[32], pct[12], ind[12] = "";
         pending_keys(ed, typed, sizeof typed);
-        snprintf(right, sizeof right, "%s %zu:%zu ", typed, b->cur.row + 1, x + 1);
+        if (b->nlines <= 1)
+            snprintf(pct, sizeof pct, "All");
+        else if (b->cur.row == 0)
+            snprintf(pct, sizeof pct, "Top");
+        else if (b->cur.row + 1 >= b->nlines)
+            snprintf(pct, sizeof pct, "Bot");
+        else
+            snprintf(pct, sizeof pct, "%zu%%", (b->cur.row * 100) / (b->nlines - 1));
+        if (b->kind == BUF_FILE) {
+            int use_tabs = b->use_tabs || (!b->tab_width && ed->opts.use_tabs);
+            snprintf(ind, sizeof ind, use_tabs ? "tab " : "%zusp ", tw);
+        }
+        const char *lang = b->syntax ? b->syntax->name : "";
+        snprintf(right, sizeof right, "%s %s%s%s%zu:%zu %s ", typed,
+                 lang[0] ? lang : "", lang[0] ? " · " : "", ind,
+                 b->cur.row + 1, x + 1, pct);
     }
     ab_move(ab, screen_row, 1);
     ab_puts(ab, color);
     int used = ab_put_clipped(ab, label, cols);
-    int rw = (int)strlen(right), aw;
-    char ai[320]; /* AI mode's part goes first when there is no room for all */
-    ai_ui_status(ed, ai, sizeof ai);
-    aw = utf8_columns(ai);
-    if (used + utf8_columns(left) + 1 + aw + rw > cols)
-        aw = 0;
+    int rw = (int)strlen(right);
     ab_puts(ab, th->status);
-    used += ab_put_clipped(ab, left, cols - used - rw - aw);
-    ab_pad(ab, cols - used - rw - aw);
-    if (aw) {
-        ab_put_clipped(ab, ai, aw);
-        used = cols - rw;
-    }
+    used += ab_put_clipped(ab, left, cols - used - rw);
+    ab_pad(ab, cols - used - rw);
     if (cols - used >= rw)
         ab_puts(ab, right);
 }
@@ -187,14 +175,12 @@ void render_message(const SoapEditor *ed, ABuf *ab, int screen_row)
     ab_move(ab, screen_row, 1);
     if (editor_prompting(ed)) {
         ab_puts(ab, th->text);
-        ab_append(ab, ed->mode == MODE_COMMAND ? ":" : ed->mode == MODE_FIND ? ">" : "/", 1);
+        char ch = ed->mode == MODE_COMMAND ? ':'
+                  : ed->mode == MODE_FIND  ? '>'
+                  : ed->search_back        ? '?'
+                                           : '/';
+        ab_append(ab, &ch, 1);
         ab_pad(ab, ed->screen_cols - 1 - ab_put_clipped(ab, ed->prompt, ed->screen_cols - 1));
-        return;
-    }
-    if (ed->mode == MODE_AI_APPROVE) {
-        char keys[512];
-        ai_approve_keys(ed, keys, sizeof keys);
-        ab_put_field(ab, th->msg, keys, ed->screen_cols);
         return;
     }
     ab_put_field(ab, ed->msg_error ? th->msg_error : th->msg, ed->msg, ed->screen_cols);

@@ -193,6 +193,107 @@ void motion_word_end(Buffer *b)
     set_col(b, p.col, 0);
 }
 
+/* W / B / E: whitespace-delimited WORD motions. */
+void motion_WORD_next(Buffer *b)
+{
+    Pos p = b->cur;
+    const Line *l = &b->lines[p.row];
+    if (l->len == 0) {
+        if (p.row + 1 < b->nlines)
+            p = (Pos){ p.row + 1, 0 };
+        else
+            return;
+    } else {
+        while (p.col < l->len && class_at(b, p) != CLS_SPACE)
+            p.col = buffer_next_col(l, p.col);
+    }
+    for (;;) {
+        l = &b->lines[p.row];
+        while (p.col < l->len && class_at(b, p) == CLS_SPACE)
+            p.col = buffer_next_col(l, p.col);
+        if (p.col < l->len || p.row + 1 >= b->nlines)
+            break;
+        p = (Pos){ p.row + 1, 0 };
+        if (b->lines[p.row].len == 0)
+            break;
+    }
+    b->cur = p;
+    buffer_clamp(b, 0);
+    set_col(b, b->cur.col, 0);
+}
+
+void motion_WORD_prev(Buffer *b)
+{
+    Pos p = b->cur;
+    if (!motion_step_back(b, &p))
+        return;
+    while (class_at(b, p) == CLS_SPACE) {
+        if (b->lines[p.row].len == 0 || !motion_step_back(b, &p))
+            goto done;
+    }
+    const Line *l = &b->lines[p.row];
+    while (p.col > 0) {
+        size_t q = buffer_prev_col(l, p.col);
+        if (motion_char_class(l->s[q]) == CLS_SPACE)
+            break;
+        p.col = q;
+    }
+done:
+    b->cur = p;
+    set_col(b, p.col, 0);
+}
+
+void motion_WORD_end(Buffer *b)
+{
+    Pos p = b->cur;
+    if (!motion_step_fwd(b, &p))
+        return;
+    while (class_at(b, p) == CLS_SPACE)
+        if (!motion_step_fwd(b, &p))
+            return;
+    const Line *l = &b->lines[p.row];
+    for (;;) {
+        size_t q = buffer_next_col(l, p.col);
+        if (q >= l->len || motion_char_class(l->s[q]) == CLS_SPACE)
+            break;
+        p.col = q;
+    }
+    b->cur = p;
+    set_col(b, p.col, 0);
+}
+
+static int blank_line(const Line *l)
+{
+    for (size_t i = 0; i < l->len; i++)
+        if (l->s[i] != ' ' && l->s[i] != '\t')
+            return 0;
+    return 1;
+}
+
+/* }: next blank line (or end of file). */
+void motion_para_next(Buffer *b)
+{
+    size_t r = b->cur.row;
+    while (r + 1 < b->nlines && blank_line(&b->lines[r]))
+        r++;
+    while (r + 1 < b->nlines && !blank_line(&b->lines[r]))
+        r++;
+    b->cur = (Pos){ r, 0 };
+    set_col(b, 0, 0);
+}
+
+/* {: previous blank line (or top of file). */
+void motion_para_prev(Buffer *b)
+{
+    size_t r = b->cur.row;
+    while (r > 0 && blank_line(&b->lines[r]))
+        r--;
+    while (r > 0 && !blank_line(&b->lines[r]))
+        r--;
+    b->cur = (Pos){ r, 0 };
+    set_col(b, 0, 0);
+}
+
 void motion_first_nonblank(Buffer *b)
 {
     const Line *l = buffer_line(b, b->cur.row);

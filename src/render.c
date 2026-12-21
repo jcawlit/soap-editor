@@ -12,7 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ai_ui.h"
 #include "editor.h"
 #include "editor_alert.h"
 #include "editor_refresh.h"
@@ -125,9 +124,13 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
     ab_puts(ab, th->header_brand);
     used = ab_put_clipped(ab, " soap ", cols);
     for (size_t i = 0; i < L->nws && used < cols; i++) {
-        char tbuf[64], label[96];
+        char tbuf[64], label[128], extra[32] = "";
         const char *name = render_ws_name(&L->ws[i], tbuf, sizeof tbuf);
-        snprintf(label, sizeof label, " [%zu: %s%s] ", i + 1, name, L->ws[i].zoom ? " (zoom)" : "");
+        if (L->ws[i].zoom)
+            snprintf(extra, sizeof extra, " (zoom)");
+        else if (L->ws[i].npanes > 1)
+            snprintf(extra, sizeof extra, " ·%zu", L->ws[i].npanes);
+        snprintf(label, sizeof label, " [%zu: %s%s] ", i + 1, name, extra);
         int alert = editor_alert_of(&L->ws[i]);
         ab_puts(ab, i == L->active ? th->ws_active : th->header);
         if (alert && i != L->active) { /* " [2: claude !] " */
@@ -138,18 +141,23 @@ static void draw_header(const SoapEditor *ed, ABuf *ab)
         used += ab_put_clipped(ab, label, cols - used);
     }
     const Turn *t = turn_waiting(ed);
-    char todo[96] = "", key[32];
-    if (t) /* " claude: 3 files to review · Alt+r " */
+    char todo[128] = "", key[32];
+    int alert_right = 0;
+    if (t) { /* " claude: 3 files to review · Alt+r " */
         snprintf(todo, sizeof todo, " %s: %zu file%s to review · %s ", t->who, t->changed,
                  t->changed == 1 ? "" : "s", turn_review_key(ed, key, sizeof key));
+        alert_right = 1;
+    } else if (ed->git.ok && ed->git.st.branch[0]) {
+        snprintf(todo, sizeof todo, " %s ", ed->git.st.branch);
+    }
     int wide = (int)utf8_columns(todo);
     ab_puts(ab, th->header);
-    if (!t || used + wide > cols) {
+    if (!todo[0] || used + wide > cols) {
         ab_pad(ab, cols - used);
         return;
     }
     ab_pad(ab, cols - used - wide);
-    ab_puts(ab, th->ws_alert);
+    ab_puts(ab, alert_right ? th->ws_alert : th->header_brand);
     ab_puts(ab, todo);
     ab_puts(ab, th->header);
 }
@@ -166,17 +174,16 @@ static void draw_titlebar(const SoapEditor *ed, ABuf *ab, const Pane *p, int foc
         return;
     }
     const Buffer *b = p->view.buf;
-    char tbuf[64], label[96], hint[160];
+    char tbuf[64], label[96];
     snprintf(label, sizeof label, "%s%s%s ", focused ? " ▶ " : " ",
              tab_name(&p->view, tbuf, sizeof tbuf),
              b && buffer_unsaved(b) ? " [+]" : "");
     ab_puts(ab, focused ? th->tab_active : th->tab_idle);
     int used = ab_put_clipped(ab, label, w);
-    ai_ui_title(ed, b, w - used, hint, sizeof hint);
-    used += ab_put_clipped(ab, hint, w - used);
     if (!focused)
         ab_puts(ab, th->tab);
     ab_pad(ab, w - used); /* the focused bar is lit across its whole width */
+    (void)ed;
 }
 
 static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int w,
@@ -189,14 +196,19 @@ static void draw_pane_row(const SoapEditor *ed, ABuf *ab, size_t pi, int r, int 
     if (r == 0)
         draw_titlebar(ed, ab, p, focused, w);
     else if (view_empty(&p->view) && p->id && p->id == ws->docs)
-        ab_put_field(ab, ed->theme->hint, r == 2 ? "  What your agent writes in .md files shows here" : "",
+        ab_put_field(ab, ed->theme->hint,
+                     r == 2   ? "  Live Agent Spotlight"
+                     : r == 4 ? "  Files your agent touches appear here automatically."
+                     : r == 5 ? "  gs sends file:line to the agent  ·  Alt+r reviews diffs"
+                              : "",
                      w);
     else if (view_empty(&p->view))
         ab_put_field(ab, ed->theme->hint,
-                     r == 2   ? "  :e <path>, pick a file in the sidebar,"
-                     : r == 3 ? "  or Ctrl+t for a terminal"
-                     : r == 5 ? "  :vibe  work through your agent"
-                     : r == 6 ? "  :tips  how to get things done"
+                     r == 2   ? "  soap — modal editor & workspace cockpit"
+                     : r == 4 ? "  Ctrl+f   find file           :vibe    agent cockpit"
+                     : r == 5 ? "  Ctrl+t   open terminal       Alt+w    what needs me?"
+                     : r == 6 ? "  :e path  open file           :theme   switch theme"
+                     : r == 7 ? "  :keys    keybindings         :wiki    offline manual"
                               : "",
                      w);
     else if (p->view.term)
@@ -240,22 +252,22 @@ static void place_cursor(const SoapEditor *ed, ABuf *ab, const Geometry *g)
         return;
     }
     const Buffer *b = t->buf;
-    if (editor_wraps(b)) {
+    int gw = editor_gutter_w(ed, b);
+    if (editor_wraps_buf(ed, b)) {
         const Line *l = &b->lines[t->cur.row];
-        int width = g->pane_w[ws->active] - editor_gutter_width(b), down = 0;
+        int width = g->pane_w[ws->active] - gw, down = 0;
         size_t part = wrap_part_of(l, t->cur.col, width);
         for (WrapPos at = { t->rowoff, t->partoff };
              (at.row != t->cur.row || at.start != part) && down < g->text_rows &&
              wrap_move(b, &at, 1, width);)
             down++;
         ab_move(ab, g->pane_y[ws->active] + 1 + down,
-                g->pane_x[ws->active] + editor_gutter_width(b) +
-                    wrap_column(l, part, t->cur.col, width));
+                g->pane_x[ws->active] + gw + wrap_column(l, part, t->cur.col, width));
         ab_puts(ab, ed->mode == MODE_INSERT ? "\x1b[6 q\x1b[?25h" : "\x1b[2 q\x1b[?25h");
         return;
     }
-    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, SOAP_TAB_WIDTH);
-    int col = g->pane_x[ws->active] + editor_gutter_width(b) + (int)(x - t->coloff);
+    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, editor_tab_width(ed, b));
+    int col = g->pane_x[ws->active] + gw + (int)(x - t->coloff);
     int row = g->pane_y[ws->active] + 1 + (int)(t->cur.row - t->rowoff);
     ab_move(ab, row, col);
     ab_puts(ab, ed->mode == MODE_INSERT ? "\x1b[6 q" : "\x1b[2 q");

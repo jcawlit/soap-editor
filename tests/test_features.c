@@ -570,8 +570,8 @@ static void test_markdown(void)
     CHECK(st == 0);
     toks(md, "```nonsense", 0, &st);
     CHECK_STR(toks(md, "if x", st, &st), "CCCC");
-    for (size_t i = 0; syntax_at(i); i++)        /* every language fits in a byte */
-        CHECK((i + 1) * 8 + 7 < 128);
+    for (size_t i = 0; syntax_at(i); i++)        /* every language fits in in_comment */
+        CHECK((i + 1) * 8 + 7 < 1024);
 }
 
 /* ---- alerts ---------------------------------------------------------------------------------------------------- */
@@ -627,7 +627,10 @@ static void test_term_colours(void)
     snprintf(black, sizeof black, "38;2;%u;%u;%u", 0x28, 0x28, 0x28);
     CHECK(strstr(ab.data, black) == NULL);                /* lifted off the background */
     CHECK(strstr(ab.data, "48;2;200;190;178") != NULL);   /* colour 7 behind "light" */
-    CHECK(strstr(ab.data, "48;2;216;207;196") != NULL);   /* reverse: the text colour */
+    char rev[32];
+    snprintf(rev, sizeof rev, "48;2;%u;%u;%u", (ed->theme->term_fg >> 16) & 255,
+             (ed->theme->term_fg >> 8) & 255, ed->theme->term_fg & 255);
+    CHECK(strstr(ab.data, rev) != NULL);                 /* reverse: the text colour */
     free(ab.data);
     termpane_free(tp);
     done(ed);

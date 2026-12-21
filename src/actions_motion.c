@@ -3,6 +3,7 @@
 #include "actions.h"
 
 #include "editor.h"
+#include "jumps.h"
 #include "motion.h"
 #include "wrap.h"
 
@@ -83,8 +84,6 @@ void act_bottom(SoapEditor *ed)
         motion_vertical(b, (long)(ed->count - 1), 0);
     } else if (b) {
         motion_bottom(b);
-        if (b->kind == BUF_AI_TRANSCRIPT) /* its very end: there it follows the answer */
-            motion_line_end(b, 0);
     }
 }
 
@@ -99,8 +98,8 @@ static void half_page(SoapEditor *ed, int dir)
     if (!t || !b)
         return;
     const Workspace *w = layout_ws(&ed->layout);
-    int width = g.pane_w[w->active] - editor_gutter_width(b);
-    if (!t->term && editor_wraps(b) && width > 0) { /* count rows, not lines */
+    int width = g.pane_w[w->active] - editor_gutter_w(ed, b);
+    if (!t->term && editor_wraps_buf(ed, b) && width > 0) { /* count rows, not lines */
         WrapPos top = { t->rowoff, t->partoff };
         WrapPos at = { b->cur.row, wrap_part_of(&b->lines[b->cur.row], b->cur.col, width) };
         wrap_move(b, &at, dir * (long)half, width);
@@ -197,3 +196,119 @@ static void repeat_find(SoapEditor *ed, int same_way)
 
 void act_repeat_find(SoapEditor *ed)      { repeat_find(ed, 1); }
 void act_repeat_find_back(SoapEditor *ed) { repeat_find(ed, 0); }
+
+/* ---- W B E, { }, zz zt zb, VISUAL o, local marks m/' ------------------------------- */
+
+void act_WORD_next(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_WORD_next(b);
+}
+
+void act_WORD_prev(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_WORD_prev(b);
+}
+
+void act_WORD_end(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_WORD_end(b);
+}
+
+void act_para_next(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_para_next(b);
+}
+
+void act_para_prev(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (b)
+        motion_para_prev(b);
+}
+
+/* zz (0=center), zt (-1=top), zb (1=bottom). */
+static void scroll_align(SoapEditor *ed, int where)
+{
+    View *v = layout_view(&ed->layout);
+    Buffer *b = editor_buf(ed);
+    if (!v || !b || v->term)
+        return;
+    Geometry g;
+    editor_geometry(ed, &g);
+    size_t rows = g.text_rows > 0 ? (size_t)g.text_rows : 1;
+    if (editor_wraps_buf(ed, b)) {
+        const Workspace *w = layout_ws(&ed->layout);
+        int width = g.pane_w[w->active] - editor_gutter_w(ed, b);
+        if (width < 1)
+            width = 1;
+        WrapPos wp = { b->cur.row, wrap_part_of(&b->lines[b->cur.row], b->cur.col, width) };
+        long up = where < 0 ? 0 : where > 0 ? (long)rows - 1 : (long)rows / 2;
+        if (up > 0)
+            wrap_move(b, &wp, -up, width);
+        v->rowoff = wp.row;
+        v->partoff = wp.start;
+        return;
+    }
+    size_t want = where < 0 ? 0 : where > 0 ? rows - 1 : rows / 2;
+    v->rowoff = b->cur.row > want ? b->cur.row - want : 0;
+    v->partoff = 0;
+}
+
+void act_scroll_center(SoapEditor *ed) { scroll_align(ed, 0); }
+void act_scroll_top(SoapEditor *ed)    { scroll_align(ed, -1); }
+void act_scroll_bottom(SoapEditor *ed) { scroll_align(ed, 1); }
+
+/* o in VISUAL / V-LINE: swap cursor and anchor. */
+void act_visual_swap(SoapEditor *ed)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || (ed->mode != MODE_VISUAL && ed->mode != MODE_VLINE))
+        return;
+    Pos tmp = b->cur;
+    b->cur = ed->vanchor;
+    ed->vanchor = tmp;
+    buffer_clamp(b, 0);
+}
+
+static void got_mark_set(SoapEditor *ed, int ch)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || ch < 'a' || ch > 'z') {
+        editor_error(ed, "Mark name must be a-z");
+        return;
+    }
+    int i = ch - 'a';
+    b->local_marks[i] = b->cur;
+    b->marks_set |= (1u << i);
+    editor_msg(ed, "Mark '%c' set at line %zu", ch, b->cur.row + 1);
+}
+
+static void got_mark_goto(SoapEditor *ed, int ch)
+{
+    Buffer *b = editor_buf(ed);
+    if (!b || ch < 'a' || ch > 'z') {
+        editor_error(ed, "Mark name must be a-z");
+        return;
+    }
+    int i = ch - 'a';
+    if (!(b->marks_set & (1u << i))) {
+        editor_error(ed, "Mark '%c' not set", ch);
+        return;
+    }
+    jumps_record(ed);
+    b->cur = b->local_marks[i];
+    if (b->cur.row >= b->nlines)
+        b->cur.row = b->nlines - 1;
+    buffer_clamp(b, 0);
+}
+
+void act_mark_set(SoapEditor *ed)  { await_char(ed, got_mark_set, 'm'); }
+void act_mark_goto(SoapEditor *ed) { await_char(ed, got_mark_goto, '\''); }

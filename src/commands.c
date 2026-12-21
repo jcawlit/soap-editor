@@ -14,6 +14,8 @@
 #include "editor_paths.h"
 #include "editor_term.h"
 #include "keymap.h"
+#include "settings.h"
+#include "syntax.h"
 
 /* ---- keys.conf glue: :keys, :keys reset, reload on save ------------------------------ */
 
@@ -119,13 +121,45 @@ static int cmd_keys(SoapEditor *ed, const CmdArgs *a)
 
 /* ---- file commands ------------------------------------------------------------------- */
 
+static int path_arg(SoapEditor *ed, const CmdArgs *a, char *out, size_t cap);
+
 static int cmd_write(SoapEditor *ed, const CmdArgs *a)
 {
-    if (*a->args) {
-        editor_error(ed, "Usage: :w  (writing to another path is not supported yet)");
+    if (!*a->args)
+        return save_current(ed, a->bang);
+    Buffer *b = editor_buf(ed);
+    if (!b || b->kind != BUF_FILE) {
+        editor_error(ed, "No file buffer to write");
         return -1;
     }
-    return save_current(ed, a->bang);
+    char path[4096];
+    if (path_arg(ed, a, path, sizeof path) <= 0)
+        return -1;
+    char *full = layout_normalize_path(path);
+    if (!full) {
+        editor_error(ed, "Out of memory");
+        return -1;
+    }
+    struct stat st;
+    if (!a->bang && strcmp(full, b->path) != 0 && stat(full, &st) == 0) {
+        editor_error(ed, "File exists: %s  (:w! to overwrite)", path);
+        free(full);
+        return -1;
+    }
+    if (buffer_set_path(b, full) < 0) {
+        free(full);
+        editor_error(ed, "Out of memory");
+        return -1;
+    }
+    free(full);
+    b->syntax = syntax_for_path(b->path);
+    b->hl_valid = 0;
+    buffer_detect_indent(b);
+    if (save_current(ed, 1) < 0)
+        return -1;
+    tree_rescan(&ed->tree);
+    tree_select_path(&ed->tree, b->path);
+    return 0;
 }
 
 /* :wa — save every changed file in every window and workspace. */
@@ -271,11 +305,15 @@ static const Command commands[] = {
     { "q",      cmd_quit,       "Close the window (:q! discards changes)",    0 },
     { "qa",     cmd_quit_all,   "Quit soap (:qa! discards unsaved changes)",  0 },
     { "wq",     cmd_write_quit, "Save and close the window",                  0 },
+    { "x",      cmd_write_quit, "Save and close the window (alias for :wq)",  0 },
     { "wa",     cmd_write_all,  "Save every changed file",                    0 },
     { "wqa",    cmd_write_quit_all, "Save every changed file and quit soap",  0 },
     { "e",      cmd_edit,       "Show a file in this window: :e path (:e! rereads)", 0 },
     { "vs",     cmd_vsplit,     "Vertical split: window to the right, :vs [path]", 0 },
+    { "vsplit", cmd_vsplit,     "Vertical split (alias for :vs)",             0 },
     { "hs",     cmd_hsplit,     "Horizontal split: window below, :hs [path]", 0 },
+    { "sp",     cmd_hsplit,     "Horizontal split (alias for :hs)",           0 },
+    { "split",  cmd_hsplit,     "Horizontal split (alias for :hs)",           0 },
     { "tabnew", cmd_tabnew,     "Open a new, empty workspace",                0 },
     { "workspace", cmd_workspace, "Workspaces: :ws rename NAME, new, N, close", 0 },
     { "ws",     cmd_workspace,  "Short for :workspace",                       0 },
@@ -294,8 +332,9 @@ static const Command commands[] = {
     { "run",    cmd_run,        "Run a program, output in a window",          0 },
     { "term",   cmd_term,       "Open a terminal ($SHELL) in a new window",   0 },
     { "tabterm", cmd_tabterm,   "A terminal in a new workspace; :tabterm DIR works in DIR", 0 },
-    { "ai",     cmd_ai,         "AI mode; :ai send, go, scope, brief, run, diff, land, context, log, inspect, clear",  0 },
     { "keys",   cmd_keys,       "Edit keybindings (:keys reset restores them)", 0 },
+    { "theme",  cmd_theme,      "Switch colour theme (:theme to list)",       0 },
+    { "set",    cmd_set,        "Options: nu/nonu rnu/nornu wrap/nowrap ts=N et/noet", 0 },
     { "needs",  cmd_needs,      "Which workspace waits for you, has finished, is at work", 0 },
     { "tips",   cmd_tips,       "How to get things done, one tip at a time: :tips [word]", 0 },
     { "wiki",   cmd_wiki,       "Offline help: :wiki, :wiki PAGE, :wiki WORDS", 0 },

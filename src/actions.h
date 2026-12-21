@@ -21,6 +21,17 @@ void act_bottom(SoapEditor *ed);
 void act_half_down(SoapEditor *ed);
 void act_half_up(SoapEditor *ed);
 void act_word_end(SoapEditor *ed);
+void act_WORD_next(SoapEditor *ed);
+void act_WORD_prev(SoapEditor *ed);
+void act_WORD_end(SoapEditor *ed);
+void act_para_next(SoapEditor *ed);
+void act_para_prev(SoapEditor *ed);
+void act_scroll_center(SoapEditor *ed);     /* zz */
+void act_scroll_top(SoapEditor *ed);        /* zt */
+void act_scroll_bottom(SoapEditor *ed);     /* zb */
+void act_visual_swap(SoapEditor *ed);       /* o in VISUAL */
+void act_mark_set(SoapEditor *ed);          /* m<a-z> */
+void act_mark_goto(SoapEditor *ed);         /* '<a-z> / `<a-z> */
 void act_first_nonblank(SoapEditor *ed);
 void act_match_pair(SoapEditor *ed);
 void act_find(SoapEditor *ed);              /* f t F T wait for a character */
@@ -41,6 +52,13 @@ void act_append_end(SoapEditor *ed);
 void act_open_below(SoapEditor *ed);
 void act_open_above(SoapEditor *ed);
 void act_delete_char(SoapEditor *ed);
+void act_sub_char(SoapEditor *ed);          /* s */
+void act_sub_line(SoapEditor *ed);          /* S */
+void act_toggle_case(SoapEditor *ed);       /* ~ */
+void act_visual_toggle_case(SoapEditor *ed); /* ~ in VISUAL */
+void act_inc_number(SoapEditor *ed);        /* Ctrl+a */
+void act_dec_number(SoapEditor *ed);        /* Ctrl+x */
+void act_macro_play(SoapEditor *ed);        /* @<a-z> / @@ */
 void act_delete_line(SoapEditor *ed);
 void act_yank_line(SoapEditor *ed);
 void act_paste(SoapEditor *ed);
@@ -51,6 +69,9 @@ void act_visual_line(SoapEditor *ed);
 void act_search_next(SoapEditor *ed);
 void act_search_prev(SoapEditor *ed);
 void act_search_prompt(SoapEditor *ed);
+void act_search_back_prompt(SoapEditor *ed);
+void act_search_word(SoapEditor *ed);
+void act_search_word_back(SoapEditor *ed);
 void act_command_prompt(SoapEditor *ed);
 void act_quit_hint(SoapEditor *ed);
 
@@ -133,6 +154,7 @@ void act_ws_6(SoapEditor *ed);
 void act_ws_7(SoapEditor *ed);
 void act_ws_8(SoapEditor *ed);
 void act_ws_9(SoapEditor *ed);
+void act_ws_new(SoapEditor *ed);            /* Alt+t */
 int focus_workspace(SoapEditor *ed, size_t n); /* 1 = the first; -1 + message */
 void focus_leave(SoapEditor *ed);  /* before the focus goes to another window... */
 void focus_arrive(SoapEditor *ed); /* ...and after: in NORMAL */
@@ -171,20 +193,14 @@ void act_block_down(SoapEditor *ed);        /* VISUAL J K H L (actions_block.c) 
 void act_block_up(SoapEditor *ed);
 void act_block_left(SoapEditor *ed);
 void act_block_right(SoapEditor *ed);
+void act_indent_line(SoapEditor *ed);       /* >> */
+void act_dedent_line(SoapEditor *ed);       /* << */
 void act_git_changes(SoapEditor *ed);       /* git in the sidebar (editor_git.c) */
 void act_git_stage(SoapEditor *ed);
 void act_git_diff(SoapEditor *ed);
 
-/* AI mode (ai_cmd.c, ai_views.c) */
-void act_ai_land(SoapEditor *ed);
-void act_ai_drop(SoapEditor *ed);
-void act_ai_mission(SoapEditor *ed);     /* gm */
-void act_ai_review_land(SoapEditor *ed); /* L, in the AI's diff */
-void act_ai_review_drop(SoapEditor *ed); /* X, in the AI's diff */
-void act_ai_send(SoapEditor *ed);           /* gas; Enter in the Prompt */
-void act_ai_stop(SoapEditor *ed);           /* Ctrl+c in INSERT */
-void act_ai_mode(SoapEditor *ed);           /* gam: SCOPE or RUN, and its window */
-void act_ai_context(SoapEditor *ed);        /* gac: the context drawer */
-void act_ai_fold(SoapEditor *ed);           /* za on a tool call */
+/* Review actions (review.c) */
+void act_review_accept_all(SoapEditor *ed); /* L, in a review diff */
+void act_review_reject_all(SoapEditor *ed); /* X, in a review diff */
 
 #endif

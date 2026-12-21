@@ -27,6 +27,11 @@ void motion_bottom(Buffer *b);
 void motion_word_next(Buffer *b);
 void motion_word_prev(Buffer *b);
 void motion_word_end(Buffer *b);
+void motion_WORD_next(Buffer *b);
+void motion_WORD_prev(Buffer *b);
+void motion_WORD_end(Buffer *b);
+void motion_para_next(Buffer *b);
+void motion_para_prev(Buffer *b);
 void motion_first_nonblank(Buffer *b);
 /* %: from the first bracket at or after the cursor on its line, jump to its
  * partner. 0 if there is no bracket or no partner (the cursor stays). */

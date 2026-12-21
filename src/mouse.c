@@ -1,12 +1,15 @@
-/* mouse.c — pane-confined mouse selection, click-to-focus and wheel scroll.
+/* mouse.c — pane-confined mouse selection, clickable workspaces/sidebar and wheel scroll.
  * Pure editor state + geometry maths; terminal decoding lives in term.c. */
 #include "mouse.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #include "actions.h"
 #include "editor.h"
+#include "editor_alert.h"
 #include "editor_term.h"
+#include "render.h"
 #include "wrap.h"
 
 #define WHEEL_LINES 3
@@ -30,14 +33,15 @@ static int pane_at(const Geometry *g, int row, int col)
 }
 
 /* Byte offset in [from, to) whose display column covers target_x. */
-static size_t col_from_x(const Line *l, size_t from, size_t to, size_t x, size_t target_x)
+static size_t col_from_x(const Line *l, size_t from, size_t to, size_t x, size_t target_x,
+                         size_t tab_width)
 {
     size_t last = from;
     for (size_t i = from; i < to;) {
         size_t n = 1;
         while (i + n < to && utf8_cont(l->s[i + n]))
             n++;
-        size_t w = l->s[i] == '\t' ? SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH : 1;
+        size_t w = l->s[i] == '\t' ? tab_width - x % tab_width : 1;
         if (target_x < x + w)
             return i;
         x += w;
@@ -74,14 +78,15 @@ static int screen_to_pos(const SoapEditor *ed, const Geometry *g, size_t pane,
         if ((size_t)h >= b->nlines)
             h = (long)b->nlines - 1;
         const Line *l = buffer_line(b, (size_t)h);
-        *out = (Pos){ (size_t)h, col_from_x(l, 0, l->len, 0, (size_t)rel_col) };
+        *out = (Pos){ (size_t)h, col_from_x(l, 0, l->len, 0, (size_t)rel_col, SOAP_TAB_WIDTH) };
         return 1;
     }
 
     const Buffer *b = p->view.buf;
     if (!b || b->nlines == 0)
         return 0;
-    int gw = editor_gutter_width(b);
+    size_t tw = editor_tab_width(ed, b);
+    int gw = editor_gutter_w(ed, b);
     int left = g->pane_x[pane] + gw;
     int right = g->pane_x[pane] + g->pane_w[pane] - 1;
     if (right < left)
@@ -89,19 +94,19 @@ static int screen_to_pos(const SoapEditor *ed, const Geometry *g, size_t pane,
     int text_w = right - left + 1;
     int rel_col = clamp_int(col, left, right) - left;
 
-    if (editor_wraps(b)) {
+    if (editor_wraps_buf(ed, b)) {
         WrapPos wp = { p->view.rowoff, p->view.partoff };
         size_t moved = wrap_move(b, &wp, rel_row, text_w);
         if (moved < (size_t)rel_row) {
             size_t r = b->nlines - 1;
             const Line *l = buffer_line(b, r);
-            *out = (Pos){ r, col_from_x(l, 0, l->len, 0, SIZE_MAX) };
+            *out = (Pos){ r, col_from_x(l, 0, l->len, 0, SIZE_MAX, tw) };
             return 1;
         }
         const Line *l = buffer_line(b, wp.row);
         size_t end = wrap_next(l, wp.start, text_w);
         int ind = wrap_indent(l, wp.start, text_w);
-        size_t c = col_from_x(l, wp.start, end, (size_t)ind, (size_t)rel_col);
+        size_t c = col_from_x(l, wp.start, end, (size_t)ind, (size_t)rel_col, tw);
         *out = (Pos){ wp.row, c };
         return 1;
     }
@@ -110,24 +115,106 @@ static int screen_to_pos(const SoapEditor *ed, const Geometry *g, size_t pane,
     if (r >= b->nlines) {
         r = b->nlines - 1;
         const Line *l = buffer_line(b, r);
-        *out = (Pos){ r, col_from_x(l, 0, l->len, 0, SIZE_MAX) };
+        *out = (Pos){ r, col_from_x(l, 0, l->len, 0, SIZE_MAX, tw) };
         return 1;
     }
     const Line *l = buffer_line(b, r);
-    *out = (Pos){ r, col_from_x(l, 0, l->len, 0, p->view.coloff + (size_t)rel_col) };
+    *out = (Pos){ r, col_from_x(l, 0, l->len, 0, p->view.coloff + (size_t)rel_col, tw) };
     return 1;
 }
 
-static void on_wheel(SoapEditor *ed, const Geometry *g, int pane, int delta)
+/* Click on row 1 workspace bar: switch to the clicked workspace pill. */
+static int click_header(SoapEditor *ed, int col)
 {
+    const Layout *L = &ed->layout;
+    int x = 1 + utf8_columns(" soap ");
+    for (size_t i = 0; i < L->nws; i++) {
+        char tbuf[64], label[128], extra[32] = "";
+        const char *name = render_ws_name(&L->ws[i], tbuf, sizeof tbuf);
+        int alert = editor_alert_of(&L->ws[i]);
+        if (alert && i != L->active) {
+            snprintf(label, sizeof label, " [%zu: %s %s] ", i + 1, name,
+                     alert == ALERT_DONE ? "✓" : "!");
+        } else {
+            if (L->ws[i].zoom)
+                snprintf(extra, sizeof extra, " (zoom)");
+            else if (L->ws[i].npanes > 1)
+                snprintf(extra, sizeof extra, " ·%zu", L->ws[i].npanes);
+            snprintf(label, sizeof label, " [%zu: %s%s] ", i + 1, name, extra);
+        }
+        int w = utf8_columns(label);
+        if (col >= x && col < x + w) {
+            if (i != L->active) {
+                focus_leave(ed);
+                ed->layout.active = i;
+                focus_track(ed);
+                focus_arrive(ed);
+            }
+            return 1;
+        }
+        x += w;
+    }
+    return 0;
+}
+
+/* Click inside the sidebar: focus it, select that row, or open if already selected. */
+static int click_sidebar(SoapEditor *ed, const Geometry *g, int row, int col)
+{
+    if (g->sidebar_w <= 0 || col < 1 || col > g->sidebar_w ||
+        row < g->body_top || row >= g->body_top + g->body_rows)
+        return 0;
+    int was_tree = ed->mode == MODE_TREE;
+    if (!was_tree) {
+        focus_leave(ed);
+        editor_set_mode(ed, MODE_TREE);
+    }
+    if (row == g->body_top)
+        return 1; /* title bar */
+    size_t rel = (size_t)(row - g->body_top - 1);
+    if (ed->git.show_changes) {
+        size_t idx = ed->git.scroll + rel;
+        if (idx < ed->git.st.changes.n) {
+            int same = was_tree && ed->git.sel == idx;
+            ed->git.sel = idx;
+            if (same)
+                act_tree_open(ed);
+        }
+    } else {
+        size_t idx = ed->tree.scroll + rel;
+        if (idx < ed->tree.nvisible) {
+            int same = was_tree && ed->tree.sel == idx;
+            ed->tree.sel = idx;
+            if (same)
+                act_tree_open(ed);
+        }
+    }
+    return 1;
+}
+
+static void on_wheel(SoapEditor *ed, const Geometry *g, int row, int col, int delta)
+{
+    if (g->sidebar_w > 0 && col >= 1 && col <= g->sidebar_w &&
+        row >= g->body_top && row < g->body_top + g->body_rows) {
+        if (ed->git.show_changes) {
+            long s = (long)ed->git.sel + delta;
+            if (s < 0)
+                s = 0;
+            if (ed->git.st.changes.n && (size_t)s >= ed->git.st.changes.n)
+                s = (long)ed->git.st.changes.n - 1;
+            ed->git.sel = (size_t)s;
+        } else {
+            tree_move(&ed->tree, delta);
+        }
+        return;
+    }
+    int pane = pane_at(g, row, col);
     Workspace *w = layout_ws(&ed->layout);
     if (!w || pane < 0 || (size_t)pane >= w->npanes)
         return;
     Pane *p = &w->panes[pane];
     if (p->view.term) {
         TermPane *tp = p->view.term;
-        int back = clamp_int(tp->back - delta, 0, tp->vt.sb_count);
-        tp->back = back;
+        tp->back = clamp_int(tp->back - delta, 0, tp->vt.sb_count);
         return;
     }
     Buffer *b = p->view.buf;
@@ -136,8 +223,8 @@ static void on_wheel(SoapEditor *ed, const Geometry *g, int pane, int delta)
     int rows = g->pane_h[pane] - 1;
     if (rows < 1)
         rows = 1;
-    if (editor_wraps(b)) {
-        int gw = editor_gutter_width(b);
+    if (editor_wraps_buf(ed, b)) {
+        int gw = editor_gutter_w(ed, b);
         int text_w = g->pane_w[pane] - gw;
         if (text_w < 1)
             text_w = 1;
@@ -177,6 +264,12 @@ static void on_press(SoapEditor *ed, const Geometry *g, const MouseEvent *ev)
 {
     ed->mouse.active = 0;
     if (ev->button != 0)
+        return;
+    if (ev->row == 1) {
+        click_header(ed, ev->col);
+        return;
+    }
+    if (click_sidebar(ed, g, ev->row, ev->col))
         return;
     int pane = pane_at(g, ev->row, ev->col);
     if (pane < 0)
@@ -246,7 +339,7 @@ void mouse_handle(SoapEditor *ed, const MouseEvent *ev)
     if (!ev)
         return;
     if (editor_prompting(ed) || ed->mode == MODE_FIND || ed->mode == MODE_TIPS ||
-        ed->mode == MODE_NEEDS || ed->mode == MODE_AI_APPROVE) {
+        ed->mode == MODE_NEEDS) {
         ed->mouse.active = 0;
         return;
     }
@@ -256,7 +349,7 @@ void mouse_handle(SoapEditor *ed, const MouseEvent *ev)
     case MOUSE_PRESS:      on_press(ed, &g, ev); break;
     case MOUSE_DRAG:       on_drag(ed, &g, ev); break;
     case MOUSE_RELEASE:    on_release(ed); break;
-    case MOUSE_WHEEL_UP:   on_wheel(ed, &g, pane_at(&g, ev->row, ev->col), -WHEEL_LINES); break;
-    case MOUSE_WHEEL_DOWN: on_wheel(ed, &g, pane_at(&g, ev->row, ev->col), WHEEL_LINES); break;
+    case MOUSE_WHEEL_UP:   on_wheel(ed, &g, ev->row, ev->col, -WHEEL_LINES); break;
+    case MOUSE_WHEEL_DOWN: on_wheel(ed, &g, ev->row, ev->col, WHEEL_LINES); break;
     }
 }

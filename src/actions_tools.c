@@ -14,6 +14,7 @@
 #include "editor_paths.h"
 #include "jumps.h"
 #include "editor_term.h"
+#include "keymap.h"
 #include "lookup.h"
 #include "results.h"
 #include "runner.h"
@@ -150,8 +151,6 @@ void act_follow(SoapEditor *ed)
         follow_funcs(ed, b);
     else if (b->kind == BUF_DIFF || b->kind == BUF_REVIEW)
         follow_diff(ed, b);
-    else if (b->kind == BUF_AI_PROMPT)
-        act_ai_send(ed);
     else if (b->kind == BUF_WIKI && follow_wiki(ed, b))
         return;
     else {
@@ -171,8 +170,76 @@ void act_goto_file(SoapEditor *ed)
         editor_msg(ed, "gf opens the file of a line in a diff or in :make output");
 }
 
+static void got_macro_reg(SoapEditor *ed, int ch)
+{
+    if (ch == ':') {
+        act_command_prompt(ed);
+        return;
+    }
+    if (ch < 'a' || ch > 'z') {
+        editor_error(ed, "Macro register must be a-z");
+        return;
+    }
+    int idx = ch - 'a';
+    ed->macro.len[idx] = 0;
+    ed->macro.rec = ch;
+    editor_msg(ed, "Recording @%c  (press q to stop)", ch);
+}
+
+static void play_macro_reg(SoapEditor *ed, int reg, size_t count)
+{
+    if (ed->macro.replaying || reg < 'a' || reg > 'z')
+        return;
+    int idx = reg - 'a';
+    size_t n = ed->macro.len[idx];
+    if (!n || !ed->macro.buf[idx]) {
+        editor_error(ed, "Macro @%c is empty", reg);
+        return;
+    }
+    int *copy = malloc(n * sizeof *copy); /* snapshot in case macro edits state */
+    if (!copy)
+        return;
+    memcpy(copy, ed->macro.buf[idx], n * sizeof *copy);
+    ed->macro.last = reg;
+    ed->macro.replaying = 1;
+    for (size_t c = 0; c < count; c++)
+        for (size_t i = 0; i < n; i++)
+            keymap_handle(ed, copy[i]);
+    ed->macro.replaying = 0;
+    free(copy);
+}
+
+static void got_macro_play(SoapEditor *ed, int ch)
+{
+    int reg = ch == '@' ? ed->macro.last : ch;
+    if (reg < 'a' || reg > 'z') {
+        editor_error(ed, ch == '@' ? "No previous macro" : "Macro register must be a-z");
+        return;
+    }
+    play_macro_reg(ed, reg, ed->await_count ? ed->await_count : 1);
+}
+
+void act_macro_play(SoapEditor *ed)
+{
+    if (ed->macro.replaying)
+        return;
+    ed->await = got_macro_play;
+    ed->await_key = '@';
+    ed->await_count = act_count(ed);
+}
+
 void act_close_tool(SoapEditor *ed)
 {
+    if (ed->macro.rec) {
+        int r = ed->macro.rec;
+        int idx = r - 'a';
+        /* Drop the trailing 'q' that ended recording. */
+        if (ed->macro.len[idx] > 0 && ed->macro.buf[idx][ed->macro.len[idx] - 1] == 'q')
+            ed->macro.len[idx]--;
+        ed->macro.rec = 0;
+        editor_msg(ed, "Recorded @%c (%zu keys)", r, ed->macro.len[idx]);
+        return;
+    }
     const Buffer *b = editor_buf(ed);
     const TermPane *tp = editor_term(ed);
     if (b && b->kind == BUF_WIKI && wiki_go_back(ed))
@@ -183,8 +250,11 @@ void act_close_tool(SoapEditor *ed)
         editor_msg(ed, "A running terminal closes with :q (or exit the shell)");
     else if ((b && b->readonly) || tp)
         editor_close_view(ed, 1);
-    else if (b || tp)
-        editor_msg(ed, "q closes read-only windows (wiki, man, output); :q closes files and terminals");
+    else if (b) {
+        ed->await = got_macro_reg;
+        ed->await_key = 'q';
+        ed->await_count = 0;
+    }
 }
 
 /* Ctrl+t: a shell in a split (the same as :term). */

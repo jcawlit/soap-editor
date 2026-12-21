@@ -10,8 +10,6 @@
 #include <sys/stat.h>
 
 #include "actions.h"
-#include "ai_run.h"
-#include "ai_ui.h"
 #include "editor.h"
 #include "editor_root.h"
 #include "editor_changes.h"
@@ -259,7 +257,7 @@ static void dispatch(SoapEditor *ed, int key)
         give_char(ed, key);
         return;
     }
-    if (ai_squad_key(ed, key) || take_count(ed, key))
+    if (take_count(ed, key))
         return;
     if (ed->op && ed->npending == 0 && (key == 'i' || key == 'a')) {
         operator_object(ed, key); /* diw, ca( ... */
@@ -279,7 +277,7 @@ static void dispatch(SoapEditor *ed, int key)
         ed->npending = 0;
         if (ed->op)
             operator_motion(ed, fn);
-        else if (!ai_view_action(ed, fn) && !results_view_action(ed, fn) &&
+        else if (!results_view_action(ed, fn) &&
                  !review_view_action(ed, fn))
             keymap_run(ed, fn);
         return;
@@ -314,17 +312,26 @@ static void dispatch(SoapEditor *ed, int key)
         dispatch(ed, key); /* "jk" with "jj" bound: k is typed on its own */
 }
 
+static void macro_record_key(SoapEditor *ed, int key)
+{
+    if (!ed->macro.rec || ed->macro.replaying)
+        return;
+    int idx = ed->macro.rec - 'a';
+    if (idx < 0 || idx >= 26 || ed->macro.len[idx] >= 4096)
+        return;
+    if (ed->macro.len[idx] == ed->macro.cap[idx]) {
+        size_t cap = ed->macro.cap[idx] ? ed->macro.cap[idx] * 2 : 64;
+        int *p = realloc(ed->macro.buf[idx], cap * sizeof *p);
+        if (!p)
+            return;
+        ed->macro.buf[idx] = p;
+        ed->macro.cap[idx] = cap;
+    }
+    ed->macro.buf[idx][ed->macro.len[idx]++] = key;
+}
+
 void keymap_handle(SoapEditor *ed, int key)
 {
-    if (ed->mode == MODE_AI_APPROVE) { /* its few keys are fixed, the rest do nothing */
-        ai_approve_key(ed, key);
-        return;
-    }
-    if (key == CTRL_KEY('c') && ai_ui_busy(ed) && ed->mode == MODE_NORMAL) {
-        operator_cancel(ed); /* half a command must not cost a second Ctrl+c */
-        ed->await = NULL;
-        ed->npending = ed->count = 0;
-    }
     if (popup_open(ed)) {
         focus_track(ed);
         if (ed->mode == MODE_TIPS)
@@ -336,6 +343,7 @@ void keymap_handle(SoapEditor *ed, int key)
         editor_root_sync(ed);
         return;
     }
+    macro_record_key(ed, key);
     focus_track(ed);
     repeat_before_key(ed, key);
     dispatch(ed, key);

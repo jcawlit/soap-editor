@@ -605,7 +605,8 @@ static void test_commands_table(void)
             CHECK(strcmp(t[i].name, t[j].name) != 0);
     }
     CHECK(commands_find("wq") && commands_find("vs") && commands_find("hs") && commands_find("qa"));
-    CHECK(commands_find("sp") == NULL && commands_find("vsplit") == NULL);
+    CHECK(commands_find("sp") && commands_find("vsplit") && commands_find("x"));
+    CHECK(commands_find("theme") && commands_find("set"));
     CHECK(commands_find("nope") == NULL);
 
     SoapEditor *ed = editor_in(g_tmp);
@@ -2425,7 +2426,9 @@ static void test_render_smoke(void)
     render_frame(ed, &ab);
     CHECK(!ab.oom && ab.len > 0);
     keymap_handle(ed, KEY_ESC);
-    command(ed, "vsplit");                           /* two panes + char selection */
+    char vscmd[1100];
+    snprintf(vscmd, sizeof vscmd, "vs %s", tmp_path("src/main.c"));
+    command(ed, vscmd);                              /* two panes + char selection */
     type(ed, "vj");
     editor_scroll(ed);
     render_frame(ed, &ab);
@@ -2567,6 +2570,7 @@ int main(void)
     RUN(test_term_tabs);
     run_editing_tests();
     run_mouse_tests();
+    run_director_tests();
     run_grep_tests();
     run_focus_tests();
     run_trust_tests();
@@ -2575,17 +2579,6 @@ int main(void)
     run_tips_tests();
     run_git_tests();
     run_feature_tests();
-    run_ai_tests();
-    run_ai_tools_tests();
-    run_ai_ui_tests();
-    run_ai_diff_tests();
-    run_ai_agent_tests();
-    run_ai_review_tests();
-    run_ai_exec_tests();
-    run_ai_run_tests();
-    run_ai_orch_tests();
-    run_ai_worktree_tests();
-    run_ai_brief_tests();
     rm_rf(g_tmp);
     rm_rf(g_home);
     printf("%d checks, %d failures\n", g_checks, g_failures);

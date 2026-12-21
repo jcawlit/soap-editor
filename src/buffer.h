@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
     char *s;
     size_t len;
-    unsigned char in_comment; /* highlighter state at line start (see syntax.c) */
+    unsigned short in_comment; /* highlighter state at line start (see syntax.c) */
 } Line;
 
 typedef struct {
@@ -34,11 +34,9 @@ typedef struct {
 } SnapStack;
 
 /* What a buffer holds. Only a BUF_FILE is ever written to disk; the `path` of
- * the others is a display name like "*man:printf*". All of those are
- * read-only but BUF_AI_PROMPT and BUF_AI_BRIEF (ai_ui.c). */
+ * the others is a display name like "*man:printf*" and is read-only. */
 typedef enum { BUF_FILE, BUF_MAN, BUF_FUNCS, BUF_OUTPUT, BUF_WIKI, BUF_DIFF, BUF_REVIEW,
-               BUF_TERM, BUF_AI_TRANSCRIPT, BUF_AI_PROMPT, BUF_AI_BRIEF, BUF_AI_CONTEXT,
-               BUF_AI_LOG, BUF_AI_DIFF, BUF_AI_SPOTLIGHT, BUF_AI_ROSTER } BufKind;
+               BUF_TERM } BufKind;
 
 /* What the file looked like when we last read or wrote it, to notice other
  * programs (git checkout, a formatter) changing it. */
@@ -82,6 +80,11 @@ typedef struct Buffer {
     unsigned char *marks; /* LINE_* per line (linediff.h), owned; valid for marks_edits */
     size_t nmarks;
     unsigned long marks_edits;
+    int tab_width;    /* 0 = editor default (4), else 2/4/8 */
+    int use_tabs;     /* 1 = Tab inserts literal '\t' (Makefiles, .go, :set noet) */
+    int wrap_mode;    /* 0 = auto, 1 = force wrap, -1 = force nowrap */
+    Pos local_marks[26];    /* 'a'..'z' marks */
+    unsigned int marks_set; /* bitmask of set local_marks */
 } Buffer;
 
 /* Does closing it lose edits? What the AI Prompt holds is kept elsewhere. */
@@ -108,6 +111,7 @@ Buffer *buffer_new(void);
 void buffer_free(Buffer *b);
 int buffer_set_path(Buffer *b, const char *path);
 int buffer_load(Buffer *b, const char *path);
+void buffer_detect_indent(Buffer *b);      /* infer tab_width & use_tabs from path/text */
 long buffer_save(Buffer *b);               /* bytes written, or -1 (errno set) */
 int buffer_reload(Buffer *b);              /* reread b->path; undo brings the old text back */
 DiskState buffer_disk_state(const Buffer *b); /* changed since load / save? */

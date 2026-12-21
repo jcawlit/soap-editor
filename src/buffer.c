@@ -147,14 +147,61 @@ DiskState buffer_disk_state(const Buffer *b)
                ? DISK_SAME : DISK_CHANGED;
 }
 
+void buffer_detect_indent(Buffer *b)
+{
+    if (!b || !b->path)
+        return;
+    const char *base = strrchr(b->path, '/');
+    base = base ? base + 1 : b->path;
+    const char *ext = strrchr(base, '.');
+    if (strcmp(base, "Makefile") == 0 || strcmp(base, "makefile") == 0 ||
+        strcmp(base, "GNUmakefile") == 0 || (ext && (strcmp(ext, ".mk") == 0 || strcmp(ext, ".go") == 0))) {
+        b->use_tabs = 1;
+        b->tab_width = 4;
+        return;
+    }
+    int tabs = 0, sp2 = 0, sp4 = 0;
+    size_t limit = b->nlines < 80 ? b->nlines : 80;
+    for (size_t i = 0; i < limit; i++) {
+        const Line *l = &b->lines[i];
+        if (l->len == 0)
+            continue;
+        if (l->s[0] == '\t') {
+            tabs++;
+        } else if (l->s[0] == ' ') {
+            size_t n = 0;
+            while (n < l->len && l->s[n] == ' ')
+                n++;
+            if (n < l->len && l->s[n] != '\t') {
+                if (n == 2)
+                    sp2++;
+                else if (n == 4)
+                    sp4++;
+            }
+        }
+    }
+    if (tabs > sp2 + sp4 && tabs >= 2) {
+        b->use_tabs = 1;
+        b->tab_width = 4;
+    } else if (sp2 > sp4 && sp2 >= 2) {
+        b->use_tabs = 0;
+        b->tab_width = 2;
+    }
+}
+
 int buffer_load(Buffer *b, const char *path)
 {
     if (buffer_set_path(b, path) < 0)
         return -1;
     remember_disk(b); /* before reading: a write during the read shows up later */
     FILE *f = fopen(b->path, "r"); /* not `path`: it may be the old b->path */
-    if (!f)
-        return errno == ENOENT ? 0 : -1; /* new file: start empty */
+    if (!f) {
+        if (errno == ENOENT) {
+            buffer_detect_indent(b);
+            return 0; /* new file: start empty */
+        }
+        return -1;
+    }
 
     int rc = 0;
     char *line = NULL;
@@ -182,6 +229,7 @@ int buffer_load(Buffer *b, const char *path)
     b->dirty = 0;
     b->hl_valid = 0;
     b->edits++;
+    buffer_detect_indent(b);
     buffer_undo_clear(b);
     errno = saved;
     return rc;

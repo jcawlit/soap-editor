@@ -18,9 +18,13 @@ left column with one window and a right column with three.
 
 ## Open a window
 
-    :vs [path]     vertical split: a new window to the right
-    :hs [path]     horizontal split: a new window below
+    :vs [path]     vertical split (:vsplit also works)
+    :hs [path]     horizontal split (:sp / :split also work)
+    :w [path]      save (with a path: Save As); :x saves and closes
+    :theme [name]  switch theme (tokyo, warm, forest, rose, paper)
+    :set [opt]     nu/nonu rnu/nornu wrap/nowrap ts=N et/noet
     Ctrl+t         a terminal in a new window, placed for you
+    Alt+t          new empty workspace from any mode
     :tabterm       a new workspace with a terminal in it
 
 With a path, :vs and :hs show that file; without one, a terminal.
@@ -49,10 +53,13 @@ output of :run / :make, git diffs. Each kind reuses its window; q closes it.
 ## Move around: Alt
 
     Alt+h/j/k/l    the nearest window left / below / above / right
+    Alt+g          toggle focus between agent terminal and code pane
     Alt+o          back to the window you were in before, also when it
                    is in another workspace; again to return
     Alt+u  Alt+i   the previous / next workspace
+    Alt+t          new empty workspace
     Alt+1 .. 9     workspace 1 .. 9
+    Alt+</>/+/-    resize the active window (g= equalizes all windows)
     Alt+w          what needs me? (below)
     Alt+z          zoom: this window alone on the whole screen; again
                    for all of them

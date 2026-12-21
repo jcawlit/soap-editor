@@ -79,16 +79,17 @@ static void test_vibe_windows(void)
 {
     SoapEditor *ed = project("vibe1");
     command(ed, "vibe echo agent_$((40+2))");
-    CHECK(ed->layout.nws == 1 && ws(ed)->npanes == 3);  /* the empty window was used */
+    CHECK(ed->layout.nws == 1 && ws(ed)->npanes == 2);  /* clean 2-pane cockpit */
     CHECK_STR(ws(ed)->name, "vibe");
     CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM && !ed->sidebar_visible);
     CHECK(says(ed, editor_term(ed), "agent_42"));
     CHECK_STR(shown(ed, 1), "plan.md");                 /* the doc changed last */
-    CHECK(ws(ed)->panes[2].view.term != NULL);
+    alt(ed, 'g');                                       /* Alt+g toggles agent <-> spotlight */
+    CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
+    alt(ed, 'g');
+    CHECK(ws(ed)->active == 0 && ed->mode == MODE_TERM);
     alt(ed, 'l');
     CHECK(ws(ed)->active == 1 && ed->mode == MODE_NORMAL);
-    alt(ed, 'j');
-    CHECK(ws(ed)->active == 2 && ed->mode == MODE_NORMAL); /* i types */
     alt(ed, 'h');
     CHECK(ws(ed)->active == 0 && ed->mode == MODE_NORMAL);
     command(ed, "qa!");
@@ -98,7 +99,7 @@ static void test_vibe_windows(void)
     ed->screen_cols = 80;
     command(ed, "e prog.c");
     command(ed, "vibe true");
-    CHECK(ed->layout.nws == 2 && ws(ed)->zoom);         /* too narrow for three */
+    CHECK(ed->layout.nws == 2 && ws(ed)->zoom);         /* too narrow for two side-by-side */
     editor_free(ed);
     CHECK(no_children());
 }
@@ -129,7 +130,7 @@ static void test_vibe_folder(void)
         keymap_handle(ed, KEY_BACKSPACE);
     type(ed, " echo in_$(basename \"$PWD\")_$((40+2))");
     keymap_handle(ed, KEY_ENTER);
-    CHECK(ed->layout.nws == 2 && ws(ed)->npanes == 3 && ed->mode == MODE_TERM);
+    CHECK(ed->layout.nws == 2 && ws(ed)->npanes == 2 && ed->mode == MODE_TERM);
     CHECK_STR(ws(ed)->name, "my app");
     CHECK(realpath(at("my app"), want) != NULL);
     CHECK_STR(ws(ed)->root, want);

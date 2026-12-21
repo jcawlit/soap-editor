@@ -83,7 +83,7 @@ static size_t md_link_at(const char *s, size_t len, size_t i)
  * One byte per line: 0 = text, IN_LIST, IN_TABLE, or a fence: the language
  * inside it and that language's own state (a comment that goes on). */
 
-enum { TEXT = 0, FENCE = 1, IN_LIST = 2, IN_TABLE = 3, TILDE = 128 };
+enum { TEXT = 0, FENCE = 1, IN_LIST = 2, IN_TABLE = 3, TILDE = 1024 };
 
 static int fence_state(int tilde, long lang, int inner)
 {

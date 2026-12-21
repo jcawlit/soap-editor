@@ -1,4 +1,5 @@
-/* vibe.c — the :vibe workspace. See vibe.h. */
+/* vibe.c — the :vibe Agent Cockpit: clean 2-pane layout, live Spotlight for
+ * files/docs touched by the agent, and gs/gS to send context to the agent. */
 #include "vibe.h"
 
 #include <dirent.h>
@@ -9,6 +10,7 @@
 #include <unistd.h>
 
 #include "actions.h"
+#include "ai_strbuf.h"
 #include "commands.h"
 #include "editor.h"
 #include "editor_find.h"
@@ -19,13 +21,11 @@
 #include "syntax.h"
 #include "turn.h"
 
-#define AGENT_WIDTH 110   /* the columns' shares: agent, then docs and shell */
-#define SIDE_WIDTH 90
-#define DOCS_HEIGHT 130   /* the right column's */
-#define SHELL_HEIGHT 70
-#define NARROW 100        /* columns; below this the agent starts zoomed */
+#define AGENT_WIDTH 108 /* clean 2-pane split: ~54% agent, ~46% live spotlight */
+#define SIDE_WIDTH 92
+#define NARROW 96       /* columns; below this the agent starts zoomed */
 
-/* ---- docs ------------------------------------------------------------------------------ */
+/* ---- live spotlight (docs + git-changed files) ----------------------------------------- */
 
 int doc_name(const char *path)
 {
@@ -41,8 +41,7 @@ long long doc_changed(const char *path)
     return (long long)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
 }
 
-/* The doc changed last: at the top of the project, or in its docs folder.
- * Only these places, because this runs whenever the agent prints something. */
+/* The doc changed last: at the top of the project, or in docs/ or doc/. */
 static long long newest_doc(const char *root, char *out, size_t cap)
 {
     static const char *const places[] = { "", "/docs", "/doc" };
@@ -68,7 +67,27 @@ static long long newest_doc(const char *root, char *out, size_t cap)
     return best;
 }
 
-/* The docs window's index in w; SIZE_MAX if it was closed or shows something else. */
+/* Also check files git reports as modified/untracked in this repo. */
+static long long newest_changed(const SoapEditor *ed, const char *root, char *out, size_t cap)
+{
+    long long best = newest_doc(root, out, cap);
+    if (!ed->git.ok || !ed->git.top)
+        return best;
+    for (size_t i = 0; i < ed->git.st.changes.n; i++) {
+        const GitEntry *c = &ed->git.st.changes.items[i];
+        char path[4400];
+        if (snprintf(path, sizeof path, "%s/%s", ed->git.top, c->path) >= (int)sizeof path)
+            continue;
+        long long t = doc_changed(path);
+        if (t > best && strlen(path) < cap) {
+            best = t;
+            snprintf(out, cap, "%s", path);
+        }
+    }
+    return best;
+}
+
+/* The spotlight window's index in w; SIZE_MAX if it was closed or shows something else. */
 static size_t docs_window(const Workspace *w)
 {
     for (size_t i = 0; w && w->docs && i < w->npanes; i++) {
@@ -100,7 +119,7 @@ int vibe_tick(SoapEditor *ed)
     char path[4400], key[32];
     if (at == SIZE_MAX || !root || (ed->mode != MODE_TERM && ed->mode != MODE_NORMAL))
         return 0; /* you are typing or selecting: the next look shows it */
-    long long newest = newest_doc(root, path, sizeof path);
+    long long newest = newest_changed(ed, root, path, sizeof path);
     if (newest <= w->docs_seen)
         return 0;
     const Buffer *b = w->panes[at].view.buf;
@@ -130,6 +149,120 @@ void vibe_focus_docs(SoapEditor *ed)
     layout_focus_pane(&ed->layout, at);
 }
 
+/* ---- gs / gS: send file:line or code snippet straight to the agent pane ---------------- */
+
+/* Find the live terminal pane in this workspace to send context to. */
+static TermPane *find_agent_term(const SoapEditor *ed, size_t *out_idx)
+{
+    const Workspace *w = layout_ws(&ed->layout);
+    if (!w)
+        return NULL;
+    for (size_t i = 0; i < w->npanes; i++) {
+        TermPane *tp = w->panes[i].view.term;
+        if (tp && !tp->exited && i != w->active) {
+            if (out_idx)
+                *out_idx = i;
+            return tp;
+        }
+    }
+    return NULL;
+}
+
+static void send_context(SoapEditor *ed, int with_snippet)
+{
+    TermPane *tp = find_agent_term(ed, NULL);
+    if (!tp) {
+        editor_error(ed, "No live terminal/agent window in this workspace (try :vibe or Ctrl+t)");
+        return;
+    }
+    const Buffer *b = editor_buf(ed);
+    if (!b || b->nlines == 0) {
+        editor_error(ed, "Nothing to send from this window");
+        return;
+    }
+    AiStrBuf out = { 0 };
+    char label[256];
+    if (b->kind == BUF_OUTPUT) {
+        const Line *l = buffer_line(b, b->cur.row);
+        ai_strbuf_add(&out, l->s, l->len);
+        ai_strbuf_puts(&out, " ");
+        snprintf(label, sizeof label, "line %zu", b->cur.row + 1);
+    } else {
+        const char *rel = editor_display_path(ed, b->path);
+        Pos s = b->cur, e = b->cur;
+        int visual = ed->mode == MODE_VISUAL || ed->mode == MODE_VLINE;
+        if (visual)
+            editor_visual_bounds(ed, &s, &e);
+        if (s.row == e.row) {
+            ai_strbuf_printf(&out, "@%s:%zu ", rel, s.row + 1);
+            snprintf(label, sizeof label, "@%s:%zu", rel, s.row + 1);
+        } else {
+            ai_strbuf_printf(&out, "@%s:L%zu-L%zu ", rel, s.row + 1, e.row + 1);
+            snprintf(label, sizeof label, "@%s:L%zu-L%zu", rel, s.row + 1, e.row + 1);
+        }
+        if (with_snippet) {
+            const char *lang = b->syntax ? b->syntax->name : "";
+            ai_strbuf_printf(&out, "\n```%s\n", lang);
+            for (size_t r = s.row; r <= e.row && r < b->nlines; r++) {
+                ai_strbuf_add(&out, b->lines[r].s, b->lines[r].len);
+                ai_strbuf_puts(&out, "\n");
+            }
+            ai_strbuf_puts(&out, "```\n");
+        }
+        if (visual)
+            editor_set_mode(ed, MODE_NORMAL);
+    }
+    int rc = termpane_paste(tp, ai_strbuf_str(&out), out.len);
+    ai_strbuf_free(&out);
+    if (rc < 0) {
+        editor_error(ed, "Failed sending to %s", tp->name[0] ? tp->name : "terminal");
+        return;
+    }
+    char who[64];
+    termpane_title(tp, who, sizeof who);
+    editor_msg(ed, "Sent %s → %s", label, who);
+}
+
+void act_send_to_agent(SoapEditor *ed) { send_context(ed, 0); }
+void act_send_snippet(SoapEditor *ed)  { send_context(ed, 1); }
+
+/* Alt+g: toggle focus between the workspace's agent terminal and your code pane. */
+void act_agent_toggle(SoapEditor *ed)
+{
+    Workspace *w = layout_ws(&ed->layout);
+    if (!w || w->npanes < 2) {
+        editor_msg(ed, "Open a terminal (Ctrl+t) or :vibe to toggle with an agent");
+        return;
+    }
+    size_t target = SIZE_MAX;
+    if (w->panes[w->active].view.term) {
+        /* Currently on terminal -> jump to spotlight or first non-terminal pane. */
+        target = docs_window(w);
+        if (target == SIZE_MAX || target == w->active) {
+            for (size_t i = 0; i < w->npanes; i++)
+                if (i != w->active && !w->panes[i].view.term) {
+                    target = i;
+                    break;
+                }
+        }
+        if (target == SIZE_MAX)
+            target = (w->active + 1) % w->npanes;
+        focus_leave(ed);
+        w->zoom = 0;
+        layout_focus_pane(&ed->layout, target);
+        focus_track(ed);
+        focus_arrive(ed);
+    } else if (find_agent_term(ed, &target)) {
+        focus_leave(ed);
+        w->zoom = 0;
+        layout_focus_pane(&ed->layout, target);
+        focus_track(ed);
+        editor_set_mode(ed, MODE_TERM);
+    } else {
+        editor_msg(ed, "No live terminal in this workspace");
+    }
+}
+
 /* ---- :vibe ----------------------------------------------------------------------------- */
 
 static int installed(const char *name)
@@ -146,7 +279,6 @@ static int installed(const char *name)
     return 0;
 }
 
-/* $SOAP_AGENT, else the first agent soap knows that is installed; "" = none. */
 static const char *default_agent(void)
 {
     const char *name = getenv("SOAP_AGENT");
@@ -158,8 +290,6 @@ static const char *default_agent(void)
     return "";
 }
 
-/* Is the word a program's name rather than a folder's? Your agent's name is,
- * also if there is a folder called that: write "claude/" for the folder. */
 static int names_agent(const char *word)
 {
     const char *name = getenv("SOAP_AGENT");
@@ -171,9 +301,6 @@ static int names_agent(const char *word)
     return 0;
 }
 
-/* "[DIR] [program [args]]": the folder goes to dir ("" = none was given), and
- * *run is the rest. A folder's name may have blanks in it, so the longest start
- * that is a folder counts. 0, or -1 + message: a path that leads nowhere. */
 static int split_folder(SoapEditor *ed, const char *args, char *dir, size_t cap, const char **run)
 {
     char word[SOAP_PROMPT_MAX];
@@ -182,7 +309,7 @@ static int split_folder(SoapEditor *ed, const char *args, char *dir, size_t cap,
     *run = args;
     for (size_t n = strlen(args); n > 0; n--) {
         if ((args[n] && args[n] != ' ') || args[n - 1] == ' ')
-            continue; /* not the end of a word */
+            continue;
         snprintf(word, sizeof word, "%.*s", (int)n, args);
         if (names_agent(word))
             break;
@@ -201,7 +328,7 @@ static int split_folder(SoapEditor *ed, const char *args, char *dir, size_t cap,
     return 0;
 }
 
-/* The three windows, in a workspace that has one empty window. 0 or -1 + message. */
+/* Clean 2-pane cockpit: agent on left, live code/doc spotlight on right. */
 static int arrange(SoapEditor *ed, const char *root)
 {
     Layout *L = &ed->layout;
@@ -210,15 +337,11 @@ static int arrange(SoapEditor *ed, const char *root)
     if (editor_term_open_in(ed, TERM_AUTO, root) < 0 || layout_split(L, SPLIT_RIGHT) < 0)
         return -1;
     layout_pane(L)->id = w->docs = ++ed->win_ids;
-    w->docs_seen = newest_doc(root, path, sizeof path);
+    w->docs_seen = newest_changed(ed, root, path, sizeof path);
     if (w->docs_seen)
         show_doc(ed, w->active, path);
-    if (editor_term_open_in(ed, TERM_BELOW, root) < 0)
-        return -1;
     w->width[0] = AGENT_WIDTH;
     w->width[1] = SIDE_WIDTH;
-    w->panes[1].weight = DOCS_HEIGHT;
-    w->panes[2].weight = SHELL_HEIGHT;
     layout_focus_pane(L, 0);
     ed->last_focus = editor_term(ed);
     editor_set_mode(ed, MODE_TERM);
@@ -232,11 +355,11 @@ int cmd_vibe(SoapEditor *ed, const CmdArgs *a)
     const Workspace *now = layout_ws(L);
     const char *run;
     char line[SOAP_PROMPT_MAX + 2], root[4096], dir[4096];
-    if (split_folder(ed, a->args, dir, sizeof dir, &run) < 0) /* before the window changes */
+    if (split_folder(ed, a->args, dir, sizeof dir, &run) < 0)
         return -1;
     if (!*run)
         run = default_agent();
-    int fresh = now->npanes == 1 && view_empty(&now->panes[0].view); /* use it */
+    int fresh = now->npanes == 1 && view_empty(&now->panes[0].view);
     if (!fresh && layout_tabnew(L) < 0) {
         editor_error(ed, "%d workspaces is the most: close one with :ws close",
                      LAYOUT_MAX_WORKSPACES);
@@ -247,10 +370,10 @@ int cmd_vibe(SoapEditor *ed, const CmdArgs *a)
         return -1;
     snprintf(root, sizeof root, "%s", editor_root(ed) ? editor_root(ed) : ".");
     const char *base = strrchr(root, '/');
-    if (!w->name[0]) /* with a folder: its name, to tell several apart */
+    if (!w->name[0])
         snprintf(w->name, sizeof w->name, "%.*s", LAYOUT_NAME_MAX - 1,
                  dir[0] && base && base[1] ? base + 1 : "vibe");
-    ed->sidebar_visible = 0; /* the room goes to the agent */
+    ed->sidebar_visible = 0;
     if (arrange(ed, root) < 0)
         return -1;
     w->zoom = ed->screen_cols < NARROW;
@@ -258,20 +381,16 @@ int cmd_vibe(SoapEditor *ed, const CmdArgs *a)
         editor_msg(ed, "No agent found: start yours here, or :vibe PROGRAM");
         return 0;
     }
-    const char *slash = strrchr(run, '/'); /* ~/bin/agy --x: "agy" in the title bar */
+    const char *slash = strrchr(run, '/');
     const char *name = slash && slash < run + strcspn(run, " ") ? slash + 1 : run;
     TermPane *tp = editor_term(ed);
     snprintf(tp->name, sizeof tp->name, "%.*s", (int)strcspn(name, " "), name);
-    /* Typed into the shell, so that your aliases work and the shell is still
-     * there when the agent ends. */
     int n = snprintf(line, sizeof line, "%s\n", run);
     if (n < 0 || (size_t)n >= sizeof line ||
         termpane_paste(tp, line, (size_t)n) < 0) {
         editor_error(ed, "Cannot start %s", run);
         return -1;
     }
-    editor_msg(ed, "%s", w->zoom ? "Alt+l: docs and shell  ·  Alt+z: this window alone"
-                                 : "Alt+l: docs  ·  then Alt+j: shell  ·  Alt+h: the agent  ·  "
-                                   "Alt+z: one window alone  ·  Alt+m: pick a doc");
+    editor_msg(ed, "Alt+g: toggle agent/code  ·  gs: send @file:line  ·  Alt+r: review diffs  ·  Ctrl+t: shell");
     return 0;
 }

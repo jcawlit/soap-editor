@@ -154,11 +154,28 @@ static int complete_wiki(const char *prefix, char ***out, size_t *n)
     return 0;
 }
 
-static int complete_ai(const char *prefix, char ***out, size_t *n)
+static int complete_theme(const char *prefix, char ***out, size_t *n)
 {
-    const char *name;
-    for (size_t i = 0; (name = cmd_ai_name(i)) != NULL; i++)
-        if (strncmp(name, prefix, strlen(prefix)) == 0 && push(out, n, name, strlen(name), "") < 0)
+    size_t plen = strlen(prefix);
+    for (size_t i = 0;; i++) {
+        const Theme *t = theme_at(i);
+        if (!t)
+            break;
+        if (strncmp(t->name, prefix, plen) == 0 && push(out, n, t->name, strlen(t->name), "") < 0)
+            return -1;
+    }
+    sort_items(*out, *n);
+    return 0;
+}
+
+static int complete_set(const char *prefix, char ***out, size_t *n)
+{
+    static const char *const opts[] = {
+        "nu", "nonu", "rnu", "nornu", "wrap", "nowrap", "et", "noet", "ts=2", "ts=4", "ts=8",
+    };
+    size_t plen = strlen(prefix);
+    for (size_t i = 0; i < sizeof opts / sizeof opts[0]; i++)
+        if (strncmp(opts[i], prefix, plen) == 0 && push(out, n, opts[i], strlen(opts[i]), "") < 0)
             return -1;
     sort_items(*out, *n);
     return 0;
@@ -185,8 +202,10 @@ static int complete_args(SoapEditor *ed, const char *cmd, size_t len, const char
     char base[4096]; /* the window's folder, else where soap started */
     if (len == 4 && strncmp(cmd, "wiki", 4) == 0)
         return complete_wiki(typed, out, n);
-    if (len == 2 && strncmp(cmd, "ai", 2) == 0)
-        return complete_ai(typed, out, n);
+    if (len == 5 && strncmp(cmd, "theme", 5) == 0)
+        return complete_theme(typed, out, n);
+    if (len == 3 && strncmp(cmd, "set", 3) == 0)
+        return complete_set(typed, out, n);
     if (!complete_takes_path(cmd, len))
         return 1;
     int folders = len == 4 && strncmp(cmd, "vibe", 4) == 0, rc = 0;

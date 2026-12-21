@@ -7,7 +7,6 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "ai.h"
 #include "commands.h"
 #include "complete.h"
 #include "editor.h"
@@ -104,7 +103,7 @@ void act_prompt_key(SoapEditor *ed, int key)
 
 void act_quit_hint(SoapEditor *ed)
 {
-    if (ai_interrupt(ed) || grep_stop(ed))
+    if (grep_stop(ed))
         return;
     editor_msg(ed, "Type :q to close a window, :qa to quit soap (add ! to discard changes)");
 }

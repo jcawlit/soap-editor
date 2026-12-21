@@ -220,7 +220,7 @@ void act_visual_put(SoapEditor *ed)
 void act_paste_text(SoapEditor *ed, const char *text, size_t len)
 {
     TermPane *tp = editor_term(ed);
-    if (ed->mode == MODE_AI_APPROVE || popup_open(ed))
+    if (popup_open(ed))
         return; /* a paste is no answer */
     ed->await = NULL;
     if (ed->mode == MODE_TERM && tp) {

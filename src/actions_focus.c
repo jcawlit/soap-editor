@@ -261,3 +261,16 @@ void act_ws_6(SoapEditor *ed) { focus_workspace(ed, 6); }
 void act_ws_7(SoapEditor *ed) { focus_workspace(ed, 7); }
 void act_ws_8(SoapEditor *ed) { focus_workspace(ed, 8); }
 void act_ws_9(SoapEditor *ed) { focus_workspace(ed, 9); }
+
+void act_ws_new(SoapEditor *ed)
+{
+    focus_leave(ed);
+    if (layout_tabnew(&ed->layout) < 0) {
+        editor_error(ed, "At most %d workspaces", LAYOUT_MAX_WORKSPACES);
+        return;
+    }
+    focus_track(ed);
+    focus_arrive(ed);
+    editor_msg(ed, "Workspace %zu  ·  Ctrl+f files, Ctrl+t terminal, :vibe agent",
+               ed->layout.active + 1);
+}

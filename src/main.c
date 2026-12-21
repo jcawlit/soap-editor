@@ -7,7 +7,6 @@
 #include <unistd.h>
 
 #include "actions.h"
-#include "ai.h"
 #include "clipboard.h"
 #include "editor.h"
 #include "editor_root.h"
@@ -21,6 +20,7 @@
 #include "mouse.h"
 #include "needs.h"
 #include "render.h"
+#include "settings.h"
 #include "term.h"
 #include "turn.h"
 
@@ -105,10 +105,8 @@ static void handle_key(SoapEditor *ed, int key)
     free(text);
 }
 
-enum { POLL_AI = 4 };   /* after stdin, resizes, git status, git cat-file: curl's pipes */
-#define FIXED_POLL (POLL_AI + AI_POLL_FDS) /* then the terminals */
+#define FIXED_POLL 4 /* stdin, resizes, git status, git cat-file; then the terminals */
 #define MAX_POLL (FIXED_POLL + 64)
-_Static_assert(AI_AGENTS <= TERM_KILL_MAX, "the fatal-signal handler must know every command");
 
 /* ---- when to draw ------------------------------------------------------------------
  * Our own changes are drawn at once. A terminal program's output often comes
@@ -192,15 +190,6 @@ static void pump_terms(SoapEditor *ed, const struct pollfd *fds, TermPane *const
     }
 }
 
-/* The AI's answer: drawn like a program's output, a few times a second. */
-static void pump_ai(SoapEditor *ed, const struct pollfd *fds, Redraw *d)
-{
-    if (!ai_pump(ed, fds))
-        return;
-    d->last = now_ms();
-    d->since = d->since ? d->since : d->last;
-}
-
 /* A key typed into a terminal changes nothing here until the program answers;
  * anything else (Alt+key may have moved the window) is drawn at once. */
 static void take_key(SoapEditor *ed, int key, Redraw *d)
@@ -224,7 +213,7 @@ static int sleep_ms(const SoapEditor *ed, const Redraw *d)
         return 0;
     if (grep_timeout(ed) == 0)
         return 0; /* it goes on between the keys */
-    int ms = sooner(redraw_wait(ed, d, now_ms()), ai_timeout(ed));
+    int ms = redraw_wait(ed, d, now_ms());
     ms = sooner(ms, editor_flash_timeout(ed, now_ms()));
     ms = sooner(ms, turn_timeout(ed, now_ms()));
     ms = sooner(ms, needs_timeout(ed, now_ms()));
@@ -243,10 +232,9 @@ static void run(SoapEditor *ed)
             ed->painter->rows = 0; /* the terminal may have reflowed the text */
             d.now = 1;
         }
-        d.now |= editor_root_sync(ed); /* the AI may have switched workspaces */
+        d.now |= editor_root_sync(ed);
         d.now |= editor_refresh_tick(ed);
         d.now |= editor_alert_tick(ed, now_ms());
-        d.now |= ai_tick(ed, now_ms()); /* after it: it clears marks on a switch */
         d.now |= grep_tick(ed);
         d.now |= turn_tick(ed, now_ms());
         d.now |= needs_tick(ed, now_ms());
@@ -264,16 +252,12 @@ static void run(SoapEditor *ed)
         size_t n = editor_terms(ed, terms, MAX_POLL - FIXED_POLL);
         for (size_t i = 0; i < n; i++)
             fds[FIXED_POLL + i] = (struct pollfd){ .fd = terms[i]->fd, .events = POLLIN };
-        ai_poll_fill(ed, fds + POLL_AI);
-        pid_t groups[AI_AGENTS];
-        term_kill_with_us(groups, ai_command_groups(ed, groups)); /* if our terminal is closed now */
         int ready = poll(fds, FIXED_POLL + n, sleep_ms(ed, &d));
         if (ready < 0 && errno != EINTR)
             break;
         if (ready < 0)
             continue; /* EINTR (SIGWINCH): handled at the top */
         pump_terms(ed, fds + FIXED_POLL, terms, n, &d);
-        pump_ai(ed, fds + POLL_AI, &d);
         if (fds[2].revents)
             d.now |= editor_refresh_pump(ed);
         if (fds[3].revents)
@@ -315,6 +299,7 @@ int main(int argc, char **argv)
         return 1;
     }
     keymap_load_user_config(ed); /* on errors: built-in keys + status message */
+    settings_load(ed);
     if (getenv("SOAP_LEVEL"))   /* inside a soap terminal: the outer soap has a sidebar */
         ed->sidebar_visible = 0;
     if (!ed->msg_error)

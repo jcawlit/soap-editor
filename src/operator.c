@@ -27,12 +27,13 @@ typedef enum {
 static MotionKind motion_kind(const SoapEditor *ed, KeyAction fn)
 {
     static const KeyAction excl[] = { act_left, act_right, act_word_next, act_word_prev,
+                                      act_WORD_next, act_WORD_prev,
                                       act_line_start, act_first_nonblank, act_find_back,
                                       act_till_back, act_search_next, act_search_prev };
-    static const KeyAction incl[] = { act_line_end, act_word_end, act_match_pair,
+    static const KeyAction incl[] = { act_line_end, act_word_end, act_WORD_end, act_match_pair,
                                       act_find, act_till };
     static const KeyAction line[] = { act_up, act_down, act_top, act_bottom, act_half_down,
-                                      act_half_up };
+                                      act_half_up, act_para_next, act_para_prev };
     for (size_t i = 0; i < sizeof excl / sizeof excl[0]; i++)
         if (excl[i] == fn)
             return MK_EXCLUSIVE;

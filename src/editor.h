@@ -74,7 +74,10 @@ const char *editor_search_pattern(const SoapEditor *ed); /* to highlight, or NUL
 
 void editor_geometry(const SoapEditor *ed, Geometry *g);
 int editor_wraps(const Buffer *b);  /* are long lines shown over several rows? */
+int editor_wraps_buf(const SoapEditor *ed, const Buffer *b);
 int editor_gutter_width(const Buffer *b);
+int editor_gutter_w(const SoapEditor *ed, const Buffer *b);
+size_t editor_tab_width(const SoapEditor *ed, const Buffer *b);
 void editor_scroll(SoapEditor *ed);
 const char *editor_display_path(const SoapEditor *ed, const char *path);
 

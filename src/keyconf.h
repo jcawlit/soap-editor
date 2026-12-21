@@ -14,8 +14,8 @@
 #include <stddef.h>
 
 #define KEYCONF_SEQ_MAX 3       /* longest key sequence, e.g. "gg" */
-#define KEYCONF_MAX_BINDS 192   /* per mode */
-#define KEYCONF_MAX_ACTIONS 192
+#define KEYCONF_MAX_BINDS 256   /* per mode */
+#define KEYCONF_MAX_ACTIONS 256
 
 /* The remappable modes, i.e. the sections of keys.conf. */
 enum { KM_NORMAL, KM_INSERT, KM_VISUAL, KM_TREE, KM_TERM, KM_COUNT };

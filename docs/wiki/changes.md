@@ -3,15 +3,27 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
-## 2026-12-21 — pane-confined mouse highlighting
+## 2026-12-21 — director-cut: leaner core, themes, Vim ergonomics, 2-pane :vibe
 
-- New: dragging with the mouse highlights text strictly inside one
-  window (never wrapping into other windows or grabbing line numbers)
-  and yanks on release; clicking focuses a window and the scroll wheel
-  scrolls under the pointer. Hold Shift to use native terminal
-  selection. See :wiki start
-- Fixed: over SSH, yanks always send OSC 52 instead of being captured by
-  a remote DISPLAY / xclip. See :wiki start
+- Removed: the 13k-line custom API-calling :ai subsystem, keeping soap
+  fast, lean, and focused on modal editing + CLI-agent workspaces.
+- New: 5 built-in 24-bit themes (:theme tokyo/warm/forest/rose/paper)
+  and :set options (nu/nonu, rnu/nornu hybrid relative line numbers,
+  wrap/nowrap, ts=N, et/noet), persisted in ~/.config/soap/settings.conf.
+  See :wiki windows
+- New: daily-driver Vim motions and edits: * / # word search, ? backward
+  search, W/B/E WORDs, {/} paragraphs, zz/zt/zb scroll align, VISUAL o,
+  ip/ap and i</a< text objects, m/' local marks, q/@ macros, s/S, ~,
+  Ctrl+a/Ctrl+x, >>/<< indent (window resize moved to Alt+</>/+/-),
+  :w <path> Save As, :x / :sp / :vsplit aliases, and auto-detected
+  Makefile/Go literal tabs and 2-space indentation. See :wiki start
+- New: syntax highlighting for Rust, Go, C++, YAML, TOML, SQL, HTML, CSS.
+- Improved: :vibe is now a calm 2-pane Agent Cockpit (agent + live
+  code/doc spotlight) with gs / gS to send @file:line or snippets
+  straight to the agent and Alt+g to toggle focus. See :wiki vibe
+- New: clickable workspace bar and sidebar, plus pane-confined SGR mouse
+  highlighting that yanks on release (Shift+drag for native selection)
+  and SSH-safe OSC 52 clipboard. See :wiki start
 
 ## 2026-12-20 — :vibe in a folder
 

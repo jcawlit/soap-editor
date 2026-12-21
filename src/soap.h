@@ -37,7 +37,6 @@ typedef enum {
     MODE_TERM,     /* keys go to the terminal tab's program */
     MODE_TIPS,     /* the :tips popup (tips.c) */
     MODE_NEEDS,    /* the :needs popup (needs.c) */
-    MODE_AI_APPROVE, /* may the AI run this command? (ai_approve.c) */
     MODE_COUNT
 } Mode;
 
@@ -154,6 +153,7 @@ typedef struct SoapEditor {
     Completion comp;
     char last_search[SOAP_PROMPT_MAX];
     int search_on;                     /* its matches are highlighted (Esc: off) */
+    int search_back;                   /* 1 = started with '?' or '#' */
     struct {                           /* where / was pressed: typing previews matches */
         Pos cur;
         size_t rowoff, coloff, partoff;
@@ -196,7 +196,6 @@ typedef struct SoapEditor {
 
     struct GrepJob *grep;              /* :grep running (editor_grep.c), or NULL */
     unsigned long grep_id;             /* the last search's number */
-    struct AiSession *ai;              /* AI mode (ai.h); NULL until :ai */
     size_t alert_ws;                   /* the workspace on screen (editor_alert.c) */
     struct {                           /* "." (repeat.c): the keys of a change */
         int *keys;                     /* the last complete one */
@@ -236,6 +235,20 @@ typedef struct SoapEditor {
     } needs;
     Mode popup_back;                     /* mode to resume after a popup (popup.h) */
 
+    struct {                           /* editor options (:set / settings.conf) */
+        int relnum;                    /* 1 = hybrid relative line numbers */
+        int nonum;                     /* 1 = hide line numbers */
+        int tab_width;                 /* default tab width (4) */
+        int use_tabs;                  /* default literal tab mode */
+        int wrap;                      /* 0 = auto, 1 = on, -1 = off */
+    } opts;
+    struct {                           /* macros: q<a-z> records, @<a-z> replays */
+        int rec;                       /* 0 = not recording, else 'a'..'z' */
+        int last;                      /* last replayed register, for @@ */
+        int replaying;                 /* recursion guard */
+        int *buf[26];                  /* malloc'd key arrays */
+        size_t len[26], cap[26];
+    } macro;
     struct Painter *painter;           /* main.c: what the terminal shows; NULL in tests */
     /* Set by main.c; NULL in tests. Used while :make / :run block. */
     void (*redraw)(struct SoapEditor *ed);     /* draw a frame right now */

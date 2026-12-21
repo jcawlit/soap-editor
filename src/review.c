@@ -343,6 +343,9 @@ static void step(SoapEditor *ed, int dir)
     editor_msg(ed, "%zu of %zu", nth + 1, n);
 }
 
+void act_review_accept_all(SoapEditor *ed) { (void)ed; }
+void act_review_reject_all(SoapEditor *ed) { (void)ed; }
+
 int review_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
 {
     const Buffer *b = layout_buf(&ed->layout);
@@ -354,9 +357,9 @@ int review_view_action(SoapEditor *ed, void (*fn)(SoapEditor *))
         decide(ed, ONE, 1);
     else if (fn == act_append_end)
         decide(ed, FILE_OF_IT, 0);
-    else if (fn == act_ai_review_land)
+    else if (fn == act_review_accept_all)
         decide(ed, ALL, 0);
-    else if (fn == act_ai_review_drop)
+    else if (fn == act_review_reject_all)
         decide(ed, ALL, 1);
     else if (fn == act_close_tool)
         focus_close(ed);

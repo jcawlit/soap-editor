@@ -53,6 +53,7 @@ typedef struct {
     size_t row;
     size_t from, to;            /* bytes; from 0 to the end unless it is wrapped */
     size_t coloff;              /* display columns scrolled off to the left */
+    size_t tab_width;           /* display width of '\t' */
     int indent;                 /* blank columns before a wrapped part */
     const Selection *sel;       /* each may be NULL */
     const unsigned char *toks;  /* a TokType per byte */
@@ -79,7 +80,7 @@ static void draw_text(ABuf *ab, const Theme *th, const TextRow *t, int width)
                                                        : th->text;
         if (want != color)
             ab_puts(ab, color = want);
-        size_t cells = c == '\t' ? SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH : 1;
+        size_t cells = c == '\t' ? t->tab_width - x % t->tab_width : 1;
         for (size_t k = 0; k < cells && used < width; k++, x++) {
             if (x < t->coloff)
                 continue;
@@ -113,22 +114,29 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
         return;
     }
     size_t row = at->row;
-    int gw = editor_gutter_width(b);
+    int gw = editor_gutter_w(ed, b);
     if (gw > w)
         gw = w;
     if (row >= b->nlines) {
         ab_put_field(ab, th->eof_tilde, gw > 1 ? " ~" : "", w);
         return;
     }
+    const Workspace *ws = layout_ws(&ed->layout);
+    int focused = pane == ws->active && !editor_sidebar_focused(ed);
     char num[32];
     if (b->query) /* the result in question, also while the focus is elsewhere */
         snprintf(num, sizeof num, "%s", row == t->cur.row ? "▸" : " ");
     else if (at->start || gw < 3) /* the line goes on, or this window has no numbers */
         snprintf(num, sizeof num, "%*s", gw, "");
-    else
-        snprintf(num, sizeof num, " %*zu ", gw - 2, row + 1);
-    const Workspace *ws = layout_ws(&ed->layout);
-    int focused = pane == ws->active && !editor_sidebar_focused(ed);
+    else {
+        size_t disp = (focused && ed->opts.relnum && row != t->cur.row)
+                          ? (row > t->cur.row ? row - t->cur.row : t->cur.row - row)
+                          : row + 1;
+        int pad = gw - 2;
+        if (pad > 20)
+            pad = 20;
+        snprintf(num, sizeof num, " %*zu ", pad, disp);
+    }
     ab_puts(ab, (focused || b->kind == BUF_OUTPUT) && row == t->cur.row ? th->line_nr_cur : th->line_nr);
     int mark = row < b->nmarks ? b->marks[row] : LINE_SAME;
     int put = ab_put_clipped(ab, num, mark && gw > 1 ? gw - 1 : gw);
@@ -154,9 +162,10 @@ void render_buffer_row(const SoapEditor *ed, ABuf *ab, size_t pane, const View *
         search_mark_line(l, pat, hits);
     if (hits && b->query)
         grep_mark_row(b->query, l->s, l->len, hits);
-    int width = w - gw, wraps = editor_wraps(b);
+    int width = w - gw, wraps = editor_wraps_buf(ed, b);
     TextRow part = { .line = l, .row = row, .from = at->start, .to = l->len,
-                     .coloff = t->coloff, .sel = has_sel ? &sel : NULL, .toks = toks,
+                     .coloff = t->coloff, .tab_width = editor_tab_width(ed, b),
+                     .sel = has_sel ? &sel : NULL, .toks = toks,
                      .hits = hits };
     if (wraps) {
         part.to = wrap_next(l, at->start, width);

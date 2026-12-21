@@ -47,7 +47,7 @@ typedef struct SyntaxDef {
 
 enum { SYN_MD_FILE = 1, SYN_MD_WIKI_LIST = 2, SYN_DIFF = 3, SYN_MD_WIKI = 4, SYN_MD_CHAT = 5,
        SYN_RESULTS = 6 };
-#define SYNTAX_LANGS_MAX 14
+#define SYNTAX_LANGS_MAX 64
 
 const SyntaxDef *syntax_for_path(const char *path);
 const SyntaxDef *syntax_named(const char *name);   /* "markdown", "chat", ... */

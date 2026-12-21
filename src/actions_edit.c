@@ -2,6 +2,8 @@
  * VISUAL yank/delete and INSERT typing. (Motions: actions_motion.c.) */
 #include "actions.h"
 
+#include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -343,14 +345,186 @@ void act_insert_newline(SoapEditor *ed)
 
 void act_insert_tab(SoapEditor *ed)
 {
-    char spaces[SOAP_TAB_WIDTH];
     Buffer *b = insert_target(ed);
     if (!b)
         return;
-    memset(spaces, ' ', sizeof spaces);
-    size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, SOAP_TAB_WIDTH);
-    buffer_insert_text(b, b->cur, spaces, SOAP_TAB_WIDTH - x % SOAP_TAB_WIDTH, &b->cur);
+    int use_tabs = b->use_tabs || (!b->tab_width && ed->opts.use_tabs);
+    if (use_tabs) {
+        buffer_insert_char(b, '\t');
+        return;
+    }
+    size_t tw = editor_tab_width(ed, b);
+    size_t x = buffer_display_col(buffer_line(b, b->cur.row), b->cur.col, tw);
+    size_t n = tw - x % tw;
+    char spaces[16];
+    if (n > sizeof spaces)
+        n = sizeof spaces;
+    memset(spaces, ' ', n);
+    buffer_insert_text(b, b->cur, spaces, n, &b->cur);
 }
+
+/* s in NORMAL: delete `count` chars and enter INSERT. */
+void act_sub_char(SoapEditor *ed)
+{
+    Buffer *b = editor_edit_buf(ed);
+    if (!b || buffer_snapshot(b) < 0)
+        return;
+    const Line *l = buffer_line(b, b->cur.row);
+    size_t len = 0;
+    Pos to = b->cur;
+    for (size_t n = act_count(ed); n > 0 && to.col < l->len; n--)
+        to.col = buffer_next_col(l, to.col);
+    if (to.col > b->cur.col) {
+        char *text = buffer_get_range(b, b->cur, to, &len);
+        if (text)
+            editor_deleted(ed, text, len, 0);
+        buffer_delete_range(b, b->cur, to);
+    }
+    begin_insert(ed, 0);
+}
+
+/* S in NORMAL: clear `count` lines keeping first line's indent, enter INSERT. */
+void act_sub_line(SoapEditor *ed)
+{
+    Buffer *b = editor_edit_buf(ed);
+    if (!b || buffer_snapshot(b) < 0)
+        return;
+    size_t count = act_count(ed);
+    size_t first = b->cur.row;
+    size_t last = first + count - 1;
+    if (last >= b->nlines)
+        last = b->nlines - 1;
+    size_t len;
+    char *text = buffer_get_range(b, (Pos){ first, 0 }, (Pos){ last, b->lines[last].len }, &len);
+    if (text)
+        editor_deleted(ed, text, len, 1);
+    const Line *l = buffer_line(b, first);
+    size_t ind = indent_len(l);
+    char *keep = malloc(ind + 1);
+    if (!keep)
+        return;
+    memcpy(keep, l->s, ind);
+    if (last > first)
+        buffer_delete_lines(b, first + 1, last - first);
+    buffer_set_line(b, first, keep, ind);
+    free(keep);
+    b->cur = (Pos){ first, ind };
+    begin_insert(ed, 0);
+}
+
+static char flip_ascii(char c)
+{
+    if (c >= 'a' && c <= 'z')
+        return (char)(c - 'a' + 'A');
+    if (c >= 'A' && c <= 'Z')
+        return (char)(c - 'A' + 'a');
+    return c;
+}
+
+/* ~ in NORMAL: toggle case of `count` chars and advance. */
+void act_toggle_case(SoapEditor *ed)
+{
+    Buffer *b = editor_edit_buf(ed);
+    if (!b)
+        return;
+    const Line *l = buffer_line(b, b->cur.row);
+    if (b->cur.col >= l->len || buffer_snapshot(b) < 0)
+        return;
+    char *copy = malloc(l->len + 1);
+    if (!copy)
+        return;
+    memcpy(copy, l->s, l->len);
+    size_t c = b->cur.col;
+    for (size_t n = act_count(ed); n > 0 && c < l->len; n--) {
+        copy[c] = flip_ascii(copy[c]);
+        c = buffer_next_col(l, c);
+    }
+    buffer_set_line(b, b->cur.row, copy, l->len);
+    free(copy);
+    b->cur.col = c;
+    buffer_clamp(b, 0);
+}
+
+/* ~ in VISUAL / V-LINE: toggle case of selected text. */
+void act_visual_toggle_case(SoapEditor *ed)
+{
+    Buffer *b = editor_edit_buf(ed);
+    Pos s, e;
+    if (!b || !editor_visual_bounds(ed, &s, &e) || buffer_snapshot(b) < 0)
+        return;
+    int linewise = ed->mode == MODE_VLINE;
+    for (size_t r = s.row; r <= e.row; r++) {
+        const Line *l = &b->lines[r];
+        if (!l->len)
+            continue;
+        size_t from = (!linewise && r == s.row) ? s.col : 0;
+        size_t to = (!linewise && r == e.row) ? buffer_next_col(l, e.col) : l->len;
+        if (to > l->len)
+            to = l->len;
+        if (from >= to)
+            continue;
+        char *copy = malloc(l->len + 1);
+        if (!copy)
+            break;
+        memcpy(copy, l->s, l->len);
+        for (size_t i = from; i < to; i++)
+            copy[i] = flip_ascii(copy[i]);
+        buffer_set_line(b, r, copy, l->len);
+        free(copy);
+    }
+    b->cur = s;
+    buffer_clamp(b, 0);
+    editor_set_mode(ed, MODE_NORMAL);
+}
+
+/* Ctrl+a / Ctrl+x: increment or decrement the integer under/after cursor. */
+static void adjust_number(SoapEditor *ed, long delta)
+{
+    Buffer *b = editor_edit_buf(ed);
+    if (!b)
+        return;
+    const Line *l = buffer_line(b, b->cur.row);
+    size_t i = b->cur.col;
+    if (i >= l->len)
+        return;
+    if (isdigit((unsigned char)l->s[i])) {
+        while (i > 0 && isdigit((unsigned char)l->s[i - 1]))
+            i--;
+        if (i > 0 && l->s[i - 1] == '-')
+            i--;
+    } else {
+        while (i < l->len && !isdigit((unsigned char)l->s[i])) {
+            if (l->s[i] == '-' && i + 1 < l->len && isdigit((unsigned char)l->s[i + 1]))
+                break;
+            i++;
+        }
+        if (i >= l->len)
+            return;
+    }
+    size_t start = i;
+    int neg = l->s[i] == '-';
+    if (neg)
+        i++;
+    size_t end = i;
+    while (end < l->len && isdigit((unsigned char)l->s[end]))
+        end++;
+    if (end == i || end - start > 18)
+        return;
+    char tmp[32], repl[32];
+    memcpy(tmp, l->s + start, end - start);
+    tmp[end - start] = '\0';
+    long long v = strtoll(tmp, NULL, 10) + (long long)delta * (long long)act_count(ed);
+    int rlen = snprintf(repl, sizeof repl, "%lld", v);
+    if (rlen <= 0 || buffer_snapshot(b) < 0)
+        return;
+    buffer_delete_range(b, (Pos){ b->cur.row, start }, (Pos){ b->cur.row, end });
+    buffer_insert_text(b, (Pos){ b->cur.row, start }, repl, (size_t)rlen, NULL);
+    b->cur.col = start + (size_t)rlen - 1;
+    buffer_clamp(b, 0);
+}
+
+void act_inc_number(SoapEditor *ed) { adjust_number(ed, 1); }
+void act_dec_number(SoapEditor *ed) { adjust_number(ed, -1); }
 
 void act_insert_key(SoapEditor *ed, int key)
 {

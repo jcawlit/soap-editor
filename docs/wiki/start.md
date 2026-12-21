@@ -25,13 +25,19 @@ The status bar shows the mode, plus any count or keys typed so far
 
     h j k l    left, down, up, right (arrow keys too)
     w b e      next word / previous word / end of the word
+    W B E      whitespace-delimited WORD motions
+    { }        previous / next paragraph
     0 ^ $      start of line / first non-blank / end of line
     gg G       first / last line; 10G, 10gg or :10 goes to line 10
+    zz zt zb   scroll cursor line to center / top / bottom of window
     Ctrl+d     half a page down (Ctrl+u up; PgDn / PgUp too)
     %          to the matching ( ) [ ] { } (from the first one on the line)
     f x  t x   to the next x on the line / to just before it
     F x  T x   the same, backwards
     ;  ,       repeat the last f t F T / repeat it the other way
+    m a  ' a   set local mark a-z / jump back to mark a-z
+    *  #       search forward / backward for word under cursor
+    /  ?       search forward / backward; n next, N opposite direction
 
 ## Jump back
 
@@ -47,7 +53,11 @@ Small moves (j, w, f) are not jumps. The list works across files.
     i a        insert before / after the cursor
     I A        insert at the start / end of the line
     o O        open a new line below / above
-    x          delete a character
+    x  s  S    delete char, substitute char, substitute whole line
+    ~          toggle letter case (NORMAL and VISUAL)
+    Ctrl+a/x   increment / decrement number under or after cursor
+    >>  <<     indent / dedent line(s) (VISUAL: > / < or L / H)
+    q a  @ a   record macro into a-z (q stops), replay @a or @@
     r x        replace the character with x (3rx: three of them;
                r Enter splits the line)
     R          REPLACE mode: what you type overwrites; BS steps back

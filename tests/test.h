@@ -50,6 +50,7 @@ int no_children(void);                           /* 1 if every child was reaped 
 
 void run_editing_tests(void);                    /* test_editing.c */
 void run_mouse_tests(void);                      /* test_mouse.c */
+void run_director_tests(void);                   /* test_director.c */
 void run_trust_tests(void);                      /* test_trust.c */
 void run_review_tests(void);                     /* test_review.c */
 void run_vibe_tests(void);                       /* test_vibe.c */
@@ -59,16 +60,5 @@ void run_grep_tests(void);                       /* test_grep.c */
 void run_git_tests(void);                        /* test_git.c */
 void run_feature_tests(void);                    /* test_features.c */
 void rm_rf(const char *path);                    /* test_main.c */
-void run_ai_tests(void);                         /* test_ai.c */
-void run_ai_ui_tests(void);                      /* test_ai_ui.c */
-void run_ai_agent_tests(void);                   /* test_ai_agent.c */
-void run_ai_tools_tests(void);                   /* test_ai_tools.c */
-void run_ai_diff_tests(void);                    /* test_ai_diff.c */
-void run_ai_review_tests(void);                  /* test_ai_review.c */
-void run_ai_exec_tests(void);                    /* test_ai_exec.c */
-void run_ai_run_tests(void);                     /* test_ai_run.c */
-void run_ai_orch_tests(void);                    /* test_ai_orch.c */
-void run_ai_worktree_tests(void);                /* test_ai_worktree.c */
-void run_ai_brief_tests(void);                   /* test_ai_brief.c */
 
 #endif

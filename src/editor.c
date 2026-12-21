@@ -9,7 +9,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "ai.h"
 #include "complete.h"
 #include "history.h"
 #include "jumps.h"
@@ -19,6 +18,7 @@
 #include "editor_git.h"
 #include "editor_refresh.h"
 #include "editor_term.h"
+#include "settings.h"
 #include "syntax.h"
 #include "wrap.h"
 #include "termpane.h"
@@ -30,6 +30,7 @@ SoapEditor *editor_new(void)
     if (!ed)
         return NULL;
     layout_init(&ed->layout);
+    settings_init(ed);
     ed->theme = theme_select();
     ed->cwd = getcwd(NULL, 0); /* may be NULL: paths are then shown in full */
     ed->mode = MODE_NORMAL;
@@ -70,7 +71,6 @@ void editor_free(SoapEditor *ed)
 {
     if (!ed)
         return;
-    ai_free(ed); /* first: it stops curl */
     layout_free(&ed->layout);
     tree_free(&ed->tree);
     git_panel_free(ed);
@@ -86,6 +86,8 @@ void editor_free(SoapEditor *ed)
     editor_changes_free(ed);
     free(ed->repeat.keys);
     free(ed->repeat.rec);
+    for (int i = 0; i < 26; i++)
+        free(ed->macro.buf[i]);
     buffer_free(ed->term_copy);
     free(ed->cwd);
     free(ed->start_root);
@@ -228,8 +230,6 @@ void editor_geometry(const SoapEditor *ed, Geometry *g)
 
 int editor_gutter_width(const Buffer *b)
 {
-    if (b->kind == BUF_AI_TRANSCRIPT || b->kind == BUF_AI_PROMPT)
-        return 1; /* a conversation: only a little air, no line numbers */
     if (b->query)
         return 2; /* :grep results: their own numbers, and a mark at the current one */
     int digits = 1;
@@ -238,14 +238,46 @@ int editor_gutter_width(const Buffer *b)
     return (digits < 3 ? 3 : digits) + 2; /* " 123 " */
 }
 
-int editor_wraps(const Buffer *b) { return b && syntax_is_prose(b->syntax); }
+int editor_gutter_w(const SoapEditor *ed, const Buffer *b)
+{
+    if (ed && ed->opts.nonum && (!b || !b->query))
+        return 1;
+    return editor_gutter_width(b);
+}
 
-static void scroll_tab(View *t, size_t rows, size_t cols)
+int editor_wraps(const Buffer *b)
+{
+    if (!b)
+        return 0;
+    if (b->wrap_mode != 0)
+        return b->wrap_mode > 0;
+    return syntax_is_prose(b->syntax);
+}
+
+int editor_wraps_buf(const SoapEditor *ed, const Buffer *b)
+{
+    if (!b)
+        return 0;
+    if (b->wrap_mode != 0)
+        return b->wrap_mode > 0;
+    if (ed && ed->opts.wrap != 0)
+        return ed->opts.wrap > 0;
+    return syntax_is_prose(b->syntax);
+}
+
+size_t editor_tab_width(const SoapEditor *ed, const Buffer *b)
+{
+    if (b && b->tab_width > 0)
+        return (size_t)b->tab_width;
+    return (ed && ed->opts.tab_width > 0) ? (size_t)ed->opts.tab_width : SOAP_TAB_WIDTH;
+}
+
+static void scroll_tab(const SoapEditor *ed, View *t, size_t rows, size_t cols)
 {
     const Buffer *b = t->buf;
     if (t->cur.row >= b->nlines)
         t->cur.row = b->nlines - 1;
-    if (editor_wraps(b)) {
+    if (editor_wraps_buf(ed, b)) {
         WrapPos top = wrap_scroll(b, (WrapPos){ t->rowoff, t->partoff }, t->cur, rows, (int)cols);
         t->rowoff = top.row;
         t->partoff = top.start;
@@ -257,7 +289,7 @@ static void scroll_tab(View *t, size_t rows, size_t cols)
         t->rowoff = t->cur.row;
     if (rows && t->cur.row >= t->rowoff + rows)
         t->rowoff = t->cur.row - rows + 1;
-    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, SOAP_TAB_WIDTH);
+    size_t x = buffer_display_col(&b->lines[t->cur.row], t->cur.col, editor_tab_width(ed, b));
     if (x < t->coloff)
         t->coloff = x;
     if (cols && x >= t->coloff + cols)
@@ -292,8 +324,8 @@ void editor_scroll(SoapEditor *ed)
             editor_term_follow(ed, t->term, (int)rows);
             continue;
         }
-        int cols = g.pane_w[i] - editor_gutter_width(t->buf);
-        scroll_tab(t, rows, cols > 0 ? (size_t)cols : 0);
+        int cols = g.pane_w[i] - editor_gutter_w(ed, t->buf);
+        scroll_tab(ed, t, rows, cols > 0 ? (size_t)cols : 0);
         editor_changes_update(t->buf);
         syntax_update(t->buf, t->rowoff + rows); /* highlighter state for visible rows */
     }
