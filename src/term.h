@@ -30,6 +30,7 @@ enum {
     KEY_DELETE,
     KEY_SHIFT_TAB,
     KEY_PASTE,             /* bracketed paste began: read it with term_read_paste() */
+    KEY_MOUSE,             /* SGR mouse event: read it with term_last_mouse() */
     KEY_ALT_ENTER,         /* ESC Enter */
     KEY_ALT_BASE = 1100,   /* Alt+c (the terminal sends ESC c) is KEY_ALT(c) */
 };
@@ -49,6 +50,21 @@ int term_resize_fd(void);         /* readable after SIGWINCH (poll() it); -1 bef
 int term_key_pending(void);       /* a key is buffered: read it without polling stdin */
 int term_read_key(void);          /* KEY_NONE on timeout (~100 ms) */
 int term_write(const char *s, size_t n);
+typedef enum {
+    MOUSE_PRESS,
+    MOUSE_DRAG,
+    MOUSE_RELEASE,
+    MOUSE_WHEEL_UP,
+    MOUSE_WHEEL_DOWN
+} MouseKind;
+
+typedef struct {
+    MouseKind kind;
+    int button;            /* 0 = left, 1 = middle, 2 = right */
+    int row, col;          /* 1-based terminal coordinates */
+} MouseEvent;
+
+int term_last_mouse(MouseEvent *ev); /* 1 if valid after KEY_MOUSE */
 char *term_read_paste(size_t *len);  /* malloc'd text after KEY_PASTE; NULL on OOM */
 
 #endif

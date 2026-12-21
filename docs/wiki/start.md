@@ -150,12 +150,21 @@ it is typed exactly (no extra indent), in NORMAL it goes in at the
 cursor as text (it never runs as commands), in the : prompt the first
 line goes in. One u undoes it.
 
-How the copy works: soap uses wl-copy (Wayland), xclip or xsel (X11),
-or clip.exe (WSL), whichever is there. Without any of them (for example
-over SSH) it asks the terminal to copy with an OSC 52 escape; most
-modern terminals do (Windows Terminal, kitty, iTerm2, WezTerm, foot,
-Alacritty). In tmux, enable `set -g set-clipboard on`. On plain X11
-without xclip: `sudo apt install xclip`.
+How the copy works: over SSH (`SSH_TTY` or `SSH_CONNECTION`), soap
+sends an OSC 52 escape directly to your local terminal; locally it uses
+wl-copy (Wayland), xclip or xsel (X11), or clip.exe (WSL), falling back
+to OSC 52. Most modern terminals support OSC 52 (Windows Terminal 1.22+,
+kitty, iTerm2, WezTerm, foot, Alacritty). In tmux, enable
+`set -g set-clipboard on`. On plain X11 without xclip:
+`sudo apt install xclip`.
+
+You can also click and drag with the mouse to highlight text inside any
+window: the highlight stays strictly inside that window (it never wraps
+into neighbouring splits or grabs line numbers or borders), and
+releasing yanks the selection to soap's register and the system
+clipboard. Clicking a window focuses it and places the cursor; the
+scroll wheel scrolls the window under the pointer. Hold Shift while
+dragging to use your terminal's own native selection instead.
 
 ## Prompt history
 

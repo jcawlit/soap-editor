@@ -141,6 +141,12 @@ typedef struct SoapEditor {
         long long until;               /* ms */
     } flash;
     Pos vanchor;                       /* fixed end of a visual selection */
+    struct {                           /* mouse drag confined to one pane (mouse.c) */
+        int active;
+        size_t pane;
+        int moved;
+        Pos anchor;
+    } mouse;
     int snap_pending;                  /* undo snapshot due before next insert edit */
 
     char prompt[SOAP_PROMPT_MAX];      /* ':' / '/' input, NUL-terminated */

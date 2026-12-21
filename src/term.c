@@ -21,11 +21,14 @@ static volatile sig_atomic_t g_resized = 0;
 static volatile sig_atomic_t g_hung_up = 0;
 static int g_unread = -1; /* byte read after a lone Esc, returned next */
 static int g_wake[2] = { -1, -1 }; /* self-pipe: SIGWINCH wakes the poll() loop */
+static MouseEvent g_mouse;
+static int g_mouse_valid = 0;
 
-/* ?2004h: bracketed paste, so pasted text arrives as one KEY_PASTE. */
-static const char ENTER_SCREEN[] = "\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[H";
+/* ?2004h: bracketed paste; ?1000h/?1002h/?1006h: SGR button & drag mouse. */
+static const char ENTER_SCREEN[] =
+    "\x1b[?1049h\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[H";
 static const char LEAVE_SCREEN[] =
-    "\x1b[?2004l\x1b[0m\x1b[2 q\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l";
+    "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[2 q\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l";
 
 /* Async-signal-safe: only write() and tcsetattr(). */
 void term_restore(void)
@@ -194,6 +197,60 @@ static int byte_ready(void)
     return poll(&p, 1, 0) == 1 && (p.revents & POLLIN);
 }
 
+/* Decode SGR mouse: "ESC [ < btn ; col ; row (M|m)". */
+static int read_sgr_mouse(void)
+{
+    int vals[3] = { 0, 0, 0 };
+    int idx = 0, digits = 0;
+    unsigned char c = 0;
+    for (;;) {
+        if (!read_byte(&c))
+            return KEY_NONE;
+        if (c >= '0' && c <= '9') {
+            if (vals[idx] < 100000)
+                vals[idx] = vals[idx] * 10 + (c - '0');
+            digits++;
+        } else if (c == ';' && idx < 2 && digits > 0) {
+            idx++;
+            digits = 0;
+        } else if ((c == 'M' || c == 'm') && idx == 2 && digits > 0) {
+            break;
+        } else {
+            return KEY_NONE;
+        }
+    }
+    int btn = vals[0];
+    MouseKind kind;
+    if (btn & 64) {
+        if (c != 'M')
+            return KEY_NONE;
+        int w = btn & 3;
+        if (w == 0)
+            kind = MOUSE_WHEEL_UP;
+        else if (w == 1)
+            kind = MOUSE_WHEEL_DOWN;
+        else
+            return KEY_NONE;
+    } else if (c == 'm') {
+        kind = MOUSE_RELEASE;
+    } else if (btn & 32) {
+        kind = MOUSE_DRAG;
+    } else {
+        kind = MOUSE_PRESS;
+    }
+    g_mouse = (MouseEvent){ .kind = kind, .button = btn & 3, .row = vals[2], .col = vals[1] };
+    g_mouse_valid = 1;
+    return KEY_MOUSE;
+}
+
+int term_last_mouse(MouseEvent *ev)
+{
+    if (!g_mouse_valid)
+        return 0;
+    *ev = g_mouse;
+    return 1;
+}
+
 /* Decode "ESC [ ...", "ESC O ..." and Alt+c; a lone ESC is KEY_ESC. */
 static int read_escape(void)
 {
@@ -211,6 +268,8 @@ static int read_escape(void)
     }
     if (!read_byte(&b))
         return KEY_ESC;
+    if (a == '[' && b == '<')
+        return read_sgr_mouse();
     if (a == '[' && b >= '0' && b <= '9') {
         int num = b - '0';
         for (;;) { /* ESC [ number: 3~ is Delete, 200~ starts a paste */

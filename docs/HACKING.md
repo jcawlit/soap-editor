@@ -71,7 +71,8 @@ main.c ─► keymap.c ─► actions_*.c, operator.c ─► commands*.c ─► 
 | `keymap.c`, `keymap_conf.c` | Dispatch: counts, INSERT/TERM sequences, operator-pending (`ed->op`), keys that wait for a character (`ed->await`), the jump list hook, the fixed prompt keys; `keymap_conf.c` does the `keys.conf` file I/O | What actions do |
 | `operator.c` | `d c y` + a motion or text object, `D`, `C`, and `operator_apply()` used by visual `c` | Key lookup |
 | `history.c`, `jumps.c` | `:` / `/` prompt history (Up/Down); the jump list (`Ctrl+o` / `Ctrl+p`) | Drawing |
-| `clipboard.c` | Copying yanks to the system clipboard: `wl-copy`, `xclip`, `xsel`, `clip.exe` via fork + execvp, else an OSC 52 escape | Editor state |
+| `clipboard.c` | Copying yanks to the system clipboard: `wl-copy`, `xclip`, `xsel`, `clip.exe` via fork + execvp, else an OSC 52 escape (always OSC 52 over SSH) | Editor state |
+| `mouse.c` | SGR mouse clicks, pane-confined drag-to-yank, and wheel scrolling | Terminal I/O, ANSI escapes |
 | `keyconf.c`, `keyconf_write.c` | `keys.conf` format: key names, parsing, validation, lockout rules, serializing (pure, no I/O) | Files, terminal, editor state |
 | `actions_motion.c`, `actions_edit.c`, `actions_change.c`, `actions_search.c`, `actions_block.c`, `actions_ui.c`, `actions_focus.c`, `actions_tools.c` | What each key does (`actions_change.c`: `r R J P`, visual `c p`, bracketed paste; `actions_focus.c`: windows, workspaces, zoom; `actions_tools.c`: `K`, `gd`, `Enter`, `q`, `term_leave`) | Which key triggers it |
 | `indent.c`, `actions_indent.c` | Brace-based reindenting for `=` / `==` (`indent.c` is pure) | Files, terminal |

@@ -100,6 +100,7 @@ The wiki pages (docs/wiki/*.md) are compiled in: edit one, `make`, and
     history.c         Up / Down in the : and / prompts
     jumps.c           the jump list, Ctrl+o / Ctrl+p
     clipboard.c       copy to the system clipboard (tools or OSC 52),
+    mouse.c           SGR mouse clicks, pane-confined drag-to-yank, wheel scroll
                       read it (tools only)
     actions_search.c  / n N, matches while you type
     actions_block.c   VISUAL J K H L: move / shift the selected lines

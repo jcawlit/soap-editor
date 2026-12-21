@@ -101,14 +101,17 @@ int clipboard_copy(const char *text, size_t len)
     static char *const xclip[] = { "xclip", "-selection", "clipboard", NULL };
     static char *const xsel[] = { "xsel", "--clipboard", "--input", NULL };
     static char *const clip[] = { "clip.exe", NULL };
-    if (getenv("WAYLAND_DISPLAY") && pipe_to(wl, text, len) == 0)
-        return CLIP_WAYLAND;
-    if (getenv("DISPLAY") && pipe_to(xclip, text, len) == 0)
-        return CLIP_XCLIP;
-    if (getenv("DISPLAY") && pipe_to(xsel, text, len) == 0)
-        return CLIP_XSEL;
-    if (is_wsl() && pipe_to(clip, text, len) == 0)
-        return CLIP_WRITE_ONLY;
+    int ssh = getenv("SSH_TTY") != NULL || getenv("SSH_CONNECTION") != NULL;
+    if (!ssh) {
+        if (getenv("WAYLAND_DISPLAY") && pipe_to(wl, text, len) == 0)
+            return CLIP_WAYLAND;
+        if (getenv("DISPLAY") && pipe_to(xclip, text, len) == 0)
+            return CLIP_XCLIP;
+        if (getenv("DISPLAY") && pipe_to(xsel, text, len) == 0)
+            return CLIP_XSEL;
+        if (is_wsl() && pipe_to(clip, text, len) == 0)
+            return CLIP_WRITE_ONLY;
+    }
     size_t n;
     char *osc = clipboard_osc52(text, len, &n);
     int rc = osc ? term_write(osc, n) : -1;

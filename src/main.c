@@ -18,6 +18,7 @@
 #include "editor_rescue.h"
 #include "editor_term.h"
 #include "keymap.h"
+#include "mouse.h"
 #include "needs.h"
 #include "render.h"
 #include "term.h"
@@ -84,9 +85,15 @@ static int read_clipboard(SoapEditor *ed, char **text, size_t *len)
     return clipboard_read(ed->clip_tool, text, len);
 }
 
-/* A key, or (KEY_PASTE) everything the terminal pasted. */
+/* A key, a mouse event, or (KEY_PASTE) everything the terminal pasted. */
 static void handle_key(SoapEditor *ed, int key)
 {
+    if (key == KEY_MOUSE) {
+        MouseEvent ev;
+        if (term_last_mouse(&ev))
+            mouse_handle(ed, &ev);
+        return;
+    }
     if (key != KEY_PASTE) {
         keymap_handle(ed, key);
         return;
@@ -202,8 +209,8 @@ static void take_key(SoapEditor *ed, int key, Redraw *d)
     size_t ws = ed->layout.active;
     int plain = ed->mode == MODE_TERM && !ed->msg[0];
     handle_key(ed, key);
-    if (!plain || KEY_IS_ALT(key) || ed->mode != MODE_TERM || ed->msg[0] || editor_term(ed) != focus ||
-        ed->layout.active != ws)
+    if (!plain || key == KEY_MOUSE || KEY_IS_ALT(key) || ed->mode != MODE_TERM || ed->msg[0] ||
+        editor_term(ed) != focus || ed->layout.active != ws)
         d->now = 1;
 }
 

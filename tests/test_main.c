@@ -2566,6 +2566,7 @@ int main(void)
     RUN(test_pty_keys_resize_hangup);
     RUN(test_term_tabs);
     run_editing_tests();
+    run_mouse_tests();
     run_grep_tests();
     run_focus_tests();
     run_trust_tests();

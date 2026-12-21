@@ -3,6 +3,16 @@
 Each entry says what changed and where to read more. Add one whenever
 you change something you can see or use (:wiki wiki shows how).
 
+## 2026-12-21 — pane-confined mouse highlighting
+
+- New: dragging with the mouse highlights text strictly inside one
+  window (never wrapping into other windows or grabbing line numbers)
+  and yanks on release; clicking focuses a window and the scroll wheel
+  scrolls under the pointer. Hold Shift to use native terminal
+  selection. See :wiki start
+- Fixed: over SSH, yanks always send OSC 52 instead of being captured by
+  a remote DISPLAY / xclip. See :wiki start
+
 ## 2026-12-20 — :vibe in a folder
 
 - New: :vibe DIR works in that folder, :vibe DIR PROGRAM with that agent.
